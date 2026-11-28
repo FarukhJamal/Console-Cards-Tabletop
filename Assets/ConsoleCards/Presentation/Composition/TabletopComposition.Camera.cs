@@ -145,6 +145,8 @@ namespace ConsoleCards.Presentation.Composition
                     : null,
                 localSeatAnchor,
                 surroundingPlayerBounds);
+            cameraInputAdapter.CameraController.SetWholeTableBounds(
+                TryGetTableWorldBounds(out Bounds wholeTable) ? wholeTable : (Bounds?)null); // CAM-FRAME
         }
 
         /// <summary>

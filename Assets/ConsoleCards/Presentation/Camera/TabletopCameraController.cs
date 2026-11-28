@@ -142,6 +142,8 @@ namespace ConsoleCards.Presentation.Camera
         private Bounds boardBounds;
         private Bounds relevantPlayerBounds;
         private Bounds controllerMappingBounds;
+        private bool hasWholeTableBounds;
+        private Bounds wholeTableBounds;
         private Vector3 localSeatAnchor;
         private float localSeatYawDegrees;
 
@@ -512,6 +514,21 @@ namespace ConsoleCards.Presentation.Camera
             controllerMappingAreaRoot = mappingAreaRoot;
         }
 
+        /// <summary>
+        /// CAM-FRAME (owner, 2026-11-29: "whole table, edges in view"): the measured table, rim included. The Board view
+        /// (the opening view of a game) frames it too, so a piece put back at the table's edge is never off screen.
+        /// </summary>
+        public void SetWholeTableBounds(Bounds? table)
+        {
+            EnsureInitialized();
+            if (table.HasValue) ValidateBounds(table.Value, nameof(table));
+            hasWholeTableBounds = table.HasValue;
+            wholeTableBounds = table.GetValueOrDefault();
+        }
+
+        // The opening view no longer zooms in past the whole table once the table is framed.
+        private float InitialGameFramingMultiplier => hasWholeTableBounds ? 1f : initialGameFramingDistanceMultiplier;
+
         public void ClearFramingTargets()
         {
             hasLocalPlayerBounds = false;
@@ -525,6 +542,8 @@ namespace ConsoleCards.Presentation.Camera
             controllerMappingBounds = default;
             localSeatAnchor = default;
             localSeatYawDegrees = 0f;
+            hasWholeTableBounds = false;
+            wholeTableBounds = default;
             if (controllerMappingAreaRoot != null)
             {
                 controllerMappingAreaRoot.SetActive(false);
@@ -682,7 +701,7 @@ namespace ConsoleCards.Presentation.Camera
             return ShowPreset(
                 TabletopCameraPreset.Board,
                 immediate,
-                initialGameFramingDistanceMultiplier);
+                InitialGameFramingMultiplier);
         }
 
         /// <summary>
@@ -694,7 +713,7 @@ namespace ConsoleCards.Presentation.Camera
         public bool PlayGameIntro()
         {
             EnsureInitialized();
-            if (!ShowPreset(TabletopCameraPreset.Board, true, initialGameFramingDistanceMultiplier)) return false;
+            if (!ShowPreset(TabletopCameraPreset.Board, true, InitialGameFramingMultiplier)) return false;
             introFinalPivot = targetPivot;
             introFinalYaw = targetYawDegrees;
             introFinalPitch = targetPitchDegrees;
@@ -917,6 +936,12 @@ namespace ConsoleCards.Presentation.Camera
                     {
                         resolvedBounds.Encapsulate(relevantPlayerBounds);
                         source = AppendSource(source, "relevant Player areas");
+                    }
+
+                    if (hasWholeTableBounds)
+                    {
+                        resolvedBounds.Encapsulate(wholeTableBounds);
+                        source = AppendSource(source, "whole table");
                     }
 
                     return true;
