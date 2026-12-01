@@ -46,14 +46,9 @@ do not make the game depend on test code, and do not edit or delete existing tes
 10. Frozen pieces are solid like locked pieces and must never be stack/deck merge targets (enforce this in the stacking stage).
 
 ## Known issues (do not fix unless asked)
-- `MissingReferenceException` on Play-mode stop in `TableUiController.ReleaseModalViews` (`GameObject.SetActive` on an already-destroyed object; reached via `TabletopComposition.OnDestroy` -> `Shutdown` -> `CloseContextMenu`).
-- `MissingReferenceException` on Play-mode stop in `FixedContainerVisual.ClearFeedback` (`Renderer.sharedMaterial` on an already-destroyed `MeshRenderer`; reached via `TabletopComposition.Shutdown` -> `ClearFeedback`).
-- The camera pivot height (`tabletopHeight` 14.3) is stale vs the active table top (11.6); at the default view the far and near table edges are not framed, so pieces recovered outside those sides are off screen until the player zooms out or pans. Needs a separate camera-framing stage.
 - Grabbing a piece hovering outside the table drops it about 2 units quickly when its centre crosses the edge (polish).
-- Card base colour, floor-category colour, card artwork, and the Floorfall / ability-destination / neutralized-trap tints are applied to renderers that are disabled in `Content/Prefabs/Base/Card.prefab` (`FaceUpPlate` / `FaceDownPlate`). The visible card is the nested "Trading Card" model, so those cues are not visible to the player.
 - The d6 and d8 dice prefabs (`Dice Collection/Prefabs/Dice_d6.prefab`, `Dice_d8.prefab`) use the "Plastic Glossy" materials, which have no albedo texture: the dice render plain white with only faintly embossed pips/numerals. The pack also ships "Plastic Rough Scratched" albedo materials with painted values. Until switched, d6/d8 rolls are hard to read when `TableVisualHide.DieResultLabel` is set.
 - A cocked die (`SleepingUnresolved`) has no visible indicator when `TableVisualHide.DieResultLabel` is set; only the lean is visible, and the Die context-menu subtitle still shows the previous `CurrentValue`.
-- Card faces and backs are the plain grey "Trading Card" model (`CARD/face.mat`, `back.mat`, no texture); the `PrototypeLabel` / `PrototypeBackLabel` (child object names inside the card prefab) TextMeshes are the only identity cue on the table, so cards are blank when `TableVisualHide.CardFaceLabels` is set.
 
 ## Files already prepared (drop-in, written against the real code)
 - `PhysicalLooseObject.cs` → replaces `Assets/ConsoleCards/Presentation/Interaction/PhysicalLooseObject.cs`
