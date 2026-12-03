@@ -58,6 +58,8 @@ namespace ConsoleCards.Presentation.UI
         [SerializeField] private Button backdropButton;
         [SerializeField] private Button backButton;
         [SerializeField] private Button closeButton;
+        [SerializeField] private GameObject legacyTopBar;
+        [SerializeField] private GameObject legacyBackNote;
         [SerializeField] private Button[] tabButtons = Array.Empty<Button>();
         [SerializeField] private Image[] tabFills = Array.Empty<Image>();
         [SerializeField] private Text[] tabLabels = Array.Empty<Text>();
@@ -84,6 +86,32 @@ namespace ConsoleCards.Presentation.UI
         private TableSettingsModel model;
         private int page;
         private int ignoreKeysUntilFrame;
+        private FrontEndView frontEndHost;
+        private Transform normalParent;
+
+        internal bool TryUseFrontEndChrome(FrontEndView host, RectTransform mount)
+        {
+            if (legacyTopBar == null || legacyBackNote == null) return false;
+            frontEndHost = host;
+            normalParent = transform.parent;
+            transform.SetParent(mount, false);
+            legacyTopBar.SetActive(false);
+            legacyBackNote.SetActive(false);
+            backButton.gameObject.SetActive(false);
+            return true;
+        }
+
+        protected override void OnRelease()
+        {
+            if (frontEndHost == null) return;
+            frontEndHost.UnmountSettings(this);
+            frontEndHost = null;
+            transform.SetParent(normalParent, false);
+            normalParent = null;
+            legacyTopBar.SetActive(true);
+            legacyBackNote.SetActive(true);
+            backButton.gameObject.SetActive(true);
+        }
 
         public bool IsComplete =>
             backdropButton != null && backButton != null && closeButton != null && tabButtons.Length > 0
@@ -165,7 +193,8 @@ namespace ConsoleCards.Presentation.UI
 
         private void Update()
         {
-            if (model == null || Keyboard.current == null || Time.frameCount <= ignoreKeysUntilFrame) return;
+            if (frontEndHost != null || model == null || Keyboard.current == null ||
+                Time.frameCount <= ignoreKeysUntilFrame) return;
             if (Keyboard.current.escapeKey.wasPressedThisFrame) PressBack();
         }
 
@@ -211,6 +240,8 @@ namespace ConsoleCards.Presentation.UI
             Action back = model.Back ?? model.Close;
             back?.Invoke();
         }
+
+        internal void RequestBack() => PressBack();
 
         private void PressClose()
         {

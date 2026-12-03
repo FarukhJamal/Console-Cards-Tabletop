@@ -24,7 +24,7 @@ namespace ConsoleCards.Presentation.UI
             On("Pages/Create/Tiles/CardStudio", () => actions?.OpenCardEditor?.Invoke());
             On("Pages/Create/Tiles/Decks", () => actions?.OpenDeckEditor?.Invoke());
             On("Pages/Create/Tiles/Table", () => actions?.OpenTableTools?.Invoke());
-            On("Pages/Create/Footer/Back", () => Go(FrontEndPage.Home));
+            if (createBack == null) On("Pages/Create/Footer/Back", Back);
             for (int i = 0; i < MyGameRowCount; i++)
             {
                 int row = i;

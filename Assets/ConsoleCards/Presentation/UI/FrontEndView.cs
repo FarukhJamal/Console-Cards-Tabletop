@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.EventSystems;
 using UnityEngine.InputSystem;
 using UnityEngine.UI;
 
@@ -67,6 +68,16 @@ namespace ConsoleCards.Presentation.UI
         private readonly Dictionary<string, GameObject> objects = new Dictionary<string, GameObject>();
         private readonly Dictionary<string, RawImage> pictures = new Dictionary<string, RawImage>();
 
+        [Header("Application Exit")]
+        [SerializeField] private GameObject exitDialog;
+        [SerializeField] private Button cancelExitButton;
+        [SerializeField] private Button confirmExitButton;
+
+        [Header("Platform Guide")]
+        [SerializeField] private GameObject platformGuideOverlay;
+        [SerializeField] private InteractionGuideView platformGuide;
+
+        private GameObject selectionBeforeModal;
         private bool resolved;
         private FrontEndPage page = FrontEndPage.Home;
         private GameSelectModel model;
@@ -143,6 +154,10 @@ namespace ConsoleCards.Presentation.UI
 
         public override void Unbind()
         {
+            embeddedSettings?.RequestBack();
+            ClearAuthoredNavigation();
+            ShowSwitch(false);
+            profileCaller = settingsCaller = FrontEndPage.Home;
             foreach (Button button in buttons.Values)
             {
                 if (button != null) button.onClick.RemoveAllListeners();
@@ -155,6 +170,8 @@ namespace ConsoleCards.Presentation.UI
                 if (profileRows[i] != null && profileRows[i].button != null) profileRows[i].button.onClick.RemoveAllListeners();
             }
 
+            ClearModal();
+            selectionBeforeModal = null;
             model = null;
             actions = null;
             openGuide = null;
@@ -170,6 +187,9 @@ namespace ConsoleCards.Presentation.UI
                 return;
             }
 
+            CloseOpenModal();
+            if (page == FrontEndPage.Profile && target != FrontEndPage.Profile)
+                embeddedSettings?.RequestBack();
             page = target;
             ShowSwitch(false); // PROFILE-2: the switch list closes when the screen changes
             Render();
@@ -181,9 +201,16 @@ namespace ConsoleCards.Presentation.UI
         /// </summary>
         public void ShowBackdropOnly(bool backdrop)
         {
+            if (backdrop)
+            {
+                CloseOpenModal();
+                ShowSwitch(false);
+                embeddedSettings?.RequestBack();
+            }
             backdropOnly = backdrop;
-            SetActive("TopBar", !backdrop);
-            SetActive("Pages", !backdrop);
+            if (authoredNavbar != null) authoredNavbar.gameObject.SetActive(!backdrop);
+            else SetActive("TopBar", !backdrop);
+            SetActive("Pages", !backdrop && !SettingsOnTop);
             SetActive("Status", !backdrop);
             SetActive("Background/Picture", true); // BRAND-2: behind every menu screen and the CREATE editors
         }
@@ -202,13 +229,13 @@ namespace ConsoleCards.Presentation.UI
 
         // SMOOTH-1 (owner, 2026-10-31): a quarter-second fade when the front end opens (leaving a game, the first menu).
         private const float FadeInSeconds = 0.25f;
-        private CanvasGroup fadeGroup;
+        [SerializeField] private CanvasGroup fadeGroup;
         private float fadeElapsed = -1f;
 
         private void StartFadeIn()
         {
             if (fadeGroup == null) fadeGroup = GetComponent<CanvasGroup>();
-            if (fadeGroup == null) fadeGroup = gameObject.AddComponent<CanvasGroup>();
+            if (fadeGroup == null) return; // Legacy prefabs without a group open without a fade.
             fadeGroup.alpha = 0f;
             fadeElapsed = 0f;
         }
@@ -226,14 +253,99 @@ namespace ConsoleCards.Presentation.UI
         {
             UpdateFadeIn();
             if (model == null || backdropOnly) return;
+            Keyboard keyboard = Keyboard.current;
+            bool escape = keyboard != null && keyboard.escapeKey.wasPressedThisFrame
+                && UnityEngine.Application.isFocused && Time.frameCount > ignoreEscapeUntilFrame;
+            if (OpenModal != null)
+            {
+                if (escape) CloseOpenModal();
+                return;
+            }
+
+            if (escape && SwitchOpen)
+            {
+                ShowSwitch(false);
+                return;
+            }
+
+            if (SettingsOnTop)
+            {
+                if (escape) BackFromMountedSettings();
+                return;
+            }
+
             if (highlightTab != null) PlaceHighlight();
             UpdateBoard(); // boards 1–3: a click on a Library tile opens its sheet a moment later
-            Keyboard keyboard = Keyboard.current;
-            if (keyboard != null && keyboard.escapeKey.wasPressedThisFrame
-                && UnityEngine.Application.isFocused && Time.frameCount > ignoreEscapeUntilFrame)
+            if (escape) Back();
+        }
+
+        private void OpenExitConfirmation()
+        {
+            if (actions?.Exit == null) return;
+            if (exitDialog == null)
             {
-                Back();
+                actions.Exit(); // Compatibility with the older front-end prefab.
+                return;
             }
+
+            if (OpenModal != null) return;
+            OpenFrontEndModal(exitDialog);
+            cancelExitButton.Select();
+        }
+
+        private void OpenPlatformGuide()
+        {
+            if (platformGuideOverlay == null)
+            {
+                openGuide?.Invoke();
+                return;
+            }
+
+            if (OpenModal != null) return;
+            OpenFrontEndModal(platformGuideOverlay);
+            platformGuide.Acquire();
+            platformGuide.Bind();
+            platformGuide.SetStripVisible(false);
+            platformGuide.Show();
+            platformGuide.OpenGuide(CloseOpenModal);
+            platformGuide.SelectCloseButton();
+        }
+
+        private GameObject OpenModal =>
+            exitDialog != null && exitDialog.activeSelf ? exitDialog :
+            platformGuideOverlay != null && platformGuideOverlay.activeSelf ? platformGuideOverlay : null;
+
+        private void OpenFrontEndModal(GameObject overlay)
+        {
+            ShowSwitch(false);
+            sheetPending = false;
+            clickedTile = null;
+            EventSystem input = EventSystem.current;
+            selectionBeforeModal = input != null ? input.currentSelectedGameObject : null;
+            overlay.SetActive(true);
+        }
+
+        private void CloseOpenModal()
+        {
+            if (OpenModal == null) return;
+            ClearModal();
+            if (EventSystem.current != null)
+                EventSystem.current.SetSelectedGameObject(selectionBeforeModal);
+            selectionBeforeModal = null;
+        }
+
+        private void ClearModal()
+        {
+            if (platformGuide != null && platformGuide.IsAcquired) platformGuide.Release();
+            if (platformGuideOverlay != null) platformGuideOverlay.SetActive(false);
+            if (exitDialog != null) exitDialog.SetActive(false);
+        }
+
+        private void ConfirmExit()
+        {
+            if (exitDialog == null || !exitDialog.activeSelf) return;
+            CloseOpenModal();
+            actions?.Exit?.Invoke();
         }
 
         private void Back()
@@ -243,9 +355,19 @@ namespace ConsoleCards.Presentation.UI
                 case FrontEndPage.Home:
                     break; // owner, 2026-10-26: the main menu is the first screen; the table is reached with TABLE
                 case FrontEndPage.Create:
-                case FrontEndPage.Profile:
-                case FrontEndPage.Settings:
                     Go(FrontEndPage.Home);
+                    break;
+                case FrontEndPage.Profile:
+                    if (embeddedSettings != null && !SettingsOnTop)
+                    {
+                        page = profileCaller;
+                        Render();
+                        ShowMountedSettings();
+                    }
+                    else Go(profileCaller);
+                    break;
+                case FrontEndPage.Settings:
+                    Go(settingsCaller);
                     break;
                 case FrontEndPage.Lobby:
                     Go(HasBoardOnline ? FrontEndPage.Library : FrontEndPage.Profile);
@@ -265,28 +387,41 @@ namespace ConsoleCards.Presentation.UI
 
         private void BindButtons()
         {
+            ClearAuthoredNavigation();
             foreach (Button button in buttons.Values)
             {
                 if (button != null) button.onClick.RemoveAllListeners();
             }
 
-            On("TopBar/Tabs/Play", () => Go(PlayPage));
-            On("TopBar/Tabs/Create", () => Go(FrontEndPage.Create));
-            On("TopBar/Tabs/Sandbox", () => actions?.Sandbox?.Invoke());
-            On("TopBar/Right/Guide", () => openGuide?.Invoke());
-            On("TopBar/Right/Settings", OpenSettings);
-            On("TopBar/Right/Table", () => actions?.Close?.Invoke());
-            On("TopBar/Right/Exit", () => actions?.Exit?.Invoke());
+            BindAuthoredNavigation();
+            if (authoredNavbar == null)
+            {
+                On("TopBar/Tabs/Play", () => Go(PlayPage));
+                On("TopBar/Tabs/Create", () => Go(FrontEndPage.Create));
+                On("TopBar/Tabs/Sandbox", () => actions?.Sandbox?.Invoke());
+                On("TopBar/Right/Guide", OpenPlatformGuide);
+                On("TopBar/Right/Settings", OpenSettings);
+                On("TopBar/Right/Table", () => actions?.Close?.Invoke());
+                On("TopBar/Right/Exit", OpenExitConfirmation);
+            }
+            if (exitDialog != null)
+            {
+                cancelExitButton.onClick.AddListener(CloseOpenModal);
+                confirmExitButton.onClick.AddListener(ConfirmExit);
+            }
 
-            On("Pages/Home/Menu/Play", () => Go(PlayPage));
-            On("Pages/Home/Menu/Create", () => Go(FrontEndPage.Create));
-            On("Pages/Home/Menu/Sandbox", () => actions?.Sandbox?.Invoke());
+            if (authoredHome == null)
+            {
+                On("Pages/Home/Menu/Play", () => Go(PlayPage));
+                On("Pages/Home/Menu/Create", () => Go(FrontEndPage.Create));
+                On("Pages/Home/Menu/Sandbox", () => actions?.Sandbox?.Invoke());
+            }
 
             On("Pages/Create/Menu/CardArt", () => actions?.OpenCardArt?.Invoke());
             On("Pages/Create/Menu/CardEditor", () => actions?.OpenCardEditor?.Invoke());
             On("Pages/Create/Menu/DeckEditor", () => actions?.OpenDeckEditor?.Invoke());
             On("Pages/Create/Menu/Table", () => actions?.OpenTableTools?.Invoke());
-            On("Pages/Create/Back", () => Go(FrontEndPage.Home));
+            if (createBack == null) On("Pages/Create/Back", Back);
 
             On("Pages/Profile/Panel/Active", () => actions?.OpenProfile?.Invoke());
             On("Pages/Profile/Panel/Active/NameBox", () => actions?.OpenProfile?.Invoke());
@@ -294,13 +429,13 @@ namespace ConsoleCards.Presentation.UI
             On("Pages/Profile/Panel/Add", () => actions?.OpenProfile?.Invoke());
             On("Pages/Profile/Avatar/Previous", () => actions?.CycleAvatar?.Invoke(-1));
             On("Pages/Profile/Avatar/Next", () => actions?.CycleAvatar?.Invoke(1));
-            On("Pages/Profile/Back", () => Go(FrontEndPage.Home));
+            if (profileBack == null) On("Pages/Profile/Back", Back);
             On("Pages/Profile/Continue", () => Go(FrontEndPage.Library));
 
-            On("Pages/Library/Back", () => Go(HasBoardLibrary ? FrontEndPage.Home : PlayPage));
+            if (libraryBack == null) On("Pages/Library/Back", Back);
             On("Pages/Library/Select", SelectFromLibrary);
 
-            On("Pages/Details/Back", () => Go(FrontEndPage.Library));
+            if (detailsBack == null) On("Pages/Details/Back", Back);
             On("Pages/Details/Start", () =>
             {
                 if (HasBoardSheet) actions?.Start?.Invoke(); // board 3: the sheet has the whole setup
@@ -463,6 +598,13 @@ namespace ConsoleCards.Presentation.UI
 
         private void RenderTabs()
         {
+            if (authoredNavbar != null)
+            {
+                authoredNavbar.RenderPlayer(model.ProfileName, model.AvatarPicture);
+                if (SwitchOpen) RenderSwitch();
+                return;
+            }
+
             string active = page == FrontEndPage.Create ? "Create" : "Play";
             foreach (string tab in new[] { "Play", "Create", "Sandbox" })
             {
@@ -755,6 +897,14 @@ namespace ConsoleCards.Presentation.UI
         private void Resolve()
         {
             if (resolved) return;
+            if (exitDialog != null && (cancelExitButton == null || confirmExitButton == null))
+                throw new InvalidOperationException("FrontEndView requires both authored Exit dialog buttons.");
+            if (platformGuideOverlay != null)
+            {
+                if (platformGuide == null)
+                    throw new InvalidOperationException("FrontEndView requires its authored Platform Guide view.");
+                platformGuide.ValidateReferences();
+            }
             string[] names = Enum.GetNames(typeof(FrontEndPage));
             for (int i = 0; i < names.Length; i++)
             {
@@ -766,6 +916,9 @@ namespace ConsoleCards.Presentation.UI
 
             foreach (Button button in GetComponentsInChildren<Button>(true))
             {
+                if (platformGuide != null && button.transform.IsChildOf(platformGuide.transform)) continue;
+                if (authoredNavbar != null && button.transform.IsChildOf(authoredNavbar.transform)) continue;
+                if (authoredHome != null && button.transform.IsChildOf(authoredHome.transform)) continue;
                 string path = PathOf(button.transform);
                 if (!buttons.ContainsKey(path)) buttons.Add(path, button);
             }
@@ -785,7 +938,9 @@ namespace ConsoleCards.Presentation.UI
             libraryContent = (RectTransform)Require("Pages/Library/List/Viewport/Content");
             gameEntryTemplate = Require("Pages/Library/List/Viewport/Content/Template").gameObject;
             gameEntryTemplate.SetActive(false);
-            tabHighlight = Require("TopBar/Tabs/Highlight") as RectTransform;
+            authoredHome?.ValidateReferences();
+            authoredNavbar?.ValidateReferences();
+            if (authoredNavbar == null) tabHighlight = Find("TopBar/Tabs/Highlight") as RectTransform;
             if (!HasBoardProfile) ResolveOldProfile(); // PROFILE-2: board 19 has its own parts (FrontEndView.Profile.cs)
             if (transform.Find("Pages/Players/Viewport/Rows") != null) playerRowsPath = "Pages/Players/Viewport/Rows";
             for (int i = 0; i < PlayerRowCount; i++)

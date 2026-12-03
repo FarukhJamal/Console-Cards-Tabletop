@@ -150,7 +150,7 @@ namespace ConsoleCards.Editor.UI
 
         private static void ApplyToPrefab(string path, Dictionary<Font, Font> fonts, Report report, bool again)
         {
-            if (!again && IsStyled(path))
+            if (FrontEndBuilder.IsAuthoredLayout(path) || (!again && IsStyled(path)))
             {
                 report.Kept++;
                 return;

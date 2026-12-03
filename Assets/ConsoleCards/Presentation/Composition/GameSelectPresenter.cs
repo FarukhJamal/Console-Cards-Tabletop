@@ -140,7 +140,7 @@ namespace ConsoleCards.Presentation.Composition
                     CycleSeatColour = CycleFrontEndColour,
                     OpenTableTools = OpenTableToolsFromFrontEnd,
                     OpenOnline = () => host.Online.OpenLobby(),
-                    OpenBoardSettings = () => host.runtimeUi != null && host.runtimeUi.OpenTableSettings(false),
+                    OpenBoardSettings = () => host.runtimeUi != null && host.runtimeUi.OpenTableSettings(false, fromFrontEnd: true),
                     CreateRoom = (title, isPrivate) => host.Online.CreateRoom(title, isPrivate),
                     JoinRoom = code => host.Online.JoinRoom(code),
                     LeaveRoom = () => host.Online.LeaveRoom(),

@@ -71,10 +71,13 @@ namespace ConsoleCards.Presentation.UI
 
         private void BindBoardButtons()
         {
-            On("TopBar/Right/Profile", OpenProfileChip); // PROFILE-2: the switch list (board 19b)
+            if (authoredNavbar == null) On("TopBar/Right/Profile", OpenProfileChip);
             BindProfileBoard();
-            On("Pages/Home/Continue/Continue", () => actions?.Close?.Invoke());
-            On("Pages/Home/Continue/PlayAgain", () => actions?.PlayAgain?.Invoke());
+            if (authoredHome == null)
+            {
+                On("Pages/Home/Continue/Continue", () => actions?.Close?.Invoke());
+                On("Pages/Home/Continue/PlayAgain", () => actions?.PlayAgain?.Invoke());
+            }
             On("Pages/Library/Filters/All", () => SetLibraryFilter(0));
             On("Pages/Library/Filters/Ours", () => SetLibraryFilter(1));
             On("Pages/Library/Filters/Yours", () => SetLibraryFilter(2));
@@ -129,6 +132,12 @@ namespace ConsoleCards.Presentation.UI
 
         private void RenderBoardHome()
         {
+            if (authoredHome != null)
+            {
+                authoredHome.Render(model, actions);
+                return;
+            }
+
             if (!HasBoardHome) return;
             SetActive("Pages/Home/Continue", model.ContinueShown);
             if (!model.ContinueShown) return;
@@ -160,14 +169,22 @@ namespace ConsoleCards.Presentation.UI
 
         private void RenderBoardLibrary()
         {
+            bool authoredGrid = libraryContent.TryGetComponent<GridLayoutGroup>(out _);
             string[] filters = { "All", "Ours", "Yours" };
             for (int i = 0; i < filters.Length; i++)
             {
                 bool on = i == libraryFilter;
                 Transform fill = Find("Pages/Library/Filters/" + filters[i]);
                 Image image = fill != null ? fill.GetComponent<Image>() : null;
-                if (image != null) image.color = on ? ChipOn : new Color(0f, 0f, 0f, 0f);
-                Tint("Pages/Library/Filters/" + filters[i] + "/Label", on ? ChipOnWords : ChipOffWords);
+                if (authoredGrid)
+                {
+                    if (image != null) image.color = on ? new Color32(53, 59, 60, 255) : new Color32(29, 31, 31, 255);
+                }
+                else
+                {
+                    if (image != null) image.color = on ? ChipOn : Color.clear;
+                    Tint("Pages/Library/Filters/" + filters[i] + "/Label", on ? ChipOnWords : ChipOffWords);
+                }
             }
 
             shownTiles.Clear();
@@ -188,18 +205,25 @@ namespace ConsoleCards.Presentation.UI
                 parts.button.onClick.RemoveAllListeners();
                 if (!shown) continue;
                 FrontEndLibraryTile tile = shownTiles[i];
-                RectTransform rect = (RectTransform)parts.root.transform;
-                rect.anchoredPosition = new Vector2((i % 4) * (TileWidth + TileGap), -(i / 4) * (TileHeight + TileGap));
+                if (!authoredGrid)
+                {
+                    RectTransform rect = (RectTransform)parts.root.transform;
+                    rect.anchoredPosition = new Vector2((i % 4) * (TileWidth + TileGap), -(i / 4) * (TileHeight + TileGap));
+                }
                 if (parts.name != null) parts.name.text = Upper(tile.Name);
                 if (parts.line != null) parts.line.text = tile.Line;
-                if (parts.tag != null) parts.tag.text = tile.Tag;
+                if (parts.tag != null)
+                    parts.tag.text = authoredGrid && !tile.ComingSoon && !tile.Mine
+                        ? tile.Tag.Replace(" PLAYERS", " Players")
+                        : tile.Tag;
                 if (parts.tagFill != null)
                 {
                     parts.tagFill.color = tile.ComingSoon ? SoonTag
                         : tile.Mine ? new Color(0.063f, 0.075f, 0.078f, 1f) : new Color(0.039f, 0.208f, 0.216f, 1f);
                 }
 
-                if (parts.tag != null) parts.tag.color = tile.ComingSoon ? SoonWords : tile.Mine ? ChipOn : CoverGame;
+                if (parts.tag != null)
+                    parts.tag.color = authoredGrid ? Color.white : tile.ComingSoon ? SoonWords : tile.Mine ? ChipOn : CoverGame;
                 ShowCover(parts.picture, parts.cover != null ? parts.cover.transform : null, tile.Picture,
                     tile.ComingSoon ? SoonCover : tile.Mine ? CoverMine : CoverGame);
                 parts.dim.alpha = tile.ComingSoon ? 0.62f : 1f;
@@ -217,15 +241,22 @@ namespace ConsoleCards.Presentation.UI
                 if (!tile.ComingSoon) parts.button.onClick.AddListener(() => ClickTile(id));
             }
 
-            int rows = (shownTiles.Count + 3) / 4;
-            if (libraryContent != null)
+            if (!authoredGrid)
             {
+                int rows = (shownTiles.Count + 3) / 4;
                 libraryContent.sizeDelta = new Vector2(libraryContent.sizeDelta.x,
                     Mathf.Max(TileHeight, (rows * (TileHeight + TileGap)) - TileGap));
             }
 
             SetActive("Pages/Library/Empty", shownTiles.Count == 0);
-            ShowWhereChosen("Pages/Library/Where/", InOnlineRoom);
+            if (authoredGrid)
+            {
+                Color activeMode = new Color32(54, 59, 60, 255);
+                TintImage("Pages/Library/Where/Local", InOnlineRoom ? Color.clear : activeMode);
+                TintImage("Pages/Library/Where/Online", InOnlineRoom ? activeMode : Color.clear);
+            }
+            else
+                ShowWhereChosen("Pages/Library/Where/", InOnlineRoom);
         }
 
         // QA Q6 (2026-11-03): in an online room the host picks the room's game here, so ONLINE is the one lit.

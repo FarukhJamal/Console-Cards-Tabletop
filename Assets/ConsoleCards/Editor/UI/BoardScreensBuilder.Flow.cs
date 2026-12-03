@@ -495,7 +495,7 @@ namespace ConsoleCards.Editor.UI
         private static void BoardBackground()
         {
             string path = FrontEndBuilder.PrefabPath;
-            if (!System.IO.File.Exists(path)) return;
+            if (!System.IO.File.Exists(path) || FrontEndBuilder.IsAuthoredLayout(path)) return;
             GameObject root = PrefabUtility.LoadPrefabContents(path);
             try
             {

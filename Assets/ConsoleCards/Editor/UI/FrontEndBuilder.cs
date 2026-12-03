@@ -28,6 +28,13 @@ namespace ConsoleCards.Editor.UI
     {
         public const string PrefabPath = UiKit.FinalUiFolder + "FrontEnd.prefab";
         public const string BackgroundName = "Background";
+        internal const string AuthoredLayoutLabel = "ConsoleCardsAuthoredFrontEndLayout";
+
+        internal static bool IsAuthoredLayout(string path)
+        {
+            GameObject asset = AssetDatabase.LoadAssetAtPath<GameObject>(path);
+            return asset != null && Array.IndexOf(AssetDatabase.GetLabels(asset), AuthoredLayoutLabel) >= 0;
+        }
 
         // Owner, 2026-10-25: each screen is its own prefab (FrontEnd/FE_*.prefab), nested in FrontEnd.prefab, so its
         // anchors can be edited. Screens are built only when missing (delete one to build it again from the design);
@@ -145,14 +152,15 @@ namespace ConsoleCards.Editor.UI
             changes += screens;
             changes += UpgradeScreens();
             FrontEndView existing = File.Exists(PrefabPath) ? AssetDatabase.LoadAssetAtPath<FrontEndView>(PrefabPath) : null;
-            if (again || screens > 0 || existing == null || existing.BuiltVersion < Version)
+            bool authored = IsAuthoredLayout(PrefabPath);
+            if (!authored && (again || screens > 0 || existing == null || existing.BuiltVersion < Version))
             {
                 Build();
                 changes++;
             }
 
             changes += InsertMissingScreens();
-            changes += RefreshBackground();
+            if (!authored) changes += RefreshBackground();
             FrontEndView view = AssetDatabase.LoadAssetAtPath<FrontEndView>(PrefabPath);
             if (view != null)
             {
@@ -203,7 +211,7 @@ namespace ConsoleCards.Editor.UI
             foreach (var (file, name, _, _) in Screens)
             {
                 string path = ScreensFolder + file + ".prefab";
-                if (!again && File.Exists(path)) continue;
+                if (IsAuthoredLayout(path) || (!again && File.Exists(path))) continue;
 
                 GameObject holder = new GameObject("Holder", typeof(RectTransform));
                 holder.layer = 5;
@@ -268,7 +276,7 @@ namespace ConsoleCards.Editor.UI
             {
                 string path = ScreensFolder + design.Key + ".prefab";
                 GameObject asset = AssetDatabase.LoadAssetAtPath<GameObject>(path);
-                if (asset == null || HasDesign(asset, design.Value)) continue;
+                if (asset == null || IsAuthoredLayout(path) || HasDesign(asset, design.Value)) continue;
                 GameObject root = PrefabUtility.LoadPrefabContents(path);
                 try
                 {
@@ -660,6 +668,7 @@ namespace ConsoleCards.Editor.UI
                 RectTransform root = (RectTransform)go.transform;
                 UiKit.Stretch(root);
                 FrontEndView view = go.AddComponent<FrontEndView>();
+                CanvasGroup fadeGroup = go.AddComponent<CanvasGroup>();
 
                 RectTransform background = Stretched("Background", root);
                 Image backgroundImage = background.gameObject.AddComponent<Image>();
@@ -689,6 +698,7 @@ namespace ConsoleCards.Editor.UI
                 so.FindProperty("selectedProfileEntry").objectReferenceValue = Derived("V5_CyanFrame");
                 so.FindProperty("ringSprite").objectReferenceValue = Derived("V5_I_Ring");
                 so.FindProperty("discSprite").objectReferenceValue = Derived("V5_I_Disc");
+                so.FindProperty("fadeGroup").objectReferenceValue = fadeGroup;
                 so.FindProperty("builtVersion").intValue = Version;
                 so.FindProperty("fallbackAvatar").objectReferenceValue =
                     AssetDatabase.LoadAssetAtPath<Texture2D>(KitFrames.FigmaPath + "OrangeAvatarImage.png");

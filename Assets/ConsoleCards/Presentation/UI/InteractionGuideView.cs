@@ -33,6 +33,8 @@ namespace ConsoleCards.Presentation.UI
             + "WASD / Arrow keys: camera pan\n"
             + "Middle mouse drag: camera pan";
 
+        private Action onGuideClosed;
+
         public void ValidateReferences()
         {
             if (guidePanel == null
@@ -78,16 +80,23 @@ namespace ConsoleCards.Presentation.UI
         }
 
         /// <summary>Opens the help card (Table menu > Help).</summary>
-        public void OpenGuide()
+        public void OpenGuide(Action onClosed = null)
         {
             if (guidePanel != null && toggleButtonLabel != null)
             {
+                onGuideClosed = onClosed;
                 SetGuideVisible(true);
             }
         }
 
+        public void SelectCloseButton()
+        {
+            closeButton.Select();
+        }
+
         public override void Unbind()
         {
+            onGuideClosed = null;
             if (toggleButton != null)
             {
                 toggleButton.onClick.RemoveAllListeners();
@@ -107,6 +116,9 @@ namespace ConsoleCards.Presentation.UI
         private void HideGuide()
         {
             SetGuideVisible(false);
+            Action closed = onGuideClosed;
+            onGuideClosed = null;
+            closed?.Invoke();
         }
 
         private void SetGuideVisible(bool visible)

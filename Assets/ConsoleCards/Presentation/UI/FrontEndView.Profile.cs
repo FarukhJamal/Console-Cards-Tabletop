@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.EventSystems;
 using UnityEngine.UI;
 
 namespace ConsoleCards.Presentation.UI
@@ -23,13 +24,14 @@ namespace ConsoleCards.Presentation.UI
         private static readonly Color DeleteIdleWords = new Color(1f, 0.478f, 0.420f, 1f);
 
         private bool HasBoardProfile => Find("Pages/Profile/Players") != null;
-        private bool HasSwitchList => Find("TopBar/Switch") != null;
+        private Transform SwitchRoot => authoredNavbar != null ? authoredNavbar.Dropdown.transform : Find("TopBar/Switch");
+        private bool SwitchOpen => SwitchRoot != null && SwitchRoot.gameObject.activeSelf;
         private InputField profileNameField;
         private float profileRowPitch = -1f;
 
         private void BindProfileBoard()
         {
-            if (HasSwitchList)
+            if (authoredNavbar == null && SwitchRoot != null)
             {
                 On("TopBar/Switch/Outside", () => ShowSwitch(false));
                 for (int i = 0; i < SwitchRows; i++)
@@ -38,16 +40,8 @@ namespace ConsoleCards.Presentation.UI
                     On("TopBar/Switch/List/Row" + i, () => PickProfile(index, true));
                 }
 
-                On("TopBar/Switch/List/New", () =>
-                {
-                    ShowSwitch(false);
-                    actions?.NewProfile?.Invoke();
-                });
-                On("TopBar/Switch/List/Edit", () =>
-                {
-                    ShowSwitch(false);
-                    Go(FrontEndPage.Profile);
-                });
+                On("TopBar/Switch/List/New", NewProfileFromSwitch);
+                On("TopBar/Switch/List/Edit", OpenProfileFromSwitch);
             }
 
             if (!HasBoardProfile) return;
@@ -84,8 +78,8 @@ namespace ConsoleCards.Presentation.UI
         // The chip: opens the switch list when the front end has it, else the profile screen.
         private void OpenProfileChip()
         {
-            if (HasSwitchList) ShowSwitch(!Find("TopBar/Switch").gameObject.activeSelf);
-            else Go(FrontEndPage.Profile);
+            if (SwitchRoot != null) ShowSwitch(!SwitchOpen);
+            else OpenProfileFromSwitch();
         }
 
         // A player in the list or the switch list: the one playing now stays; another one is switched to.
@@ -99,11 +93,16 @@ namespace ConsoleCards.Presentation.UI
 
         private void ShowSwitch(bool shown)
         {
-            Transform list = Find("TopBar/Switch");
-            if (list == null) return;
-            if (list.gameObject.activeSelf != shown) list.gameObject.SetActive(shown);
+            Transform list = SwitchRoot;
+            if (list == null || list.gameObject.activeSelf == shown) return;
+            var input = EventSystem.current;
+            Transform selected = input != null && input.currentSelectedGameObject != null
+                ? input.currentSelectedGameObject.transform : null;
+            bool restorePlayer = !shown && authoredNavbar != null && selected != null && selected.IsChildOf(list);
+            list.gameObject.SetActive(shown);
+            if (restorePlayer) authoredNavbar.PlayerButton.Select();
             if (!shown) return;
-            Canvas own = list.GetComponent<Canvas>();
+            Canvas own = authoredNavbar != null ? authoredNavbar.Dropdown : list.GetComponent<Canvas>();
             if (own != null)
             {
                 // Over every screen of the front end, whatever their own sorting.
@@ -119,12 +118,19 @@ namespace ConsoleCards.Presentation.UI
             }
 
             RenderSwitch();
+            if (authoredNavbar != null) authoredNavbar.SelectDropdown();
         }
 
         private void RenderSwitch()
         {
             if (model == null) return;
             IReadOnlyList<FrontEndProfile> cards = model.ProfileCards;
+            if (authoredNavbar != null)
+            {
+                authoredNavbar.RenderDropdown(cards);
+                return;
+            }
+
             for (int i = 0; i < SwitchRows; i++)
             {
                 string path = "TopBar/Switch/List/Row" + i;

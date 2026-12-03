@@ -123,6 +123,7 @@ namespace ConsoleCards.Editor.UI
 
         private static void Polish(string path, System.Action<GameObject> change)
         {
+            if (FrontEndBuilder.IsAuthoredLayout(path)) return;
             GameObject asset = AssetDatabase.LoadAssetAtPath<GameObject>(path);
             if (asset == null || System.Array.IndexOf(AssetDatabase.GetLabels(asset), PolishLabel) >= 0) return;
             GameObject root = PrefabUtility.LoadPrefabContents(path);

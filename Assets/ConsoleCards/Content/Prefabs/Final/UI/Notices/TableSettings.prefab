@@ -1391,6 +1391,8 @@ MonoBehaviour:
   backdropButton: {fileID: 6194735508618091790}
   backButton: {fileID: 7146428200211329735}
   closeButton: {fileID: 5510296023499969508}
+  legacyTopBar: {fileID: 4903360398708407197}
+  legacyBackNote: {fileID: 5105001997697038146}
   tabButtons:
   - {fileID: 5661478129215579193}
   - {fileID: 7992399338619761450}

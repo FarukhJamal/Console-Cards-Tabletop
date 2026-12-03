@@ -78,6 +78,7 @@ namespace ConsoleCards.Editor.UI
                 return false;
             }
 
+            if (FrontEndBuilder.IsAuthoredLayout(path)) return false;
             string label = BoardLabel + version;
             if (System.Array.IndexOf(AssetDatabase.GetLabels(asset), label) >= 0) return false;
             if (!AssetDatabase.IsValidFolder(BackupFolder.TrimEnd('/')))

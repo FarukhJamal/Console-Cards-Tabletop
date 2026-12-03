@@ -71,6 +71,7 @@ namespace ConsoleCards.Editor.UI
 
         private static void ReplaceUnlabelled(string path, string label)
         {
+            if (FrontEndBuilder.IsAuthoredLayout(path)) return;
             GameObject existing = AssetDatabase.LoadAssetAtPath<GameObject>(path);
             if (existing != null && System.Array.IndexOf(AssetDatabase.GetLabels(existing), label) < 0)
             {

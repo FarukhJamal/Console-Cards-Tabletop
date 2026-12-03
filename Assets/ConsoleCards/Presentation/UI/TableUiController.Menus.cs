@@ -317,7 +317,7 @@ namespace ConsoleCards.Presentation.UI
 
         // ---------- Settings ----------
 
-        public bool OpenTableSettings(bool fromPause)
+        public bool OpenTableSettings(bool fromPause, bool fromFrontEnd = false)
         {
             if (tableSettingsMissing) return false;
             try
@@ -346,6 +346,7 @@ namespace ConsoleCards.Presentation.UI
             componentToolboxView?.CloseToolbox();
             sessionBarView?.CloseMenu();
             modalLayer.SetActive(true);
+            if (fromFrontEnd && IsVisible(frontEndView)) frontEndView.MountSettings(tableSettingsView);
             tableSettingsView.transform.SetAsLastSibling();
             tableSettingsView.Show();
             FillSettingsModel();

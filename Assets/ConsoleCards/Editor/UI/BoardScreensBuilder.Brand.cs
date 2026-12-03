@@ -47,7 +47,7 @@ namespace ConsoleCards.Editor.UI
         private static void MenuPicture()
         {
             string path = FrontEndBuilder.PrefabPath;
-            if (!System.IO.File.Exists(path)) return;
+            if (!System.IO.File.Exists(path) || FrontEndBuilder.IsAuthoredLayout(path)) return;
             Sprite picture = Picture(MenuPicturePath);
             if (picture == null) return;
             if (System.IO.File.Exists(MenuShadePath)) UiKit.ConfigureTexture(MenuShadePath, Vector4.zero);
