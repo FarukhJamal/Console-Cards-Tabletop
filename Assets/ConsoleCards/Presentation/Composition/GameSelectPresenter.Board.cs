@@ -96,9 +96,13 @@ namespace ConsoleCards.Presentation.Composition
             model.LibraryTiles = tiles;
             model.Tagline = chosen.PlayerGame != null
                 ? string.IsNullOrWhiteSpace(chosen.PlayerGame.description) ? "A game you made in CREATE." : chosen.PlayerGame.description
+                : IsTrapFloorEntry(chosen) ? "Navigate. Avoid traps. Collect keys. Reach the exit."
                 : taglines.TryGetValue(chosen.Id, out string chosenLine) ? chosenLine : GameDetail(chosen);
             model.HowToPlay = HowToPlayLines(chosen, // TILES-1: the Tiles are placed line follows the choice
-                IsTrapFloorEntry(chosen) ? TrapFloorCartridge.TilesName(ChosenTilesByPlayers(chosen)) : null);
+                IsTrapFloorEntry(chosen) ? TrapFloorCartridge.TilesName(ChosenTilesByPlayers(chosen)) : null,
+                out RulesCardModel sheetRules);
+            if (sheetRules != null) model.GameSheetRules = sheetRules.Lines;
+            model.WrittenGameSheetRules = chosen.PlayerGame?.rulesText ?? string.Empty;
             FillContinue(model, entries, chosen);
             gameSelectActions.PlayAgain = StartWithChosenColours;
             FillProfileBoard(model); // PROFILE-2 (boards 19, 19b)
@@ -135,8 +139,9 @@ namespace ConsoleCards.Presentation.Composition
         }
 
         // The first four rules of the game's own rules (a game you made: its first written lines).
-        private static IReadOnlyList<string> HowToPlayLines(GameSelectEntry entry, string tilesValue)
+        private static IReadOnlyList<string> HowToPlayLines(GameSelectEntry entry, string tilesValue, out RulesCardModel rules)
         {
+            rules = null;
             List<string> lines = new List<string>(4);
             if (entry.PlayerGame != null)
             {
@@ -150,7 +155,7 @@ namespace ConsoleCards.Presentation.Composition
                 return lines;
             }
 
-            RulesCardModel rules = entry.Game != null ? RulesCardModel.FromRuleSet(entry.Game.DefaultRuleSet, null,
+            rules = entry.Game != null ? RulesCardModel.FromRuleSet(entry.Game.DefaultRuleSet, null,
                 rule => tilesValue != null && string.Equals(rule.SettingKey, RuleSettingKeys.FloorPlacement, StringComparison.Ordinal)
                     ? tilesValue : null) : null;
             if (rules == null) return lines;

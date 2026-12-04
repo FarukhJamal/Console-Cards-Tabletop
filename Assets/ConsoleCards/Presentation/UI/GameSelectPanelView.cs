@@ -93,6 +93,8 @@ namespace ConsoleCards.Presentation.UI
         /// <summary>The Game sheet's words: a short line about the game and its first rules.</summary>
         public string Tagline = string.Empty;
         public IReadOnlyList<string> HowToPlay = Array.Empty<string>();
+        public IReadOnlyList<RulesCardLine> GameSheetRules = Array.Empty<RulesCardLine>();
+        public string WrittenGameSheetRules = string.Empty;
 
         // PROFILE-2 (boards 19 and 19b): the players on this computer and the one playing now.
         /// <summary>Every profile, the one playing now first.</summary>

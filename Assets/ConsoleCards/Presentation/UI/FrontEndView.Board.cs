@@ -64,7 +64,8 @@ namespace ConsoleCards.Presentation.UI
         private bool sheetPending;
 
         private bool HasBoardLibrary => Find("Pages/Library/Filters") != null;
-        private bool HasBoardSheet => Find("Pages/Details/Sheet") != null;
+        private FrontEndGameSheetView authoredGameSheet;
+        private bool HasBoardSheet => authoredGameSheet != null || Find("Pages/Details/Sheet") != null;
         private bool HasBoardHome => Find("Pages/Home/Continue") != null;
 
         private Transform Find(string path) => transform.Find(path);
@@ -82,6 +83,12 @@ namespace ConsoleCards.Presentation.UI
             On("Pages/Library/Filters/Ours", () => SetLibraryFilter(1));
             On("Pages/Library/Filters/Yours", () => SetLibraryFilter(2));
             On("Pages/Library/Where/Online", OpenOnline);
+            if (authoredGameSheet != null)
+            {
+                authoredGameSheet.Bind(BindAuthored, () => actions, Render);
+                return;
+            }
+
             On("Pages/Details/Sheet/ChangePicture", () => actions?.ChangeGamePicture?.Invoke()); // COVER-1
             On("Pages/Details/Setup/Players/Minus", () => actions?.CyclePlayers?.Invoke(-1));
             On("Pages/Details/Setup/Players/Plus", () => actions?.CyclePlayers?.Invoke(1));
@@ -352,6 +359,11 @@ namespace ConsoleCards.Presentation.UI
         {
             const string sheet = "Pages/Details/Sheet/";
             SplitDetail(model.Detail, out string players, out _);
+            if (authoredGameSheet != null)
+            {
+                authoredGameSheet.Render(model, model.IsEmptyTable ? "Any number" : players, DeckShort(), InOnlineRoom);
+                return;
+            }
             SetText(sheet + "Tag/Label", Upper(model.IsEmptyTable ? "ANY NUMBER" : players));
             SetText(sheet + "Name", Upper(model.GameName));
             SetText(sheet + "Tagline", model.Tagline);

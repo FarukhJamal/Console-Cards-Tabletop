@@ -156,6 +156,7 @@ namespace ConsoleCards.Presentation.UI
         {
             embeddedSettings?.RequestBack();
             ClearAuthoredNavigation();
+            authoredGameSheet?.ResetSelection();
             ShowSwitch(false);
             profileCaller = settingsCaller = FrontEndPage.Home;
             foreach (Button button in buttons.Values)
@@ -190,6 +191,8 @@ namespace ConsoleCards.Presentation.UI
             CloseOpenModal();
             if (page == FrontEndPage.Profile && target != FrontEndPage.Profile)
                 embeddedSettings?.RequestBack();
+            if (page == FrontEndPage.Library && target == FrontEndPage.Details)
+                authoredGameSheet?.ResetSelection();
             page = target;
             ShowSwitch(false); // PROFILE-2: the switch list closes when the screen changes
             Render();
@@ -208,6 +211,7 @@ namespace ConsoleCards.Presentation.UI
                 embeddedSettings?.RequestBack();
             }
             backdropOnly = backdrop;
+            if (backdrop && gameSheetBackdrop != null) gameSheetBackdrop.color = defaultBackdropColour;
             if (authoredNavbar != null) authoredNavbar.gameObject.SetActive(!backdrop);
             else SetActive("TopBar", !backdrop);
             SetActive("Pages", !backdrop && !SettingsOnTop);
@@ -215,6 +219,8 @@ namespace ConsoleCards.Presentation.UI
             SetActive("Background/Picture", true); // BRAND-2: behind every menu screen and the CREATE editors
         }
 
+        private Image gameSheetBackdrop;
+        private Color defaultBackdropColour;
         private bool backdropOnly;
         private bool libraryAfterLeavingRoom;
 
@@ -436,7 +442,7 @@ namespace ConsoleCards.Presentation.UI
             On("Pages/Library/Select", SelectFromLibrary);
 
             if (detailsBack == null) On("Pages/Details/Back", Back);
-            On("Pages/Details/Start", () =>
+            if (authoredGameSheet == null) On("Pages/Details/Start", () =>
             {
                 if (HasBoardSheet) actions?.Start?.Invoke(); // board 3: the sheet has the whole setup
                 else Go(FrontEndPage.Setup);
@@ -523,6 +529,9 @@ namespace ConsoleCards.Presentation.UI
 
             // BRAND-2 (owner, 2026-10-31: "that background image everywhere on the menus"): behind every screen.
             SetActive("Background/Picture", true);
+            if (gameSheetBackdrop != null)
+                gameSheetBackdrop.color = page == FrontEndPage.Details && !backdropOnly
+                    ? defaultBackdropColour * authoredGameSheet.BackdropTint : defaultBackdropColour;
             bool stepped = page >= FrontEndPage.Setup && page <= FrontEndPage.Review;
             SetActive("Pages/Stepper", stepped);
             if (stepped) RenderStepper();
@@ -914,6 +923,13 @@ namespace ConsoleCards.Presentation.UI
                 pages[i] = isOptional ? (optional != null ? optional.gameObject : null) : Require("Pages/" + names[i]).gameObject;
             }
 
+            authoredGameSheet = pages[(int)FrontEndPage.Details].GetComponent<FrontEndGameSheetView>();
+            authoredGameSheet?.ValidateReferences();
+            if (authoredGameSheet != null)
+            {
+                gameSheetBackdrop = Find("Background/Picture")?.GetComponent<Image>();
+                if (gameSheetBackdrop != null) defaultBackdropColour = gameSheetBackdrop.color;
+            }
             foreach (Button button in GetComponentsInChildren<Button>(true))
             {
                 if (platformGuide != null && button.transform.IsChildOf(platformGuide.transform)) continue;
