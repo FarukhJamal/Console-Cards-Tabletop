@@ -24,6 +24,8 @@ namespace ConsoleCards.Presentation.UI
         [SerializeField] private RawImage portrait;
         [SerializeField] private Button guide;
         [SerializeField] private Button settings;
+        [SerializeField] private Image settingsLabel;
+        [SerializeField] private GameObject settingsIndicator;
         [SerializeField] private Button exit;
         [SerializeField] private Canvas dropdown;
         [SerializeField] private Button outside;
@@ -34,6 +36,12 @@ namespace ConsoleCards.Presentation.UI
 
         internal Canvas Dropdown => dropdown;
         internal Button PlayerButton => player;
+
+        internal void ShowSettingsSelected(bool selected)
+        {
+            if (settingsLabel != null) settingsLabel.color = selected ? new Color32(255, 172, 44, 255) : Color.white;
+            if (settingsIndicator != null) settingsIndicator.SetActive(selected);
+        }
 
         internal void SelectDropdown() => editProfile.Select();
 

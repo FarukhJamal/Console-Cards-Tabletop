@@ -83,6 +83,13 @@ namespace ConsoleCards.Presentation.UI
         [SerializeField] private ToolboxSwitch handShownSwitch = new ToolboxSwitch();
         [SerializeField] private GameObject tableEmptyNote;
 
+        [Header("Responsive layout")]
+        [SerializeField] private RectTransform legacyBoard;
+        [SerializeField] private Image responsiveBackdrop;
+        [SerializeField] private Color frontEndShade = new Color(.04f, .05f, .055f, .77f);
+        [SerializeField] private GameObject gameplayFooter;
+
+        private Color originalBackdropColor;
         private TableSettingsModel model;
         private int page;
         private int ignoreKeysUntilFrame;
@@ -95,6 +102,11 @@ namespace ConsoleCards.Presentation.UI
             frontEndHost = host;
             normalParent = transform.parent;
             transform.SetParent(mount, false);
+            if (responsiveBackdrop != null)
+            {
+                originalBackdropColor = responsiveBackdrop.color;
+                responsiveBackdrop.color = frontEndShade;
+            }
             legacyTopBar.SetActive(false);
             legacyBackNote.SetActive(false);
             backButton.gameObject.SetActive(false);
@@ -108,8 +120,9 @@ namespace ConsoleCards.Presentation.UI
             frontEndHost = null;
             transform.SetParent(normalParent, false);
             normalParent = null;
-            legacyTopBar.SetActive(true);
-            legacyBackNote.SetActive(true);
+            if (responsiveBackdrop != null) responsiveBackdrop.color = originalBackdropColor;
+            legacyTopBar.SetActive(responsiveBackdrop == null);
+            legacyBackNote.SetActive(responsiveBackdrop == null);
             backButton.gameObject.SetActive(true);
         }
 
@@ -124,13 +137,22 @@ namespace ConsoleCards.Presentation.UI
         public void ValidateReferences()
         {
             if (!IsComplete) throw new InvalidOperationException("TableSettingsView requires its authored tabs and rows.");
+            if (responsiveBackdrop != null &&
+                (gameplayFooter == null || tipsPicker == null || tipsChoices == null || tipsValue == null ||
+                 assistRow == null || assistHint == null || assistButtons.Length != 3 ||
+                 assistFills.Length != 3 || assistLabels.Length != 3 ||
+                 screenRow == null || screenPrevious == null || screenNext == null || screenValue == null))
+                throw new InvalidOperationException("The responsive Settings layout is missing its authored controls.");
         }
 
         // MENU-1 (owner, 2026-11-02: "check every panel"): the page is drawn for 1920 x 1080; on a shorter or narrower
         // screen its top bar ran off the top, so the whole page shrinks to fit (never grows).
         private void FitBoard()
         {
-            if (!(transform.Find("Board") is RectTransform board) || !(transform is RectTransform area)) return;
+            if (responsiveBackdrop != null || !(transform is RectTransform area)) return;
+            RectTransform board = legacyBoard;
+            if (board == null) board = transform.Find("Board") as RectTransform;
+            if (board == null) return;
             Vector2 size = board.sizeDelta;
             if (size.x <= 0f || size.y <= 0f) return;
             float scale = Mathf.Min(1f, Mathf.Min(area.rect.width / size.x, area.rect.height / size.y));
@@ -200,6 +222,8 @@ namespace ConsoleCards.Presentation.UI
 
         private void ShowPage(int index)
         {
+            if (index != page && tipsChoices != null) tipsChoices.SetActive(false);
+            if (gameplayFooter != null) gameplayFooter.SetActive(index == 0);
             page = index;
             for (int i = 0; i < pages.Length; i++)
             {

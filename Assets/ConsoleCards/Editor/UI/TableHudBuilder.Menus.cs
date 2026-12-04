@@ -459,7 +459,53 @@ namespace ConsoleCards.Editor.UI
             so.FindProperty("qualityNext").objectReferenceValue = qualityNext;
             so.FindProperty("qualityValue").objectReferenceValue = qualityValue;
             so.FindProperty("profileLabel").objectReferenceValue = profileText;
+            so.FindProperty("legacyBoard").objectReferenceValue = canvas;
             so.ApplyModifiedPropertiesWithoutUndo();
+            AuthorExtraSettingsRows(view);
+        }
+
+        internal static void AuthorExtraSettingsRows(TableSettingsView view)
+        {
+            var fields = new SerializedObject(view);
+            if (fields.FindProperty("assistRow").objectReferenceValue != null ||
+                fields.FindProperty("screenRow").objectReferenceValue != null)
+                throw new System.InvalidOperationException("Settings already has authored Assist or Screen rows.");
+
+            var tips = (GameObject)fields.FindProperty("tipsModeRow").objectReferenceValue;
+            GameObject assist = Object.Instantiate(tips, tips.transform.parent, false);
+            assist.name = "AssistRow";
+            assist.transform.SetSiblingIndex(tips.transform.GetSiblingIndex());
+            assist.transform.Find("Title").GetComponent<Text>().text = "Assist";
+            var options = assist.transform.Find("Options");
+            var buttons = new Button[3];
+            var fills = new Image[3];
+            var labels = new Text[3];
+            for (int i = 0; i < buttons.Length; i++)
+            {
+                Transform option = options.Find("Option" + i);
+                buttons[i] = option.GetComponent<Button>();
+                fills[i] = option.GetComponent<Image>();
+                labels[i] = option.Find("Label").GetComponent<Text>();
+                labels[i].text = PlayAssist.Name((PlayAssistLevel)i);
+            }
+
+            fields.FindProperty("assistRow").objectReferenceValue = assist;
+            fields.FindProperty("assistHint").objectReferenceValue = assist.transform.Find("Hint").GetComponent<Text>();
+            SetArray(fields.FindProperty("assistButtons"), buttons);
+            SetArray(fields.FindProperty("assistFills"), fills);
+            SetArray(fields.FindProperty("assistLabels"), labels);
+
+            var quality = (GameObject)fields.FindProperty("qualityRow").objectReferenceValue;
+            GameObject screen = Object.Instantiate(quality, quality.transform.parent, false);
+            screen.name = "ScreenRow";
+            screen.transform.SetSiblingIndex(quality.transform.GetSiblingIndex() + 1);
+            screen.transform.Find("Title").GetComponent<Text>().text = "Screen";
+            screen.transform.Find("Hint").GetComponent<Text>().text = "Full screen or a window (Alt+Enter also switches).";
+            fields.FindProperty("screenRow").objectReferenceValue = screen;
+            fields.FindProperty("screenPrevious").objectReferenceValue = screen.transform.Find("Picker/Previous").GetComponent<Button>();
+            fields.FindProperty("screenNext").objectReferenceValue = screen.transform.Find("Picker/Next").GetComponent<Button>();
+            fields.FindProperty("screenValue").objectReferenceValue = screen.transform.Find("Picker/Value").GetComponent<Text>();
+            fields.ApplyModifiedPropertiesWithoutUndo();
         }
 
         private static RectTransform Page6Column(RectTransform pagesRoot, string name)

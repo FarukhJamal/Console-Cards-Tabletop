@@ -56,6 +56,10 @@ namespace ConsoleCards.Presentation.UI
             if (roomSoundSwitch.IsComplete) BindSwitch(roomSoundSwitch, settings.RoomSoundOn, settings.SetRoomSound, FlipRoomSound);
             if (handFanSwitch.IsComplete) BindSwitch(handFanSwitch, settings.HandFanOn, settings.SetHandFan, FlipHandFan);
 
+            Clear(tipsPicker);
+            if (tipsPicker != null && tipsChoices != null)
+                tipsPicker.onClick.AddListener(() => tipsChoices.SetActive(!tipsChoices.activeSelf));
+            if (settings.SetTipsMode == null && tipsChoices != null) tipsChoices.SetActive(false);
             if (tipsModeRow != null)
             {
                 tipsModeRow.SetActive(settings.SetTipsMode != null);
@@ -85,6 +89,8 @@ namespace ConsoleCards.Presentation.UI
             if (roomSoundSwitch.IsComplete) Clear(roomSoundSwitch.Button);
             if (handFanSwitch.IsComplete) Clear(handFanSwitch.Button);
             for (int i = 0; i < tipsModeButtons.Length; i++) Clear(tipsModeButtons[i]);
+            Clear(tipsPicker);
+            if (tipsChoices != null) tipsChoices.SetActive(false);
             Clear(lightPrevious);
             Clear(lightNext);
             Clear(qualityPrevious);
@@ -94,42 +100,20 @@ namespace ConsoleCards.Presentation.UI
             for (int i = 0; i < assistButtons.Length; i++) Clear(assistButtons[i]);
         }
 
-        // Owner, 2026-11-03 (doc 57): GAME › Assist, FREE / REMINDERS / FULL. Made at run time from the Tips row (same
-        // three-choice look), so the settings prefab does not change.
-        private GameObject assistRow;
-        private Button[] assistButtons = Array.Empty<Button>();
-        private Image[] assistFills = Array.Empty<Image>();
-        private Text[] assistLabels = Array.Empty<Text>();
-        private Text assistHint;
+        [Header("Authored extra rows")]
+        [SerializeField] private GameObject assistRow;
+        [SerializeField] private Button[] assistButtons = Array.Empty<Button>();
+        [SerializeField] private Image[] assistFills = Array.Empty<Image>();
+        [SerializeField] private Text[] assistLabels = Array.Empty<Text>();
+        [SerializeField] private Text assistHint;
+        [SerializeField] private bool assistManualHint;
+        [SerializeField] private Button tipsPicker;
+        [SerializeField] private GameObject tipsChoices;
+        [SerializeField] private Text tipsValue;
 
         private void BindAssistRow()
         {
-            if (tipsModeRow == null || tipsModeButtons.Length < 3) return;
-            if (assistRow == null)
-            {
-                assistRow = Instantiate(tipsModeRow, tipsModeRow.transform.parent, false);
-                assistRow.name = "AssistRow";
-                assistRow.transform.SetSiblingIndex(tipsModeRow.transform.GetSiblingIndex());
-                assistButtons = new Button[3];
-                assistFills = new Image[3];
-                assistLabels = new Text[3];
-                for (int i = 0; i < 3; i++)
-                {
-                    assistButtons[i] = Twin<Button>(tipsModeButtons[i]);
-                    assistFills[i] = i < tipsModeFills.Length ? Twin<Image>(tipsModeFills[i]) : null;
-                    assistLabels[i] = i < tipsModeLabels.Length ? Twin<Text>(tipsModeLabels[i]) : null;
-                    if (assistLabels[i] != null) assistLabels[i].text = PlayAssist.Name((PlayAssistLevel)i);
-                }
-
-                Text[] texts = assistRow.GetComponentsInChildren<Text>(true);
-                for (int i = 0; i < texts.Length; i++)
-                {
-                    if (texts[i].transform.parent != assistRow.transform) continue;
-                    if (texts[i].name == "Title") texts[i].text = "Assist";
-                    else if (texts[i].name == "Hint") assistHint = texts[i];
-                }
-            }
-
+            if (assistRow == null) return;
             assistRow.SetActive(true);
             for (int i = 0; i < assistButtons.Length; i++)
             {
@@ -161,62 +145,23 @@ namespace ConsoleCards.Presentation.UI
             if (assistHint != null)
             {
                 assistHint.text = PlayAssist.IsSetByRoom
-                    ? $"{PlayAssist.Describe(PlayAssist.Level)} {AssistSetByRoomText}"
-                    : PlayAssist.Describe(PlayAssist.Level);
+                    ? AssistSetByRoomText
+                    : assistManualHint && PlayAssist.Level == PlayAssistLevel.Free
+                        ? "Manual: you manage the rules; the game keeps score."
+                        : PlayAssist.Describe(PlayAssist.Level);
             }
         }
 
         private const string AssistSetByRoomText = "Online: the host sets Assist for the whole room.";
 
-        // The copy of a part of the Tips row, found in the Assist row by the same path.
-        private T Twin<T>(Component original) where T : Component
-        {
-            if (original == null || assistRow == null) return null;
-            string path = original.transform.name;
-            Transform walk = original.transform.parent;
-            while (walk != null && walk != tipsModeRow.transform)
-            {
-                path = walk.name + "/" + path;
-                walk = walk.parent;
-            }
-
-            if (walk == null) return null;
-            Transform twin = assistRow.transform.Find(path);
-            return twin != null ? twin.GetComponent<T>() : null;
-        }
-
-        // QA Q7 (2026-11-03): LOOK > Screen, full screen or a window. Made at run time from the Quality row (same
-        // look, < value >), so the settings prefab does not change.
-        private GameObject screenRow;
-        private Button screenPrevious;
-        private Button screenNext;
-        private Text screenValue;
+        [SerializeField] private GameObject screenRow;
+        [SerializeField] private Button screenPrevious;
+        [SerializeField] private Button screenNext;
+        [SerializeField] private Text screenValue;
 
         private void BindScreenRow()
         {
-            if (qualityRow == null || qualityValue == null) return;
-            if (screenRow == null)
-            {
-                screenRow = Instantiate(qualityRow, qualityRow.transform.parent, false);
-                screenRow.name = "ScreenRow";
-                screenRow.transform.SetSiblingIndex(qualityRow.transform.GetSiblingIndex() + 1);
-                Button[] buttons = screenRow.GetComponentsInChildren<Button>(true);
-                screenPrevious = buttons.Length > 0 ? buttons[0] : null;
-                screenNext = buttons.Length > 1 ? buttons[buttons.Length - 1] : null;
-                string valueName = qualityValue.name;
-                Text[] texts = screenRow.GetComponentsInChildren<Text>(true);
-                for (int i = 0; i < texts.Length; i++)
-                {
-                    Text text = texts[i];
-                    if (text.transform.parent == screenRow.transform && text.name == "Title") text.text = "Screen";
-                    else if (text.transform.parent == screenRow.transform && text.name == "Hint")
-                    {
-                        text.text = "Full screen or a window (Alt+Enter also switches).";
-                    }
-                    else if (screenValue == null && text.name == valueName) screenValue = text;
-                }
-            }
-
+            if (screenRow == null || qualityRow == null) return;
             screenRow.SetActive(qualityRow.activeSelf);
             Clear(screenPrevious);
             Clear(screenNext);
@@ -263,6 +208,7 @@ namespace ConsoleCards.Presentation.UI
         private void PickTipsMode(int mode)
         {
             if (model?.SetTipsMode == null) return;
+            if (tipsChoices != null) tipsChoices.SetActive(false);
             model.TipsMode = mode;
             ShowTipsMode(mode);
             model.SetTipsMode(mode);
@@ -270,6 +216,8 @@ namespace ConsoleCards.Presentation.UI
 
         private void ShowTipsMode(int mode)
         {
+            if (tipsValue != null && mode >= 0 && mode < tipsModeLabels.Length)
+                tipsValue.text = tipsModeLabels[mode].text;
             for (int i = 0; i < tipsModeButtons.Length; i++)
             {
                 bool on = i == mode;

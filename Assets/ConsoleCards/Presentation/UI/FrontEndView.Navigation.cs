@@ -70,6 +70,7 @@ namespace ConsoleCards.Presentation.UI
 
                 settingsLayer.gameObject.SetActive(false);
                 settingsBack.gameObject.SetActive(false);
+                authoredNavbar?.ShowSettingsSelected(false);
                 SetActive("Pages", true);
             }
 

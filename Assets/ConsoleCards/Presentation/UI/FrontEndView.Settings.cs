@@ -29,6 +29,7 @@ namespace ConsoleCards.Presentation.UI
             if (embeddedSettings == null) return;
             settingsLayer.gameObject.SetActive(true);
             settingsBack.gameObject.SetActive(true);
+            authoredNavbar?.ShowSettingsSelected(true);
             SetActive("Pages", false);
             settingsBack.Select();
         }
@@ -39,6 +40,7 @@ namespace ConsoleCards.Presentation.UI
             embeddedSettings = null;
             settingsLayer.gameObject.SetActive(false);
             settingsBack.gameObject.SetActive(false);
+            authoredNavbar?.ShowSettingsSelected(false);
             SetActive("Pages", !backdropOnly);
         }
 
