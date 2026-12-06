@@ -737,6 +737,7 @@ namespace ConsoleCards.Presentation.UI.Toolbox
             openButton.gameObject.SetActive(show);
         }
 
+        [SerializeField] private bool authoredCenteredPanel;
         private bool launcherHidden;
 
         public void OpenToolbox()
@@ -744,7 +745,8 @@ namespace ConsoleCards.Presentation.UI.Toolbox
             beforeOpen?.Invoke();
             ClearPlacementHint();
             panel.SetActive(true);
-            FitPanelToScreen();
+            if (authoredCenteredPanel) transform.SetAsLastSibling();
+            else FitPanelToScreen();
             openButton.gameObject.SetActive(false);
             panelOpenChanged?.Invoke(true);
             ClearSelectedUiObject();

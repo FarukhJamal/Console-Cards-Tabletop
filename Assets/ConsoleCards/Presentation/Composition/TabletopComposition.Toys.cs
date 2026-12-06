@@ -385,7 +385,11 @@ namespace ConsoleCards.Presentation.Composition
         private void TickToys()
         {
             if (!IsInitialized || matchState == null) return;
-            if (runtimeUi != null && runtimeUi.PauseExtra == null) runtimeUi.PauseExtra = OpenTableMenuFromPause; // once
+            if (runtimeUi != null && runtimeUi.PauseExtra == null)
+            {
+                runtimeUi.PauseExtra = OpenTableMenuFromPause;
+                runtimeUi.PauseOpenSaves = OpenProgressFromPause;
+            }
             TickTimers();
             TickLids();
             TickUnderDrop();

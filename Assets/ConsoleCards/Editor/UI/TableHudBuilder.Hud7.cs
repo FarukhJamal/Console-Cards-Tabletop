@@ -55,6 +55,7 @@ namespace ConsoleCards.Editor.UI
 
         private static void BuildHudBoard()
         {
+            if (FrontEndBuilder.IsAuthoredLayout(HudPath)) return;
             TableHudView existing = AssetDatabase.LoadAssetAtPath<TableHudView>(HudPath);
             if (existing != null && System.Array.IndexOf(AssetDatabase.GetLabels(existing.gameObject), HudLabel) < 0)
             {
@@ -129,6 +130,7 @@ namespace ConsoleCards.Editor.UI
             RectTransform pipsRow = Child("Pips", strip);
             Row(pipsRow.gameObject, 4, 4, 0, 0, 9f).childAlignment = TextAnchor.MiddleCenter;
             Image[] pips = new Image[6];
+            Image[] pipRings = new Image[pips.Length];
             for (int i = 0; i < pips.Length; i++)
             {
                 RectTransform pip = Child("Pip" + i, pipsRow);
@@ -139,7 +141,7 @@ namespace ConsoleCards.Editor.UI
                     // The turn player's ring (shown by the view): a gap, then a ring in their colour.
                     RectTransform pipRing = Rect("Ring", pip, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f),
                         new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(24f, 24f));
-                    Shape(pipRing, Words, ring);
+                    pipRings[i] = Shape(pipRing, Words, ring);
                     pipRing.gameObject.SetActive(false);
                 }
             }
@@ -276,14 +278,11 @@ namespace ConsoleCards.Editor.UI
             // ---------- bottom right: the turn's other actions over END TURN (Enter) ----------
             RectTransform turnArea = Rect("TurnActions", root, new Vector2(1f, 0f), new Vector2(1f, 0f), new Vector2(1f, 0f),
                 new Vector2(-16f * K, 16f * K), new Vector2(260f, 200f));
-            VerticalLayoutGroup turnColumn = Column(turnArea.gameObject, 0, 0, 0, 0, 9f, TextAnchor.LowerRight);
-            turnColumn.childForceExpandWidth = false;
             Fit(turnArea.gameObject, true, true);
             RectTransform actionsRoot = Child("Others", turnArea);
-            VerticalLayoutGroup othersColumn = Column(actionsRoot.gameObject, 0, 0, 0, 0, 6f, TextAnchor.LowerRight);
-            othersColumn.childForceExpandWidth = false;
             Button template = Action7Chip(actionsRoot);
             Button primary = EndTurn7(turnArea, out Text primaryLabel);
+            AuthorTurnActionLayout(turnArea, actionsRoot, template, primary, 56f);
 
             SerializedObject so = new SerializedObject(view);
             so.FindProperty("logoButton").objectReferenceValue = logo;
@@ -293,7 +292,13 @@ namespace ConsoleCards.Editor.UI
             so.FindProperty("turnLabel").objectReferenceValue = turn;
             SerializedProperty pipsProperty = so.FindProperty("pips");
             pipsProperty.arraySize = pips.Length;
-            for (int i = 0; i < pips.Length; i++) pipsProperty.GetArrayElementAtIndex(i).objectReferenceValue = pips[i];
+            SerializedProperty ringsProperty = so.FindProperty("pipRings");
+            ringsProperty.arraySize = pipRings.Length;
+            for (int i = 0; i < pips.Length; i++)
+            {
+                pipsProperty.GetArrayElementAtIndex(i).objectReferenceValue = pips[i];
+                ringsProperty.GetArrayElementAtIndex(i).objectReferenceValue = pipRings[i];
+            }
             so.FindProperty("activePipScale").floatValue = 1.3f;
             so.FindProperty("gameLabel").objectReferenceValue = game;
             so.FindProperty("hintBar").objectReferenceValue = hint.gameObject;
@@ -350,6 +355,29 @@ namespace ConsoleCards.Editor.UI
         }
 
         // ---------- board 7B parts ----------
+
+        internal static void AuthorTurnActionLayout(RectTransform turnArea, RectTransform actionsRoot,
+            Button template, Button primary, float secondaryHeight)
+        {
+            foreach (RectTransform container in new[] { turnArea, actionsRoot })
+            {
+                if (container.TryGetComponent(out VerticalLayoutGroup column))
+                    Object.DestroyImmediate(column);
+                if (!container.TryGetComponent(out HorizontalLayoutGroup _))
+                    Row(container.gameObject, 0, 0, 0, 0, 12f, TextAnchor.LowerRight);
+            }
+
+            foreach (Button button in new[] { template, primary })
+            {
+                if (!button.TryGetComponent(out CanvasGroup _)) button.gameObject.AddComponent<CanvasGroup>();
+            }
+
+            LayoutElement size = template.GetComponent<LayoutElement>();
+            size.minHeight = secondaryHeight;
+            size.preferredHeight = secondaryHeight;
+            if (template.targetGraphic is Image fill) fill.color = Teal;
+            template.GetComponentInChildren<Text>(true).color = Words;
+        }
 
         // The object's own fill (it takes the clicks) and, when given, its edge: a frame picture on top for a
         // see-through fill (an Outline would show through it), two Outlines under a solid one.

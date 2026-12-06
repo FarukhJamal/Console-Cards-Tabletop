@@ -24,6 +24,7 @@ namespace ConsoleCards.Presentation.UI
         [SerializeField] private ScrollRect scroll;
         [SerializeField] private string collapsedText = "WHAT HAPPENED  (L)";
         [SerializeField] private string expandedText = "HIDE  (L)";
+        [SerializeField] private bool persistentHeader;
         [Header("V5: always on, the newest lines (set by Apply Kit Look)")]
         [Tooltip("Above 0 the panel stays open at this height while collapsed and L or a click grows it.")]
         [SerializeField] private float peekHeight;
@@ -37,6 +38,8 @@ namespace ConsoleCards.Presentation.UI
         [SerializeField] private Text logTabLabel;
         [SerializeField] private Button chatTab;
         [SerializeField] private Text chatTabLabel;
+        [SerializeField] private GameObject chatUnreadBadge;
+        [SerializeField] private GameObject foldedUnreadBadge;
         [SerializeField] private Text chatBody;
         [SerializeField] private GameObject chatRow;
         [SerializeField] private InputField chatField;
@@ -45,6 +48,8 @@ namespace ConsoleCards.Presentation.UI
         [SerializeField] private float chatRowHeight = 52f;
         [SerializeField] private Color tabOn = Color.white;
         [SerializeField] private Color tabOff = new Color(1f, 1f, 1f, 0.45f);
+        [SerializeField] private Color activeTabFill = new Color32(50, 59, 61, 255);
+        [SerializeField] private Color inactiveTabFill = new Color32(33, 40, 42, 239);
 
         private bool expanded;
         private bool fullSizeKnown;
@@ -57,10 +62,13 @@ namespace ConsoleCards.Presentation.UI
         private bool chatBaseKnown;
         private Vector2 chatBaseMin;
         private Action<string> chatSender;
+        private Action toggleRequest;
+        private Func<bool> keysBlocked;
 
         private bool Peeks => peekHeight > 0f && panelRect != null && viewport != null;
 
         public bool IsExpanded => expanded;
+        public bool HasPersistentHeader => persistentHeader;
 
         /// <summary>CHAT-1: a message from someone else that has not been seen on the Chat tab yet.</summary>
         public bool ChatUnread => chatUnread;
@@ -82,12 +90,12 @@ namespace ConsoleCards.Presentation.UI
         protected override void OnAcquire()
         {
             ValidateReferences();
-            toggleButton.onClick.RemoveListener(Toggle);
-            toggleButton.onClick.AddListener(Toggle);
+            toggleButton.onClick.RemoveListener(RequestToggle);
+            toggleButton.onClick.AddListener(RequestToggle);
             if (panelButton != null)
             {
-                panelButton.onClick.RemoveListener(Toggle);
-                panelButton.onClick.AddListener(Toggle);
+                panelButton.onClick.RemoveListener(RequestToggle);
+                panelButton.onClick.AddListener(RequestToggle);
             }
 
             if (HasChat)
@@ -112,11 +120,17 @@ namespace ConsoleCards.Presentation.UI
             }
 
             chatMode = false;
-            SetExpanded(false);
+            SetExpanded(persistentHeader);
         }
 
         /// <summary>CHAT-1: where a message written in the Chat tab goes (null: nowhere).</summary>
         public void BindChat(Action<string> send) => chatSender = send;
+
+        public void BindToggle(Action request, Func<bool> blocked)
+        {
+            toggleRequest = request;
+            keysBlocked = blocked;
+        }
 
         /// <summary>CHAT-1: the messages, oldest first. <paramref name="fromOthers"/> marks the tab while it is not shown.</summary>
         public void SetChat(string text, bool fromOthers)
@@ -195,12 +209,26 @@ namespace ConsoleCards.Presentation.UI
 
         private void RefreshTabs()
         {
-            if (logTabLabel != null) logTabLabel.color = chatMode && expanded ? tabOff : tabOn;
+            bool chatSelected = chatMode && expanded;
+            if (persistentHeader)
+            {
+                if (logTab != null && logTab.targetGraphic != null)
+                    logTab.targetGraphic.color = chatSelected ? inactiveTabFill : activeTabFill;
+                if (chatTab != null && chatTab.targetGraphic != null)
+                    chatTab.targetGraphic.color = chatSelected ? activeTabFill : inactiveTabFill;
+            }
+
+            if (logTabLabel != null) logTabLabel.color = chatSelected ? tabOff : tabOn;
             if (chatTabLabel != null)
             {
-                chatTabLabel.color = chatMode && expanded ? tabOn : tabOff;
-                chatTabLabel.text = chatUnread ? "CHAT  NEW" : "CHAT";
+                chatTabLabel.color = chatSelected ? tabOn : tabOff;
+                chatTabLabel.text = persistentHeader
+                    ? (chatUnread && chatUnreadBadge == null ? "Chat •" : "Chat")
+                    : (chatUnread ? "CHAT  NEW" : "CHAT");
             }
+
+            if (chatUnreadBadge != null) chatUnreadBadge.SetActive(chatUnread);
+            if (foldedUnreadBadge != null) foldedUnreadBadge.SetActive(chatUnread);
 
             if (chatUnreadTold != chatUnread)
             {
@@ -224,6 +252,7 @@ namespace ConsoleCards.Presentation.UI
         {
             expanded = open;
             panel.SetActive(open || Peeks);
+            if (persistentHeader) toggleButton.gameObject.SetActive(!open);
             toggleLabel.text = open ? expandedText : collapsedText;
             if (Peeks)
             {
@@ -258,15 +287,23 @@ namespace ConsoleCards.Presentation.UI
 
         public void Toggle() => SetExpanded(!expanded);
 
+        private void RequestToggle()
+        {
+            if (toggleRequest != null) toggleRequest();
+            else Toggle();
+        }
+
         public override void Unbind()
         {
-            if (toggleButton != null) toggleButton.onClick.RemoveListener(Toggle);
-            if (panelButton != null) panelButton.onClick.RemoveListener(Toggle);
+            if (toggleButton != null) toggleButton.onClick.RemoveListener(RequestToggle);
+            if (panelButton != null) panelButton.onClick.RemoveListener(RequestToggle);
             if (chatTab != null) chatTab.onClick.RemoveListener(OpenChat);
             if (logTab != null) logTab.onClick.RemoveListener(OpenLogTab);
             if (chatSendButton != null) chatSendButton.onClick.RemoveListener(SubmitChat);
             if (chatField != null) chatField.onEndEdit.RemoveListener(EndChatEdit);
             chatSender = null;
+            toggleRequest = null;
+            keysBlocked = null;
         }
 
         private void Update()
@@ -276,9 +313,10 @@ namespace ConsoleCards.Presentation.UI
                 && !TableKeys.TypingInUi // CHAT-1: an L typed in the message box is a letter
                 && keyboard.lKey.wasPressedThisFrame
                 && !keyboard.leftCtrlKey.isPressed
-                && !keyboard.rightCtrlKey.isPressed)
+                && !keyboard.rightCtrlKey.isPressed
+                && (keysBlocked == null || !keysBlocked()))
             {
-                Toggle();
+                RequestToggle();
             }
         }
     }

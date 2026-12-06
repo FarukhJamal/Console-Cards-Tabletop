@@ -107,6 +107,11 @@ namespace ConsoleCards.Editor.UI
             }
 
             GameObject existing = AssetDatabase.LoadAssetAtPath<GameObject>(ToolboxPath);
+            if (existing != null && FrontEndBuilder.IsAuthoredLayout(ToolboxPath))
+            {
+                SetToolboxPrefab(existing.GetComponent<ComponentToolboxView>());
+                return;
+            }
             if (existing != null && System.Array.IndexOf(AssetDatabase.GetLabels(existing), ToolboxLabel) < 0)
             {
                 AssetDatabase.DeleteAsset(ToolboxPath); // made before board 8 (by this builder): built again

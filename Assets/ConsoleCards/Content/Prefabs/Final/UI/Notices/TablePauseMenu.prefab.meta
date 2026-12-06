@@ -1,6 +1,7 @@
 fileFormatVersion: 2
 guid: 62ece3d1b835d944aa8c530ce823c6cc
 labels:
+- ConsoleCardsAuthoredFrontEndLayout
 - PauseBoard5
 PrefabImporter:
   externalObjects: {}

@@ -346,8 +346,12 @@ namespace ConsoleCards.Presentation.Composition
             {
                 persona.Avatar.Apply(personaSet.Avatar(avatarIndex), persona.Colour);
                 bool newTag = persona.Avatar.NameTag == null;
-                persona.Avatar.ShowNameTag(persona.Name, personaSet.AvatarNameTag, personaSet.NameTagLetters, personaSet.NameTagGap);
-                if (newTag && persona.Avatar.NameTag != null) WorldTextDepth.Apply(persona.Avatar.NameTag);
+                string colour = PlayerColorName(seat.LayoutSeatIndex).ToLowerInvariant();
+                if (colour.Length > 0) colour = char.ToUpperInvariant(colour[0]) + colour.Substring(1);
+                persona.Avatar.ShowNameTag(persona.Name, personaSet.AvatarNameTag, personaSet.NameTagLetters,
+                    personaSet.NameTagGap, colour, occupant == localPlayerId && !occupant.IsEmpty);
+                if (newTag && persona.Avatar.NameTag != null)
+                    WorldTextDepth.Apply(persona.Avatar.NameTag, persona.Avatar.UsesStyledNameTag);
             }
             if (persona.RimName != null)
             {

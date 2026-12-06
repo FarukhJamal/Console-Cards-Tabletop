@@ -113,6 +113,7 @@ namespace ConsoleCards.Editor.UI
             Button rules = Item5Row(card, "Rules", "RULES", "R", false, false);
             Button howTo = Item5Row(card, "HowToPlay", "HOW TO PLAY", "H", false, false);
             Button save = Item5Row(card, "SaveGame", "SAVE TABLE AS A GAME", null, false, false);
+            Button extra = Item5Row(card, "TableOptions", "TABLE OPTIONS", null, false, false);
             Button settings = Item5Row(card, "Settings", "SETTINGS", null, false, false);
             MenuRule(card, "Rule");
 
@@ -141,6 +142,7 @@ namespace ConsoleCards.Editor.UI
             so.FindProperty("rulesButton").objectReferenceValue = rules;
             so.FindProperty("howToPlayButton").objectReferenceValue = howTo;
             so.FindProperty("saveGameButton").objectReferenceValue = save;
+            so.FindProperty("extraButton").objectReferenceValue = extra;
             so.FindProperty("settingsButton").objectReferenceValue = settings;
             so.FindProperty("tableSection").objectReferenceValue = table.gameObject;
             so.FindProperty("newTableButton").objectReferenceValue = newTable;

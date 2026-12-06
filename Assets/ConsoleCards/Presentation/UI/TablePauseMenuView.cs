@@ -18,6 +18,7 @@ namespace ConsoleCards.Presentation.UI
         public Action ClearTable;
         public Action MainMenu;
         public Action ExitGame;
+        public Action OpenSaves;
         /// <summary>Doc 58: one more row under SAVE TABLE AS A GAME (the table menu: save, load, zones and toys).</summary>
         public Action Extra;
         public string ExtraLabel;
@@ -47,13 +48,29 @@ namespace ConsoleCards.Presentation.UI
         [SerializeField] private Button clearButton;
         [SerializeField] private Button mainMenuButton;
         [SerializeField] private Button exitButton;
+        [SerializeField] private Button extraButton;
+        [SerializeField] private Button savesButton;
+        [SerializeField] private GameObject menuCard;
+        [SerializeField] private GameObject exitCard;
+        [SerializeField] private Button cancelExitButton;
+        [SerializeField] private Button confirmExitButton;
+        [SerializeField] private TableProgressPanel progressPanel;
+        [SerializeField] private Button loadButton;
+        [SerializeField] private Button guidanceButton;
+        [SerializeField] private Button optionsButton;
+        [SerializeField] private GameObject guidanceCard;
+        [SerializeField] private GameObject optionsCard;
+        [SerializeField] private Button guidanceBack;
+        [SerializeField] private Button optionsBack;
         [Tooltip("How long a row that undoes work waits for its second press.")]
         [SerializeField] private float confirmSeconds = 3f;
         [SerializeField] private string confirmWords = "PRESS AGAIN";
 
         private TablePauseActions actions;
         private Button armed;
-        private Button extraButton; // doc 58: made at run time from the SAVE TABLE AS A GAME row
+        private bool confirmingExit;
+        private GameObject openSubmenu;
+        public bool HasProgressPanel => progressPanel != null;
         private string armedText;
         private float armedUntil;
         private int ignoreKeysUntilFrame;
@@ -78,21 +95,37 @@ namespace ConsoleCards.Presentation.UI
             ValidateReferences();
             Unbind();
             actions = pauseActions ?? throw new ArgumentNullException(nameof(pauseActions));
-            titleLabel.text = string.IsNullOrEmpty(title) ? "PAUSED" : title;
+            titleLabel.text = string.IsNullOrEmpty(title) ? "GAME MENU" : title;
             subtitleLabel.text = subtitle ?? string.Empty;
             subtitleLabel.gameObject.SetActive(!string.IsNullOrEmpty(subtitle));
-            Wire(backdropButton, actions.Resume, false);
+            Wire(backdropButton, Back, false);
             Wire(resumeButton, actions.Resume, false);
             Wire(rulesButton, actions.OpenRules, false);
             Wire(howToPlayButton, actions.OpenHowToPlay, false);
             Wire(saveGameButton, actions.SaveAsGame, false);
-            BindExtraRow();
+            Wire(extraButton, actions.Extra, false);
+            if (extraButton != null && !string.IsNullOrEmpty(actions.ExtraLabel))
+                extraButton.GetComponentInChildren<Text>(true).text = actions.ExtraLabel;
+            Wire(savesButton, actions.OpenSaves, false);
+            Wire(loadButton, actions.OpenSaves, false);
+            Wire(guidanceButton, actions.OpenRules != null || actions.OpenHowToPlay != null
+                ? () => OpenSubmenu(guidanceCard) : null, false);
+            Wire(optionsButton, actions.Extra != null || actions.SaveAsGame != null || actions.NewTable != null
+                || actions.ResetTable != null || actions.ClearTable != null ? () => OpenSubmenu(optionsCard) : null, false);
+            Wire(guidanceBack, CloseSubmenu, false);
+            Wire(optionsBack, CloseSubmenu, false);
+            if (exitCard != null)
+            {
+                Wire(cancelExitButton, CancelExit, false);
+                Wire(confirmExitButton, ConfirmExit, false);
+                CancelExit();
+            }
             Wire(settingsButton, actions.OpenSettings, false);
             Wire(newTableButton, actions.NewTable, false);
             Wire(resetButton, actions.ResetTable, actions.AskBeforeReset);
             Wire(clearButton, actions.ClearTable, actions.AskBeforeReset);
             Wire(mainMenuButton, actions.MainMenu, true);
-            Wire(exitButton, actions.ExitGame, true);
+            Wire(exitButton, exitCard != null && actions.ExitGame != null ? OpenExit : actions.ExitGame, exitCard == null);
             tableSection.SetActive(actions.NewTable != null || actions.ResetTable != null || actions.ClearTable != null);
             backdropButton.gameObject.SetActive(true);
             ignoreKeysUntilFrame = Time.frameCount + 1; // the Esc that opened it does not close it
@@ -101,6 +134,9 @@ namespace ConsoleCards.Presentation.UI
         public override void Unbind()
         {
             Disarm();
+            if (progressPanel != null) progressPanel.Close();
+            if (openSubmenu != null) CloseSubmenu();
+            if (exitCard != null) CancelExit();
             actions = null;
             Clear(backdropButton);
             Clear(resumeButton);
@@ -108,6 +144,14 @@ namespace ConsoleCards.Presentation.UI
             Clear(howToPlayButton);
             Clear(saveGameButton);
             Clear(extraButton);
+            Clear(savesButton);
+            Clear(loadButton);
+            Clear(guidanceButton);
+            Clear(optionsButton);
+            Clear(guidanceBack);
+            Clear(optionsBack);
+            Clear(cancelExitButton);
+            Clear(confirmExitButton);
             Clear(settingsButton);
             Clear(newTableButton);
             Clear(resetButton);
@@ -127,25 +171,72 @@ namespace ConsoleCards.Presentation.UI
             if (armed != null && Time.unscaledTime > armedUntil) Disarm();
             if (actions == null || Keyboard.current == null || Time.frameCount <= ignoreKeysUntilFrame) return;
             // Esc resumes; while the menu is open R and H are its RULES and HOW TO PLAY (board 5's key chips).
-            if (Keyboard.current.escapeKey.wasPressedThisFrame) actions.Resume?.Invoke();
+            if (Keyboard.current.escapeKey.wasPressedThisFrame) Back();
+            else if (confirmingExit || (progressPanel != null && progressPanel.IsOpen) || (openSubmenu != null && openSubmenu == optionsCard)) return;
             else if (Keyboard.current.rKey.wasPressedThisFrame && actions.OpenRules != null) actions.OpenRules();
             else if (Keyboard.current.hKey.wasPressedThisFrame && actions.OpenHowToPlay != null) actions.OpenHowToPlay();
         }
 
-        // Doc 58: a copy of the SAVE TABLE AS A GAME row, just under it, for the table menu.
-        private void BindExtraRow()
+        public void ShowProgress(TableProgressModel model)
         {
-            if (extraButton == null && actions.Extra != null)
-            {
-                extraButton = Instantiate(saveGameButton, saveGameButton.transform.parent, false);
-                extraButton.name = "Table Menu Row";
-                extraButton.transform.SetSiblingIndex(saveGameButton.transform.GetSiblingIndex() + 1);
-            }
+            if (progressPanel == null) return;
+            menuCard.SetActive(false);
+            progressPanel.Open(model, CloseProgress);
+        }
 
-            if (extraButton == null) return;
-            Wire(extraButton, actions.Extra, false);
-            Text label = extraButton.GetComponentInChildren<Text>(true);
-            if (label != null) label.text = string.IsNullOrEmpty(actions.ExtraLabel) ? "TABLE" : actions.ExtraLabel;
+        private void CloseProgress()
+        {
+            progressPanel.Close();
+            menuCard.SetActive(true);
+        }
+
+        private void Back()
+        {
+            if (confirmingExit) CancelExit();
+            else if (progressPanel != null && progressPanel.IsOpen) CloseProgress();
+            else if (openSubmenu != null) CloseSubmenu();
+            else actions?.Resume?.Invoke();
+        }
+
+        private void OpenSubmenu(GameObject submenu)
+        {
+            Disarm();
+            openSubmenu = submenu;
+            menuCard.SetActive(false);
+            submenu.SetActive(true);
+        }
+
+        private void CloseSubmenu()
+        {
+            Disarm();
+            if (openSubmenu != null) openSubmenu.SetActive(false);
+            openSubmenu = null;
+            menuCard.SetActive(true);
+        }
+
+        private void OpenExit()
+        {
+            Disarm();
+            confirmingExit = true;
+            menuCard.SetActive(false);
+            exitCard.SetActive(true);
+        }
+
+        private void CancelExit()
+        {
+            confirmingExit = false;
+            exitCard.SetActive(false);
+            menuCard.SetActive(true);
+        }
+
+        private void ConfirmExit()
+        {
+            if (!confirmingExit) return;
+            Action exit = actions?.ExitGame;
+            Action close = actions?.Resume;
+            CancelExit();
+            close?.Invoke();
+            exit?.Invoke();
         }
 
         private void Wire(Button button, Action action, bool askTwice)

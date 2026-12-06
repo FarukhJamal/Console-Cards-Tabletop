@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using ConsoleCards.Core.Identifiers;
+using ConsoleCards.GameTemplates.Definitions;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.InputSystem;
@@ -28,6 +29,47 @@ namespace ConsoleCards.Presentation.UI
         [SerializeField] private GameObject[] unusedAuthoredRoots = Array.Empty<GameObject>();
         // Fan layout (UI-F). The panel, card area and options root are laid out in the prefab; code only
         // places the cards along the fan. Edit these on the Final UI prefab.
+        [SerializeField] private GameObject purchaseSummary;
+        [SerializeField] private RawImage purchaseArtwork;
+        [SerializeField] private Text purchaseName;
+        [SerializeField] private Text purchaseCost;
+        [SerializeField] private Text purchaseHand;
+        [SerializeField] private GameObject prizePanel;
+        [SerializeField] private RawImage prizeArtwork;
+        [SerializeField] private Text prizeType;
+        [SerializeField] private Text prizeName;
+        [SerializeField] private Text prizeBody;
+        [SerializeField] private ScrollRect prizeDescriptionScroll;
+        [SerializeField] private Button rejectPrize;
+        [SerializeField] private Button takePrize;
+        [SerializeField] private Vector2 purchaseCardSize = new Vector2(86f, 125f);
+        [SerializeField] private Vector2 avatarCardSize = new Vector2(218f, 196f);
+        [SerializeField] private float straightSpacing = 14f;
+        [SerializeField] private GameObject standardDimensions;
+        [SerializeField] private GameObject avatarDimensions;
+        [SerializeField] private Text avatarInstruction;
+        [SerializeField] private GameObject avatarWell;
+        [SerializeField] private GameObject purchaseLegend;
+        [SerializeField] private GameObject purchasePanel;
+        [SerializeField] private ScrollRect purchaseScroll;
+        [SerializeField] private Text purchaseStatus;
+        [SerializeField] private Button purchaseConfirm;
+        [SerializeField] private Button purchaseCancel;
+        [SerializeField] private Text purchaseConfirmLabel;
+        [SerializeField] private Text purchaseCancelLabel;
+        [SerializeField] private GameObject purchaseCostIcons;
+        [SerializeField] private GameObject purchaseCostChoice;
+        [SerializeField] private Image[] purchaseCostSlots = Array.Empty<Image>();
+        [SerializeField] private Sprite[] faceButtonSprites = Array.Empty<Sprite>();
+        [SerializeField] private bool usePurchaseScrim;
+        [SerializeField] private Color purchaseScrim = new Color32(35, 41, 42, 204);
+        private int ignoreSubmitUntilFrame;
+        private Color? previousScrim;
+
+        private bool UsesPurchasePanel => model?.Purchase != null && purchasePanel != null;
+        private ScrollRect CardScroll => UsesPurchasePanel ? purchaseScroll : optionsScrollRect;
+        private RectTransform CardsRoot => UsesPurchasePanel ? purchaseScroll.content : optionsRoot;
+
         [Header("Card fan")]
         [SerializeField] private float fanSpacing = 126f;
         [SerializeField] private float fanMinimumWidth = 620f;
@@ -78,17 +120,96 @@ namespace ConsoleCards.Presentation.UI
             model = selectionModel;
             titleLabel.text = model.Title;
             instructionLabel.text = model.Instruction;
+            SetLayoutMode(model.Spread);
+            if (avatarInstruction != null) avatarInstruction.text = model.Instruction;
+            if (purchaseLegend != null) purchaseLegend.SetActive(model.Purchase != null);
             statusLabel.text = model.Status;
             confirmButtonLabel.text = model.ConfirmLabel;
+            if (purchaseSummary != null)
+            {
+                bool buying = model.Purchase != null;
+                purchaseSummary.SetActive(buying);
+                if (buying)
+                {
+                    titleLabel.text = "BUY CARD";
+                    instructionLabel.text = "Choose cards from your hand, then place them in your Console to pay.";
+                    purchaseName.text = model.Purchase.Name;
+                    purchaseArtwork.texture = model.Purchase.Artwork;
+                    purchaseCost.text = model.Purchase.Cost;
+                    purchaseHand.text = $"<b>Your hand</b> · {model.Options.Count} {(model.Options.Count == 1 ? "card" : "cards")}";
+                    RefreshPurchaseCost(model.Purchase.Requirements);
+                }
+            }
             cancelButtonLabel.text = string.IsNullOrWhiteSpace(model.CancelLabel) ? "Cancel" : model.CancelLabel;
             BindButton(dismissOverlayButton, model.Dismiss);
             BindButton(cancelButton, model.Dismiss);
             BindButton(confirmButton, Confirm);
-            panel.SetActive(true);
+            if (UsesPurchasePanel)
+            {
+                ShowPurchaseScrim();
+                purchaseCancelLabel.text = cancelButtonLabel.text;
+                int count = model.MaximumSelectionCount;
+                purchaseConfirmLabel.text = $"Use {count} {(count == 1 ? "card" : "cards")} to pay";
+                BindButton(purchaseCancel, model.Dismiss);
+                BindButton(purchaseConfirm, Confirm);
+                purchasePanel.SetActive(true);
+                LayoutRebuilder.ForceRebuildLayoutImmediate((RectTransform)purchasePanel.transform);
+            }
+            else
+            {
+                panel.SetActive(true);
+                if (avatarDimensions != null) LayoutRebuilder.ForceRebuildLayoutImmediate((RectTransform)panel.transform);
+            }
             SetUnusedRootsActive(false);
             BuildOptions();
             RefreshSelectionState();
             ClearSelectedUiObject();
+        }
+
+        private void RefreshPurchaseCost(InputCostData cost)
+        {
+            if (!UsesPurchasePanel || purchaseCostIcons == null) return;
+            var requirements = cost?.Requirements;
+            bool showIcons = requirements != null && requirements.Count == 2
+                && requirements[0].Count == 1 && !requirements[0].IsChoice
+                && requirements[1].Count == 1 && requirements[1].IsChoice
+                && requirements[1].Inputs.Count <= purchaseCostSlots.Length - 1;
+            if (showIcons)
+            {
+                purchaseCostSlots[0].sprite = FaceButton(requirements[0].Input);
+                showIcons = purchaseCostSlots[0].sprite != null;
+                for (int i = 1; i < purchaseCostSlots.Length; i++)
+                {
+                    bool shown = i <= requirements[1].Inputs.Count;
+                    purchaseCostSlots[i].gameObject.SetActive(shown);
+                    if (!shown) continue;
+                    purchaseCostSlots[i].sprite = FaceButton(requirements[1].Inputs[i - 1]);
+                    showIcons &= purchaseCostSlots[i].sprite != null;
+                }
+            }
+            purchaseCostIcons.SetActive(showIcons);
+            purchaseCostChoice.SetActive(showIcons);
+            purchaseCost.gameObject.SetActive(!showIcons);
+        }
+
+        private Sprite FaceButton(ControllerInput input)
+        {
+            switch (input)
+            {
+                case ControllerInput.X: return faceButtonSprites[0];
+                case ControllerInput.A: return faceButtonSprites[1];
+                case ControllerInput.Y: return faceButtonSprites[2];
+                case ControllerInput.B: return faceButtonSprites[3];
+                default: return null;
+            }
+        }
+
+        private void ShowPurchaseScrim()
+        {
+            if (!usePurchaseScrim) return;
+            Graphic backdrop = dismissOverlayButton.targetGraphic;
+            previousScrim = backdrop.color;
+            backdrop.color = purchaseScrim;
         }
 
         public void ShowReveal(FocusedCardRevealModel cardReveal)
@@ -110,6 +231,28 @@ namespace ConsoleCards.Presentation.UI
                 BindButton(cancelButton, CompleteRevealSecondary);
             }
             dismissOverlayButton.interactable = false;
+            if (prizePanel != null && revealModel.IsPrize)
+            {
+                panel.SetActive(false);
+                prizePanel.SetActive(true);
+                prizeArtwork.texture = revealModel.FrontArtwork;
+                ShowPurchaseScrim();
+                prizeType.text = usePurchaseScrim && revealModel.ResultState == "ABILITY · PRIZE"
+                    ? "Ability · Prize" : revealModel.ResultState;
+                prizeName.text = revealModel.CardTitle;
+                prizeBody.text = revealModel.Body;
+                if (prizeDescriptionScroll != null)
+                {
+                    LayoutRebuilder.ForceRebuildLayoutImmediate(prizeDescriptionScroll.content);
+                    prizeDescriptionScroll.StopMovement();
+                    prizeDescriptionScroll.verticalNormalizedPosition = 1f;
+                }
+                BindButton(rejectPrize, CompleteRevealSecondary);
+                BindButton(takePrize, CompleteReveal);
+                ignoreSubmitUntilFrame = Time.frameCount + 1;
+                ClearSelectedUiObject();
+                return;
+            }
             confirmButtonLabel.text = revealModel.CompletionLabel;
             confirmButton.interactable = true;
             BindButton(confirmButton, CompleteReveal);
@@ -145,6 +288,8 @@ namespace ConsoleCards.Presentation.UI
         public override void Hide()
         {
             if (panel != null) panel.SetActive(false);
+            if (purchasePanel != null) purchasePanel.SetActive(false);
+            if (prizePanel != null) prizePanel.SetActive(false);
             base.Hide();
             ClearSelectedUiObject();
         }
@@ -158,6 +303,20 @@ namespace ConsoleCards.Presentation.UI
             RemoveListeners(dismissOverlayButton);
             RemoveListeners(confirmButton);
             RemoveListeners(cancelButton);
+            RemoveListeners(rejectPrize);
+            RemoveListeners(takePrize);
+            RemoveListeners(purchaseConfirm);
+            RemoveListeners(purchaseCancel);
+            if (previousScrim.HasValue)
+            {
+                dismissOverlayButton.targetGraphic.color = previousScrim.Value;
+                previousScrim = null;
+            }
+            if (purchasePanel != null) purchasePanel.SetActive(false);
+            if (prizePanel != null) prizePanel.SetActive(false);
+            if (purchaseSummary != null) purchaseSummary.SetActive(false);
+            if (purchaseLegend != null) purchaseLegend.SetActive(false);
+            SetLayoutMode(false);
             if (dismissOverlayButton != null) dismissOverlayButton.interactable = true;
             if (cancelButton != null) cancelButton.gameObject.SetActive(true);
             if (confirmButton != null) confirmButton.interactable = false;
@@ -170,6 +329,16 @@ namespace ConsoleCards.Presentation.UI
             SetUnusedRootsActive(true);
         }
 
+        private void SetLayoutMode(bool avatar)
+        {
+            if (avatarDimensions == null) return;
+            avatarDimensions.SetActive(avatar);
+            standardDimensions.SetActive(!avatar);
+            avatarInstruction.gameObject.SetActive(avatar);
+            instructionLabel.gameObject.SetActive(!avatar);
+            avatarWell.SetActive(avatar);
+        }
+
         private void BuildOptions()
         {
             for (int i = 0; i < model.Options.Count; i++)
@@ -178,7 +347,7 @@ namespace ConsoleCards.Presentation.UI
                 FocusedCardOptionView view =
                     uiService.AcquirePooled<FocusedCardOptionView>(
                         UiPrefabIds.FocusedCardOption,
-                        optionsRoot);
+                        CardsRoot);
                 view.Bind(option, ToggleSelection);
                 if (option.Selected) selectedCardIds.Add(option.CardId);
                 view.Show();
@@ -208,6 +377,17 @@ namespace ConsoleCards.Presentation.UI
             for (int i = 0; i < optionViews.Count; i++)
                 optionViews[i].SetSelected(selectedCardIds.Contains(optionViews[i].CardId));
             confirmButton.interactable = model != null && model.CanConfirm(selectedCardIds.AsReadOnly());
+            if (UsesPurchasePanel)
+            {
+                purchaseConfirm.interactable = confirmButton.interactable;
+                purchaseStatus.text = $"{selectedCardIds.Count} of {model.MaximumSelectionCount} selected · {model.Status}";
+            }
+            else if (model?.Purchase != null && purchaseSummary != null)
+            {
+                int needed = model.MaximumSelectionCount;
+                statusLabel.text = $"{selectedCardIds.Count} of {needed} selected · {model.Status}";
+                confirmButtonLabel.text = "Confirm cards";
+            }
         }
 
         private void Confirm()
@@ -235,6 +415,12 @@ namespace ConsoleCards.Presentation.UI
         private void ArrangeFan(bool animateEntry)
         {
             bool spread = model != null && model.Spread;
+            bool purchase = model?.Purchase != null && purchaseSummary != null;
+            if (purchase || spread && purchaseSummary != null)
+            {
+                ArrangeStraight(purchase ? purchaseCardSize : avatarCardSize, purchase);
+                return;
+            }
             float spacing = spread ? fanSpacing * 1.75f : fanSpacing;
             float width = Mathf.Max(fanMinimumWidth, ((optionViews.Count - 1) * spacing) + 170f);
             optionsRoot.sizeDelta = new Vector2(width, fanHeight);
@@ -254,6 +440,32 @@ namespace ConsoleCards.Presentation.UI
             optionsScrollRect.horizontalNormalizedPosition = 0.5f;
         }
 
+        private void ArrangeStraight(Vector2 size, bool purchase)
+        {
+            float spacing = size.x + straightSpacing;
+            float cardsWidth = Mathf.Max(0, optionViews.Count - 1) * spacing + size.x;
+            if (UsesPurchasePanel)
+            {
+                spacing = size.x + 4f;
+                cardsWidth = Mathf.Max(0, optionViews.Count - 1) * spacing + size.x;
+            }
+            float width = Mathf.Max(CardScroll.GetComponent<RectTransform>().rect.width, cardsWidth + 24f);
+            CardsRoot.sizeDelta = new Vector2(width, size.y + (UsesPurchasePanel ? 12f : 30f));
+            float firstCard = (UsesPurchasePanel ? 4f : purchase ? 12f : (width - cardsWidth) * 0.5f) + size.x * 0.5f;
+            for (int i = 0; i < optionViews.Count; i++)
+            {
+                FocusedCardOptionView item = optionViews[i];
+                RectTransform card = item.GetComponent<RectTransform>();
+                card.anchorMin = card.anchorMax = new Vector2(0f, 0.5f);
+                card.pivot = new Vector2(0.5f, 0.5f);
+                item.SetCardSize(size);
+                item.SetFlatStyle(purchase, !purchase);
+                float y = UsesPurchasePanel ? 0f : purchase ? -45f : -6f;
+                item.SetFanPose(new Vector2(firstCard + spacing * i, y), 0f, false);
+            }
+            CardScroll.horizontalNormalizedPosition = 0f;
+        }
+
         private void ReleaseOptions()
         {
             for (int i = optionViews.Count - 1; i >= 0; i--)
@@ -265,12 +477,13 @@ namespace ConsoleCards.Presentation.UI
 
         private void Update()
         {
-            if (Keyboard.current != null
-                && Keyboard.current.escapeKey.wasPressedThisFrame
-                && model != null)
-            {
-                model.Dismiss();
-            }
+            Keyboard keyboard = Keyboard.current;
+            if (keyboard == null) return;
+            if (keyboard.escapeKey.wasPressedThisFrame && model != null) model.Dismiss();
+            else if (prizePanel != null && prizePanel.activeSelf
+                && Time.frameCount > ignoreSubmitUntilFrame
+                && EventSystem.current?.currentSelectedGameObject == null
+                && keyboard.enterKey.wasPressedThisFrame) CompleteReveal();
         }
 
         private void SetUnusedRootsActive(bool active)
@@ -376,6 +589,15 @@ namespace ConsoleCards.Presentation.UI
 
         /// <summary>P8A: the cards side by side at full size (no fan, no overlap), e.g. the Avatar draft.</summary>
         public bool Spread { get; set; }
+        public PurchaseSummary Purchase { get; set; }
+
+        public sealed class PurchaseSummary
+        {
+            public string Name;
+            public Texture Artwork;
+            public string Cost;
+            public InputCostData Requirements;
+        }
 
         /// <summary>Choices shown spread (side by side): the Avatar draft. A guest rebuilds the model from its title.</summary>
         public const string AvatarDraftTitle = "CHOOSE YOUR AVATAR";
@@ -425,6 +647,7 @@ namespace ConsoleCards.Presentation.UI
         public string CardSubtitle { get; }
         public string Body { get; }
         public string CompletionLabel { get; }
+        internal bool IsPrize => CompletionLabel == "Take it" && SecondaryLabel == "Reject" && Secondary != null;
         public Action Completed { get; }
 
         /// <summary>Optional second button (for example "Return to Tabletop" beside "Resolve Trap").</summary>

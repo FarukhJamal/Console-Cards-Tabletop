@@ -407,7 +407,18 @@ namespace ConsoleCards.Presentation.Composition
                 requiredCardCount,
                 IsPurchasePaymentReady,
                 ConfirmFocusedPurchasePayment,
-                CancelFocusedPurchaseSelection));
+                CancelFocusedPurchaseSelection)
+            {
+                Purchase = new FocusedCardSelectionModel.PurchaseSummary
+                {
+                    Name = purchasedDefinition.DisplayName,
+                    Cost = FormatPurchaseInputCost(purchasedDefinition.InputCost),
+                    Requirements = purchasedDefinition.InputCost,
+                    Artwork = Guid.TryParse(purchasedDefinition.StableId, out Guid definitionGuid)
+                        && host.TryGetAuthoredCardDefinition(new ObjectDefinitionId(definitionGuid), out CardDefinition authored)
+                        ? host.FrontArt(authored) : null
+                }
+            });
         }
 
         internal bool TryBuildPurchasePaymentOptions(

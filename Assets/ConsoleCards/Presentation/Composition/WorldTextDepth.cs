@@ -9,7 +9,7 @@ namespace ConsoleCards.Presentation.Composition
         private const string MaterialResourceName = "WorldText";
         private static Material depthTestedMaterial;
 
-        public static void Apply(TextMesh label)
+        public static void Apply(TextMesh label, bool useFontAlphaOnly = false)
         {
             if (label == null)
             {
@@ -48,6 +48,7 @@ namespace ConsoleCards.Presentation.Composition
             }
 
             properties.SetColor("_Color", Color.white);
+            properties.SetFloat("_FontAlphaOnly", useFontAlphaOnly ? 1f : 0f);
             renderer.SetPropertyBlock(properties);
             renderer.sortingLayerID = 0;
             renderer.sortingOrder = 0;

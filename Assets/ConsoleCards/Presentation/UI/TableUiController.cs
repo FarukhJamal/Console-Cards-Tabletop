@@ -1080,13 +1080,14 @@ namespace ConsoleCards.Presentation.UI
                     activityLogView = uiService.AcquireCached<ActivityLogView>(UiPrefabIds.ActivityLog);
                     activityLogView.Show();
                     activityLogView.BindChat(chatSend); // CHAT-1
+                    if (activityLogView.HasPersistentHeader) activityLogView.BindToggle(ToggleLog, HudKeysBlocked);
                     activityLogView.ChatUnreadChanged = MarkChatUnread;
                     activityLogView.SetChat(chatText, false);
                 }
 
                 activityLogView.SetText(text);
-                // HUD-B: the log stays out of the way until the rail's Log button opens it.
-                if (UsesTableHud && !IsLogShown()) activityLogView.Hide();
+                // The legacy HUD keeps the log hidden until the rail opens it.
+                if (UsesTableHud && !activityLogView.HasPersistentHeader && !IsLogShown()) activityLogView.Hide();
                 return true;
             }
             catch (InvalidOperationException exception)
@@ -1467,8 +1468,8 @@ namespace ConsoleCards.Presentation.UI
             EnsureFocusedCardSelectionView();
             componentToolboxView?.CloseToolbox();
             modalLayer.SetActive(true);
-            focusedCardSelectionView.Bind(model);
             focusedCardSelectionView.Show();
+            focusedCardSelectionView.Bind(model);
         }
 
         public void ShowFocusedCardReveal(FocusedCardRevealModel model)
@@ -1487,7 +1488,7 @@ namespace ConsoleCards.Presentation.UI
                 return;
             }
 
-            if (TryShowChoiceChip(model)) return; // POP-2: beside the tile, when the tile is on the table
+            if ((model == null || !model.IsPrize || !UsesTableHud) && TryShowChoiceChip(model)) return; // POP-2: beside the tile, when the tile is on the table
             ReleaseView(choiceChipView);
             ReleaseView(tabletopPopupView);
             popupLayer.SetActive(false);
@@ -1721,7 +1722,8 @@ namespace ConsoleCards.Presentation.UI
             ReleaseView(hintStripView);
             rulesCardShown = false;
             ReleaseView(rulesCardView);
-            if (activityLogView != null && activityLogView.IsAcquired && !IsLogShown()) activityLogView.Hide();
+            if (activityLogView != null && activityLogView.IsAcquired && !activityLogView.HasPersistentHeader && !IsLogShown())
+                activityLogView.Hide();
             tableHudView.SetRulebookAvailable(rulebookRules != null);
             tableHudView.SetHintHidden(componentToolboxView != null && componentToolboxView.IsPanelOpen);
         }
@@ -1740,7 +1742,7 @@ namespace ConsoleCards.Presentation.UI
             if (IsLogShown())
             {
                 activityLogView.SetExpanded(false);
-                activityLogView.Hide();
+                if (!activityLogView.HasPersistentHeader) activityLogView.Hide();
             }
             else
             {

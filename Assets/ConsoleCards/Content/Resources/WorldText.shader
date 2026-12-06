@@ -4,6 +4,7 @@ Shader "ConsoleCards/World Text"
     {
         _MainTex ("Font Texture", 2D) = "white" {}
         _Color ("Text Color", Color) = (1,1,1,1)
+        _FontAlphaOnly ("Font Atlas Alpha Only", Float) = 0
     }
 
     SubShader
@@ -32,6 +33,7 @@ Shader "ConsoleCards/World Text"
 
             sampler2D _MainTex;
             fixed4 _Color;
+            half _FontAlphaOnly;
 
             struct appdata
             {
@@ -58,7 +60,9 @@ Shader "ConsoleCards/World Text"
 
             fixed4 frag(v2f input) : SV_Target
             {
-                fixed4 color = tex2D(_MainTex, input.uv) * input.color;
+                fixed4 glyph = tex2D(_MainTex, input.uv);
+                glyph.rgb = lerp(glyph.rgb, 1, _FontAlphaOnly);
+                fixed4 color = glyph * input.color;
                 clip(color.a - 0.01);
                 return color;
             }

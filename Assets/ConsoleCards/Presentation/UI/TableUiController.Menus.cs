@@ -28,6 +28,19 @@ namespace ConsoleCards.Presentation.UI
 
         /// <summary>Doc 58: the Esc menu's SAVE · LOAD · TABLE row (the table menu); null hides it.</summary>
         public Action PauseExtra { get; set; }
+        public Action PauseOpenSaves { get; set; }
+        public bool ShowTableProgress(TableProgressModel model)
+        {
+            if (!IsPauseMenuOpen && !OpenPauseMenu()) return false;
+            if (!pauseMenuView.HasProgressPanel)
+            {
+                ClosePauseMenu();
+                return false;
+            }
+            pauseMenuView.ShowProgress(model);
+            return true;
+        }
+
         private Action pauseMainMenu;
         private Action pauseExit;
 
@@ -94,22 +107,22 @@ namespace ConsoleCards.Presentation.UI
 
         private void HideHudUnderMakeGame()
         {
+            bool overlay = IsVisible(pauseMenuView)
+                || (componentToolboxView != null && componentToolboxView.IsAcquired && componentToolboxView.IsPanelOpen);
             bool hide = UsesTableHud
-                && (IsVisible(gameSavePanelView) || IsVisible(rulesSheetPanelView) || physicalRulebookReading || IsVisible(tableSettingsView)
-                    || IsVisible(tablePanelView) // board 12: the Table editor has its own bars
-                    || IsVisible(pauseMenuView)
-                    || (componentToolboxView != null && componentToolboxView.IsAcquired && componentToolboxView.IsPanelOpen));
+                && (overlay || IsVisible(gameSavePanelView) || IsVisible(rulesSheetPanelView) || physicalRulebookReading
+                    || IsVisible(tableSettingsView) || IsVisible(tablePanelView));
             // Board 5: under the Esc menu the HUD stays as a dim ghost; under the others it goes. SMOOTH-1 (owner,
             // 2026-10-31): it waits out the camera's game intro, and every change fades (HudFadeSeconds) instead of
             // snapping.
             bool held = HoldHudForIntro && !hide;
-            float alpha = held ? 0f : !hide ? 1f : IsVisible(pauseMenuView) ? 0.22f : 0f;
+            float alpha = held || hide && !overlay ? 0f : 1f;
             bool block = hide || held;
             if (!UsesTableHud) return;
             if (hudGroup == null || hudGroup.gameObject != tableHudView.gameObject)
             {
                 hudGroup = tableHudView.GetComponent<CanvasGroup>();
-                if (hudGroup == null) hudGroup = tableHudView.gameObject.AddComponent<CanvasGroup>();
+                if (hudGroup == null) return;
             }
 
             if (block == hudHiddenForMakeGame && Mathf.Approximately(hudGroup.alpha, alpha)) return;
@@ -261,7 +274,8 @@ namespace ConsoleCards.Presentation.UI
             pauseActions.OpenHowToPlay = interactionGuideView != null ? ThenClose(OpenHelp) : null;
             pauseActions.SaveAsGame = ThenClose(pauseSaveGame);
             pauseActions.Extra = ThenClose(PauseExtra); // doc 58
-            pauseActions.ExtraLabel = "SAVE · LOAD · TABLE";
+            pauseActions.ExtraLabel = "Table options    ›";
+            pauseActions.OpenSaves = PauseOpenSaves;
             pauseActions.OpenSettings = () => OpenTableSettings(true);
             pauseActions.NewTable = null; // NEW TABLE… opens the main menu: MAIN MENU is that row
             pauseActions.ResetTable = ThenClose(pauseReset);
@@ -269,7 +283,7 @@ namespace ConsoleCards.Presentation.UI
             pauseActions.MainMenu = ThenClose(pauseMainMenu ?? pauseNewTable);
             pauseActions.ExitGame = pauseExit;
             pauseActions.AskBeforeReset = AskBeforeReset; // board 6: Settings › Ask before Reset
-            pauseMenuView.Bind("PAUSED", pauseSubtitle, pauseActions);
+            pauseMenuView.Bind("GAME MENU", pauseSubtitle, pauseActions);
             return true;
         }
 

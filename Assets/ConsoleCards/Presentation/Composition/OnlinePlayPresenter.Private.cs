@@ -3048,7 +3048,18 @@ namespace ConsoleCards.Presentation.Composition
                 bought.InputCost.CardCount,
                 GuestPaymentReady,
                 GuestConfirmCards,
-                () => { guestPickedDefinition = string.Empty; host.runtimeUi?.CloseFocusedCardSelection(); host.ShowMessage("Payment cancelled."); }));
+                () => { guestPickedDefinition = string.Empty; host.runtimeUi?.CloseFocusedCardSelection(); host.ShowMessage("Payment cancelled."); })
+            {
+                Purchase = new FocusedCardSelectionModel.PurchaseSummary
+                {
+                    Name = bought.DisplayName,
+                    Cost = InputCostNotation.Format(bought.InputCost),
+                    Requirements = bought.InputCost,
+                    Artwork = Guid.TryParse(bought.StableId, out Guid definitionGuid)
+                        && host.TryGetAuthoredCardDefinition(new ObjectDefinitionId(definitionGuid), out CardDefinition authoredCard)
+                        ? host.FrontArt(authoredCard) : null
+                }
+            });
         }
 
         private bool GuestPaymentReady(IReadOnlyList<TabletopObjectId> selected)

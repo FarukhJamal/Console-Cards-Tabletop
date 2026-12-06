@@ -61,7 +61,7 @@ namespace ConsoleCards.Presentation.Composition
         }
 
         // name null: a new save named after the game and the time; otherwise that file (an auto-save) is replaced.
-        private bool WriteSave(string fixedName, out string result)
+        private bool WriteSave(string fixedName, out string result, bool preserveExisting = false)
         {
             if (activeSession == null || matchState == null)
             {
@@ -85,16 +85,22 @@ namespace ConsoleCards.Presentation.Composition
             string game = FileWords(CurrentGameName());
             string name = FileWords(fixedName ?? $"{game} {DateTime.Now.ToString("yyyy-MM-dd HH.mm.ss", CultureInfo.InvariantCulture)}");
             string path = Path.Combine(SavesFolder, name + SaveExtension);
-            string temporary = path + ".saving";
+            string temporary = path + (preserveExisting ? $".{Guid.NewGuid():N}.saving" : ".saving");
             try
             {
                 Directory.CreateDirectory(SavesFolder);
                 File.WriteAllBytes(temporary, data);
-                if (File.Exists(path)) File.Delete(path);
+                if (!preserveExisting && File.Exists(path)) File.Delete(path);
                 File.Move(temporary, path);
             }
             catch (Exception exception)
             {
+                if (preserveExisting)
+                {
+                    try { File.Delete(temporary); }
+                    catch (IOException) { }
+                    catch (UnauthorizedAccessException) { }
+                }
                 result = exception.Message;
                 return false;
             }
@@ -119,11 +125,55 @@ namespace ConsoleCards.Presentation.Composition
             return name.Length > 80 ? name.Substring(0, 80) : name;
         }
 
-        private void ShowLoadMenu()
+        private void OpenProgressFromPause()
         {
-            Vector2 anchor = toyMenuScreen;
-            ContextMenus.CloseContextMenu();
-            List<PopupActionOption> actions = new List<PopupActionOption>(LoadMenuSize);
+            if (runtimeUi?.ShowTableProgress(BuildProgressPanel()) == true) return;
+            OpenTableMenuFromPause();
+        }
+
+        private TableProgressModel BuildProgressPanel(string feedback = null)
+        {
+            var entries = new List<TableProgressModel.Entry>();
+            FileInfo[] files = ReadSaveFiles();
+            for (int i = 0; i < files.Length && entries.Count < LoadMenuSize; i++)
+            {
+                FileInfo file = files[i];
+                string path = file.FullName;
+                string name = Path.GetFileNameWithoutExtension(file.Name);
+                entries.Add(new TableProgressModel.Entry
+                {
+                    Name = name,
+                    SavedAt = file.LastWriteTime.ToString("g", CultureInfo.CurrentCulture),
+                    IsAutosave = name.Equals("Auto-save", StringComparison.OrdinalIgnoreCase)
+                        || name.Equals("Auto-save - before loading", StringComparison.OrdinalIgnoreCase),
+                    Load = IsOnlineTable ? null : () =>
+                    {
+                        if (IsOnlineTable) return;
+                        runtimeUi?.ClosePauseMenu();
+                        LoadProgress(path, name);
+                    }
+                });
+            }
+            return new TableProgressModel
+            {
+                Entries = entries,
+                DefaultName = $"{CurrentGameName()} {DateTime.Now.ToString("yyyy-MM-dd HH.mm.ss", CultureInfo.InvariantCulture)}",
+                Message = feedback ?? (IsOnlineTable ? "Leave the online room to load a save."
+                    : entries.Count == 0 ? "No saves yet." : "Your current table is autosaved before loading."),
+                Save = ContentPackStore.InSomeoneElsesRoom || activeSession == null ? null : SaveNamedProgress
+            };
+        }
+
+        private TableProgressModel SaveNamedProgress(string name)
+        {
+            if (!WriteSave(name, out string result, preserveExisting: true))
+                return BuildProgressPanel($"Could not save: {result}");
+            RecordHandoverLine($"Saved the table as \"{result}\".");
+            return BuildProgressPanel($"Saved: {result}");
+        }
+
+        private FileInfo[] ReadSaveFiles()
+        {
             FileInfo[] files = Array.Empty<FileInfo>();
             try
             {
@@ -133,8 +183,16 @@ namespace ConsoleCards.Presentation.Composition
             {
                 Debug.LogWarning($"[Saves] {SavesFolder} could not be read: {exception.Message}");
             }
-
             Array.Sort(files, (a, b) => b.LastWriteTimeUtc.CompareTo(a.LastWriteTimeUtc));
+            return files;
+        }
+
+        private void ShowLoadMenu()
+        {
+            Vector2 anchor = toyMenuScreen;
+            ContextMenus.CloseContextMenu();
+            List<PopupActionOption> actions = new List<PopupActionOption>(LoadMenuSize);
+            FileInfo[] files = ReadSaveFiles();
             for (int i = 0; i < files.Length && actions.Count < LoadMenuSize; i++)
             {
                 string path = files[i].FullName;
@@ -160,17 +218,7 @@ namespace ConsoleCards.Presentation.Composition
         {
             ContextMenus.CloseContextMenu();
             List<PopupActionOption> actions = new List<PopupActionOption>(LoadMenuSize);
-            FileInfo[] files = Array.Empty<FileInfo>();
-            try
-            {
-                if (Directory.Exists(SavesFolder)) files = new DirectoryInfo(SavesFolder).GetFiles("*" + SaveExtension);
-            }
-            catch (Exception exception)
-            {
-                Debug.LogWarning($"[Saves] {SavesFolder} could not be read: {exception.Message}");
-            }
-
-            Array.Sort(files, (a, b) => b.LastWriteTimeUtc.CompareTo(a.LastWriteTimeUtc));
+            FileInfo[] files = ReadSaveFiles();
             for (int i = 0; i < files.Length && actions.Count < LoadMenuSize * 2; i++)
             {
                 string path = files[i].FullName;

@@ -54,6 +54,14 @@ namespace ConsoleCards.Presentation.UI
             public Image icon;
         }
 
+        [Serializable]
+        private sealed class PlayerRow
+        {
+            public GameObject root;
+            public Text label;
+            public Image dot;
+        }
+
         [Header("Status strip")]
         [SerializeField] private Button logoButton;
         [SerializeField] private GameObject roundGroup;
@@ -61,8 +69,16 @@ namespace ConsoleCards.Presentation.UI
         [SerializeField] private Text roundNumber;
         [SerializeField] private Text turnLabel;
         [SerializeField] private Image[] pips = new Image[0];
+        [SerializeField] private Image[] pipRings = new Image[0];
         [SerializeField] private Text gameLabel;
         [SerializeField] private float activePipScale = 1.45f;
+
+        [Header("Players panel (optional)")]
+        [SerializeField] private GameObject playersPanel;
+        [SerializeField] private GameObject playersList;
+        [SerializeField] private Button playersToggle;
+        [SerializeField] private Text playersToggleMark;
+        [SerializeField] private PlayerRow[] playerRows = new PlayerRow[0];
 
         [Header("Hint bar")]
         [SerializeField] private GameObject hintBar;
@@ -85,6 +101,7 @@ namespace ConsoleCards.Presentation.UI
         [SerializeField] private Image redoIcon;
         [SerializeField] private Button shopButton;
         [SerializeField] private Button logButton;
+        [SerializeField] private bool useReviewHud;
         [Tooltip("Optional: the dot on the Log button that marks a chat message nobody has read yet.")]
         [SerializeField] private GameObject logUnread;
         [SerializeField] private Button helpButton;
@@ -119,6 +136,7 @@ namespace ConsoleCards.Presentation.UI
         [SerializeField] private Button actionTemplate;
         [SerializeField] private Button primaryButton;
         [SerializeField] private Text primaryLabel;
+        [SerializeField] private bool preserveActionLabelCase;
         [Tooltip("Actions whose label starts with this are the big main button.")]
         [SerializeField] private string primaryActionPrefix = "End";
 
@@ -144,6 +162,8 @@ namespace ConsoleCards.Presentation.UI
 
         private readonly List<Button> actionChips = new List<Button>();
         private readonly List<Text> actionChipLabels = new List<Text>();
+        private readonly List<CanvasGroup> actionChipGroups = new List<CanvasGroup>();
+        private CanvasGroup primaryGroup;
         private readonly List<PopupActionOption> secondaryActions = new List<PopupActionOption>();
         private readonly Dictionary<Image, Vector3> pipScales = new Dictionary<Image, Vector3>();
         private TableHudActions actions;
@@ -177,6 +197,12 @@ namespace ConsoleCards.Presentation.UI
                 throw new InvalidOperationException(
                     "TableHudView is missing an authored part. Run Console Cards > UI > Create Missing Table HUD (HUD-B).");
             }
+
+            if (playersPanel != null && (playersList == null || playersToggle == null || playersToggleMark == null
+                || playerRows.Length == 0 || Array.Exists(playerRows, row => row?.root == null || row.label == null || row.dot == null)))
+            {
+                throw new InvalidOperationException("TableHudView is missing an authored Players panel reference.");
+            }
         }
 
         public void Bind(TableHudActions hudActions, string gameTitle)
@@ -193,6 +219,7 @@ namespace ConsoleCards.Presentation.UI
             Wire(rulebookButton, actions.OpenRulebook);
             Wire(toolboxButton, actions.OpenToolbox);
             Wire(logButton, actions.ToggleLog);
+            if (useReviewHud) logButton.gameObject.SetActive(false);
             Wire(helpButton, actions.OpenHelp);
             if (handStyleButton != null)
             {
@@ -224,8 +251,13 @@ namespace ConsoleCards.Presentation.UI
             hintClose.onClick.AddListener(PressLater);
             if (hintNext != null) hintNext.onClick.AddListener(NextHintStep);
             primaryButton.onClick.AddListener(PressPrimary);
+            primaryGroup = primaryButton.GetComponent<CanvasGroup>();
             actionTemplate.gameObject.SetActive(false);
-            PlaceOthersBesidePrimary();
+            if (playersToggle != null)
+            {
+                playersToggle.onClick.AddListener(TogglePlayers);
+                SetPlayersExpanded(true);
+            }
             gameLabel.text = gameTitle ?? string.Empty;
             ClearStatus();
             SetActiveTool(TableToolKind.Grab);
@@ -256,10 +288,13 @@ namespace ConsoleCards.Presentation.UI
             roundWord.text = word;
             roundNumber.text = number;
             roundEnded = status.Phase.IndexOf("FLOOR TURN", StringComparison.OrdinalIgnoreCase) >= 0;
-            turnLabel.text = roundEnded ? "END OF ROUND · ANYONE ROLLS" : status.Phase;
+            hintTurnIdentity = status.Phase;
+            turnLabel.text = useReviewHud ? "PLAYER\nTURN"
+                : roundEnded ? "END OF ROUND · ANYONE ROLLS" : status.Phase;
             turnLabel.gameObject.SetActive(turnLabel.text.Length > 0);
             gameLabel.gameObject.SetActive(false);
             ShowPips(status.Players);
+            ShowPlayers(status.Players);
             ShowPlayer(status.Card, status.PlayerColor);
 
             string hint = status.ActionHelp;
@@ -273,7 +308,7 @@ namespace ConsoleCards.Presentation.UI
 
             statusHint = hint ?? string.Empty;
             // A closed hint comes back on the next turn or round, even with the same words.
-            if (dismissedHint.Length > 0 && (turnLabel.text != dismissedTurn || roundNumber.text != dismissedRound))
+            if (dismissedHint.Length > 0 && (hintTurnIdentity != dismissedTurn || roundNumber.text != dismissedRound))
             {
                 dismissedHint = string.Empty;
             }
@@ -289,9 +324,11 @@ namespace ConsoleCards.Presentation.UI
             roundGroup.SetActive(false);
             roundEnded = false;
             turnLabel.text = isWon ? "VICTORY" : (keyProgress ?? string.Empty);
+            hintTurnIdentity = turnLabel.text;
             turnLabel.gameObject.SetActive(turnLabel.text.Length > 0);
             gameLabel.gameObject.SetActive(false);
             ShowPips(null);
+            ShowPlayers(null);
             ShowPlayer(null, null);
             statusHint = collapseStatus ?? string.Empty;
             ShowActions(turnActions);
@@ -306,6 +343,7 @@ namespace ConsoleCards.Presentation.UI
             turnLabel.gameObject.SetActive(false);
             gameLabel.gameObject.SetActive(gameLabel.text.Length > 0);
             ShowPips(null);
+            ShowPlayers(null);
             ShowPlayer(null, null);
             statusHint = string.Empty;
             ForgetClosedHint();
@@ -484,6 +522,7 @@ namespace ConsoleCards.Presentation.UI
             dismissedRound = string.Empty;
         }
         private string dismissedTurn = string.Empty;
+        private string hintTurnIdentity = string.Empty;
         private string dismissedRound = string.Empty;
 
         private void PressLater()
@@ -491,7 +530,7 @@ namespace ConsoleCards.Presentation.UI
             if (!tipShown)
             {
                 dismissedHint = statusHint;
-                dismissedTurn = turnLabel.text;
+                dismissedTurn = hintTurnIdentity;
                 dismissedRound = roundNumber.text;
                 RefreshHint();
                 return;
@@ -531,6 +570,29 @@ namespace ConsoleCards.Presentation.UI
             if (railBody == null) return;
             if (railBody.activeSelf != open) railBody.SetActive(open);
             if (railToggleMark != null) railToggleMark.text = open ? "-" : "+";
+        }
+
+        private void TogglePlayers() => SetPlayersExpanded(!playersList.activeSelf);
+
+        private void SetPlayersExpanded(bool expanded)
+        {
+            playersList.SetActive(expanded);
+            playersToggleMark.text = expanded ? "−" : "+";
+        }
+
+        private void ShowPlayers(IReadOnlyList<TrapFloorHudPlayer> players)
+        {
+            if (playersPanel == null) return;
+            int count = players?.Count ?? 0;
+            if (playersPanel.activeSelf != (count > 0)) playersPanel.SetActive(count > 0);
+            for (int i = 0; i < playerRows.Length; i++)
+            {
+                PlayerRow row = playerRows[i];
+                if (row.root.activeSelf != (i < count)) row.root.SetActive(i < count);
+                if (i >= count) continue;
+                row.label.text = players[i].Name;
+                row.dot.color = players[i].Color;
+            }
         }
 
         private static bool RailHiddenPreference()
@@ -624,7 +686,7 @@ namespace ConsoleCards.Presentation.UI
             if (logUnread != null && logUnread.activeSelf != unread) logUnread.SetActive(unread);
             // CHAT-CUE (owner, 2026-11-26): the dot above needs an object the prefab may not have, so the Log button (and the
             // rail's +/- button, when the rail is folded) also pulses while a message is unread. No object is made here.
-            if (logUnreadPulsing == unread || logButton == null) return;
+            if (useReviewHud || logUnreadPulsing == unread || logButton == null) return;
             logUnreadPulsing = unread;
             if (unread)
             {
@@ -693,12 +755,14 @@ namespace ConsoleCards.Presentation.UI
             primaryButton.gameObject.SetActive(hasPrimary);
             if (hasPrimary)
             {
-                primaryLabel.text = primaryAction.Label.ToUpperInvariant();
+                string label = primaryAction.Label;
+                if (useReviewHud)
+                    label = string.Equals(label, "End Floor Turn", StringComparison.Ordinal)
+                        ? "End Turn" : label.TrimEnd('…', '.');
+                primaryLabel.text = preserveActionLabelCase ? label : label.ToUpperInvariant();
                 primaryButton.interactable = primaryAction.Enabled;
                 // UX-HOST-CHIP: END TURN on a computer that does not play the turn seat is greyed out clearly too.
-                CanvasGroup primaryGroup = primaryButton.GetComponent<CanvasGroup>();
-                if (primaryGroup == null) primaryGroup = primaryButton.gameObject.AddComponent<CanvasGroup>();
-                primaryGroup.alpha = primaryAction.Enabled ? 1f : DisabledChipAlpha;
+                if (primaryGroup != null) primaryGroup.alpha = primaryAction.Enabled ? 1f : DisabledChipAlpha;
             }
 
             while (actionChips.Count < secondaryActions.Count)
@@ -709,6 +773,7 @@ namespace ConsoleCards.Presentation.UI
                 chip.onClick.AddListener(() => PressSecondary(index));
                 actionChips.Add(chip);
                 actionChipLabels.Add(chip.GetComponentInChildren<Text>(true));
+                actionChipGroups.Add(chip.GetComponent<CanvasGroup>());
             }
 
             bool anyShown = false;
@@ -722,9 +787,8 @@ namespace ConsoleCards.Presentation.UI
                 actionChips[i].interactable = secondaryActions[i].Enabled;
                 // UX-HOST-CHIP (2026-11-06): a chip for an action that belongs to another computer's seat (or is not
                 // available yet) is greyed out clearly: the button's own disabled tint left it looking pressable.
-                CanvasGroup chipGroup = actionChips[i].GetComponent<CanvasGroup>();
-                if (chipGroup == null) chipGroup = actionChips[i].gameObject.AddComponent<CanvasGroup>();
-                chipGroup.alpha = secondaryActions[i].Enabled ? 1f : DisabledChipAlpha;
+                if (actionChipGroups[i] != null)
+                    actionChipGroups[i].alpha = secondaryActions[i].Enabled ? 1f : DisabledChipAlpha;
             }
 
             // Owner, 2026-11-03: "remove the next step from the END TURN button for now": the row stays hidden...
@@ -732,21 +796,6 @@ namespace ConsoleCards.Presentation.UI
             // way in. Without them a costed prize could be neither paid nor cancelled (Confirm and Cancel Payment
             // lived only in this row).
             actionsRoot.gameObject.SetActive(anyShown);
-            if (anyShown) KeepOthersLeftOfPrimary();
-        }
-
-        // Stabilization, 2026-11-05: the row was placed once at Bind, when END TURN had no width yet, so it sat on top
-        // of END TURN. Placed again from END TURN's real width each time it is shown.
-        private RectTransform othersArea;
-
-        private void KeepOthersLeftOfPrimary()
-        {
-            if (!othersBesidePrimary || othersArea == null || primaryButton == null) return;
-            RectTransform primaryRect = (RectTransform)primaryButton.transform;
-            float primaryWidth = primaryRect.rect.width > 1f ? primaryRect.rect.width : primaryRect.sizeDelta.x;
-            if (primaryWidth <= 1f) return;
-            Vector2 areaCorner = othersArea.anchoredPosition;
-            actionsRoot.anchoredPosition = new Vector2(areaCorner.x - primaryWidth - OtherActionGap, areaCorner.y);
         }
 
         private const float DisabledChipAlpha = 0.4f; // UX-HOST-CHIP
@@ -758,62 +807,6 @@ namespace ConsoleCards.Presentation.UI
             || action.Label.StartsWith("Cancel Payment", StringComparison.OrdinalIgnoreCase)
             || (action.Label.StartsWith("Take ", StringComparison.OrdinalIgnoreCase)
                 && !action.Label.StartsWith("Take Key", StringComparison.OrdinalIgnoreCase));
-
-        // Owner, 2026-11-03: the turn's other actions (TAKE KEY, COLLAPSE FLOOR…) stood as small grey chips stacked
-        // above END TURN, which looked like loose hints. They now sit in one row to the left of END TURN, as full
-        // buttons of its height in the teal of the table's actions, so they read as the turn's choices.
-        private const float OtherActionHeight = 56f;
-        private const float OtherActionGap = 12f;
-        private static readonly Color OtherActionFill = new Color(0.075f, 0.541f, 0.549f, 1f);
-        private static readonly Color OtherActionWords = new Color(0.957f, 0.996f, 0.996f, 1f);
-        private bool othersBesidePrimary;
-
-        private void PlaceOthersBesidePrimary()
-        {
-            if (othersBesidePrimary || actionsRoot == null || primaryButton == null) return;
-            RectTransform area = primaryButton.transform.parent as RectTransform;
-            if (area == null || area.parent == null || actionsRoot.parent != area) return;
-            othersBesidePrimary = true;
-            othersArea = area;
-            RectTransform primaryRect = (RectTransform)primaryButton.transform;
-            float primaryWidth = primaryRect.rect.width > 1f ? primaryRect.rect.width : primaryRect.sizeDelta.x;
-            actionsRoot.SetParent(area.parent, false);
-            actionsRoot.anchorMin = new Vector2(1f, 0f);
-            actionsRoot.anchorMax = new Vector2(1f, 0f);
-            actionsRoot.pivot = new Vector2(1f, 0f);
-            Vector2 areaCorner = area.anchoredPosition; // the area's lower right corner (pivot 1, 0)
-            actionsRoot.anchoredPosition = new Vector2(areaCorner.x - primaryWidth - OtherActionGap, areaCorner.y);
-            VerticalLayoutGroup column = actionsRoot.GetComponent<VerticalLayoutGroup>();
-            if (column != null) DestroyImmediate(column);
-            HorizontalLayoutGroup row = actionsRoot.gameObject.AddComponent<HorizontalLayoutGroup>();
-            row.spacing = OtherActionGap;
-            row.childAlignment = TextAnchor.LowerRight;
-            row.childForceExpandWidth = false;
-            row.childForceExpandHeight = false;
-            row.childControlWidth = true;
-            row.childControlHeight = true;
-            ContentSizeFitter fit = actionsRoot.GetComponent<ContentSizeFitter>();
-            if (fit == null) fit = actionsRoot.gameObject.AddComponent<ContentSizeFitter>();
-            fit.horizontalFit = ContentSizeFitter.FitMode.PreferredSize;
-            fit.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
-            StyleOtherAction(actionTemplate);
-        }
-
-        private static void StyleOtherAction(Button chip)
-        {
-            if (chip == null) return;
-            LayoutElement size = chip.GetComponent<LayoutElement>();
-            if (size == null) size = chip.gameObject.AddComponent<LayoutElement>();
-            size.minHeight = OtherActionHeight;
-            size.preferredHeight = OtherActionHeight;
-            if (chip.targetGraphic is Image fill) fill.color = OtherActionFill;
-            Text label = chip.GetComponentInChildren<Text>(true);
-            if (label != null)
-            {
-                label.color = OtherActionWords;
-                label.fontSize = Mathf.Max(label.fontSize, 15);
-            }
-        }
 
         private bool IsPrimary(PopupActionOption action) =>
             !string.IsNullOrEmpty(primaryActionPrefix)
@@ -850,22 +843,21 @@ namespace ConsoleCards.Presentation.UI
 
                 TrapFloorHudPlayer player = players[i];
                 Color colour = player.Color;
-                pip.color = player.Active ? colour : new Color(colour.r, colour.g, colour.b, 0.45f);
+                pip.color = useReviewHud || player.Active ? colour : new Color(colour.r, colour.g, colour.b, 0.45f);
                 pip.rectTransform.localScale = player.Active ? normal * activePipScale : normal;
                 // Board 7B: the turn player's pip has a ring in its colour (a "Ring" behind it, when the prefab has one).
-                Transform ring = pip.transform.Find("Ring");
+                Image ring = i < pipRings.Length ? pipRings[i] : null;
                 if (ring != null)
                 {
                     if (ring.gameObject.activeSelf != player.Active) ring.gameObject.SetActive(player.Active);
-                    Image ringImage = ring.GetComponent<Image>();
-                    if (ringImage != null) ringImage.color = colour;
+                    ring.color = colour;
                 }
             }
         }
 
         private void ShowPlayer(TrapFloorPlayerCardModel card, Color? colour)
         {
-            bool shown = card != null;
+            bool shown = !useReviewHud && card != null;
             if (playerChip.activeSelf != shown) playerChip.SetActive(shown);
             if (!shown) return;
             // SMOOTH-1 (owner, 2026-10-31): a new turn player's chip swells once, so the change of turn is seen.
@@ -1051,6 +1043,7 @@ namespace ConsoleCards.Presentation.UI
 
         private void RemoveListeners()
         {
+            if (playersToggle != null) playersToggle.onClick.RemoveListener(TogglePlayers);
             Button[] buttons =
             {
                 logoButton, menuButton, settingsButton, undoButton, redoButton, rulebookButton, toolboxButton,

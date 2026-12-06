@@ -25,6 +25,11 @@ namespace ConsoleCards.Editor.UI
         public static void AddChat()
         {
             string path = GameplayUiBuilder.ActivityLogPath;
+            if (FrontEndBuilder.IsAuthoredLayout(path))
+            {
+                Debug.Log("[CHAT-1] The authored Activity / Chat prefab already supplies the chat layout.");
+                return;
+            }
             if (AssetDatabase.LoadAssetAtPath<ActivityLogView>(path) == null)
             {
                 Debug.LogWarning("[CHAT-1] No Log prefab: run Console Cards > UI > Create Missing Gameplay UI Prefabs (Final UI) first.");

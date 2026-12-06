@@ -1,6 +1,7 @@
 fileFormatVersion: 2
 guid: dfd0f4b9b59cb264388e62f8b6a12470
 labels:
+- ConsoleCardsAuthoredFrontEndLayout
 - ToolboxBoard8b
 PrefabImporter:
   externalObjects: {}

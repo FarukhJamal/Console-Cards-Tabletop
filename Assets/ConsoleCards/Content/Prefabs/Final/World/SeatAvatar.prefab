@@ -228,3 +228,6 @@ MonoBehaviour:
   m_EditorClassIdentifier: ConsoleCards.Presentation::ConsoleCards.Presentation.Feedback.PersonaAvatarView
   picture: {fileID: 5580964174007191688}
   frame: {fileID: 7819581981152905026}
+  showSeatColourInTag: 1
+  nameTagFill: {r: 0.21176471, g: 0.23921569, b: 0.24705882, a: 1}
+  nameTagFont: {fileID: 12800000, guid: ad4532f3e9c4c0543b7e0b5863034d9d, type: 3}

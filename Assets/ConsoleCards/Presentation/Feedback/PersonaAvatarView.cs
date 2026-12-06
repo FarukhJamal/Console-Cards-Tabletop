@@ -16,6 +16,9 @@ namespace ConsoleCards.Presentation.Feedback
 
         [SerializeField] private Renderer picture;
         [SerializeField] private Renderer frame;
+        [SerializeField] private bool showSeatColourInTag;
+        [SerializeField] private Color nameTagFill = new Color32(54, 61, 63, 255);
+        [SerializeField] private Font nameTagFont;
 
         private MaterialPropertyBlock block;
         private Color colour = Color.white;
@@ -26,12 +29,14 @@ namespace ConsoleCards.Presentation.Feedback
 
         /// <summary>The name tag's text, once it is made (the table gives it the depth-tested text material).</summary>
         public TextMesh NameTag => tagText;
+        internal bool UsesStyledNameTag => showSeatColourInTag;
 
         /// <summary>
         /// AVATAR-2 (owner, 2026-10-21: "name tags in front or on their head"): a plate in the seat colour with the
         /// player's name, over the picture or under it (made once, from the frame's own quad and material).
         /// </summary>
-        public void ShowNameTag(string displayName, PersonaSet.NameTagPlace place, float letters, float gap)
+        public void ShowNameTag(string displayName, PersonaSet.NameTagPlace place, float letters, float gap,
+            string seatColour = null, bool isLocal = false)
         {
             if (place == PersonaSet.NameTagPlace.Off || frame == null)
             {
@@ -54,12 +59,12 @@ namespace ConsoleCards.Presentation.Feedback
                 text.transform.SetParent(tag, false);
                 text.transform.localPosition = new Vector3(0f, 0f, -0.03f);
                 tagText = text.AddComponent<TextMesh>();
-                tagText.font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+                tagText.font = nameTagFont != null ? nameTagFont : Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
                 tagText.fontSize = 64;
-                tagText.fontStyle = FontStyle.Bold;
+                tagText.fontStyle = nameTagFont != null ? FontStyle.Normal : FontStyle.Bold;
                 tagText.anchor = TextAnchor.MiddleCenter;
                 tagText.alignment = TextAlignment.Center;
-                tagText.richText = false;
+                tagText.richText = showSeatColourInTag;
                 MeshRenderer textRenderer = text.GetComponent<MeshRenderer>();
                 if (tagText.font != null) textRenderer.sharedMaterial = tagText.font.material;
                 textRenderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
@@ -69,9 +74,14 @@ namespace ConsoleCards.Presentation.Feedback
             Transform frameTransform = frame.transform;
             float width = frameTransform.localScale.x;
             string name = displayName ?? string.Empty;
-            float fit = width * 0.9f / Mathf.Max(1f, name.Length * 0.62f * 6.4f);
+            string suffix = showSeatColourInTag && !string.IsNullOrEmpty(seatColour)
+                ? " - " + seatColour + (isLocal ? " (You)" : string.Empty) : string.Empty;
+            if (showSeatColourInTag) width *= 1.4f;
+            float nameLength = name.Length + suffix.Length;
+            float fit = width * 0.9f / Mathf.Max(1f, nameLength * 0.62f * 6.4f);
             tagText.characterSize = Mathf.Min(letters, fit);
-            tagText.text = name;
+            tagText.text = !showSeatColourInTag ? name : name.Replace('<', '‹').Replace('>', '›')
+                + $"<color=#{ColorUtility.ToHtmlStringRGB(colour)}>{suffix}</color>";
             tagText.color = Color.white;
             float height = tagText.characterSize * 6.4f * 1.6f;
             tagPlate.transform.localScale = new Vector3(width, height, 1f);
@@ -145,7 +155,7 @@ namespace ConsoleCards.Presentation.Feedback
             if (tagPlate != null)
             {
                 tagPlate.GetPropertyBlock(block);
-                block.SetColor(BaseColorId, lit);
+                block.SetColor(BaseColorId, showSeatColourInTag ? nameTagFill : lit);
                 tagPlate.SetPropertyBlock(block);
             }
         }
