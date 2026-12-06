@@ -43,12 +43,44 @@ namespace ConsoleCards.Presentation.UI
             public bool IsValid => button != null && dot != null && name != null && colour != null;
         }
 
+        [Serializable]
+        private sealed class MenuChoice
+        {
+            [SerializeField] private Dropdown dropdown;
+            [SerializeField] private GameObject row;
+
+            public bool IsValid => dropdown != null && row != null;
+
+            public void Bind(Func<Action<int>> step)
+            {
+                dropdown.onValueChanged.RemoveAllListeners();
+                dropdown.onValueChanged.AddListener(index => step()?.Invoke(index - selected));
+            }
+
+            private int selected;
+
+            public void Render(bool shown, IReadOnlyList<string> options, int index, bool canChange)
+            {
+                row.SetActive(shown);
+                if (!shown) return;
+
+                selected = index;
+                dropdown.interactable = canChange;
+                dropdown.ClearOptions();
+                dropdown.AddOptions(new List<string>(options));
+                dropdown.SetValueWithoutNotify(index);
+            }
+
+            public void Close() => dropdown.Hide();
+        }
+
         [SerializeField] private Text title, playersTag, tagline, playerTitle, playerCount, hotSeatLabel, moreHint, moreSummary;
         [SerializeField] private Button changePicture, start, setupTab, rulesTab, lessPlayers, morePlayers, hotSeat, more;
         [SerializeField] private RawImage cover;
         [SerializeField] private GameObject playerRow, seatList, seatSecondRow, setupNote, setupPanel, rulesPanel, rulesEmpty;
         [SerializeField] private RectTransform moreArrow;
-        [SerializeField] private Choice difficulty, winMode, tiles, turns, deck;
+        [SerializeField] private MenuChoice difficultyMenu, winModeMenu;
+        [SerializeField] private Choice tiles, turns, deck;
         [SerializeField] private Seat[] seats;
         [SerializeField] private ScrollRect setupScroll, rulesScroll;
         [SerializeField] private FrontEndGameSheetRuleView ruleTemplate;
@@ -60,7 +92,7 @@ namespace ConsoleCards.Presentation.UI
 
         private readonly List<FrontEndGameSheetRuleView> ruleRows = new List<FrontEndGameSheetRuleView>();
         private GameSelectModel rulesModel;
-        private bool showRules;
+        private bool showRules = true;
         private bool moreOpen;
 
         internal void ValidateReferences()
@@ -71,7 +103,7 @@ namespace ConsoleCards.Presentation.UI
                 || more == null || cover == null || playerRow == null || seatList == null || seatSecondRow == null
                 || setupNote == null || setupPanel == null || rulesPanel == null || rulesEmpty == null || moreArrow == null
                 || setupScroll == null || rulesScroll == null || ruleTemplate == null
-                || difficulty?.IsValid != true || winMode?.IsValid != true || tiles?.IsValid != true
+                || difficultyMenu?.IsValid != true || winModeMenu?.IsValid != true || tiles?.IsValid != true
                 || turns?.IsValid != true || deck?.IsValid != true || seats == null
                 || seats.Length != FrontEndView.BoardSeatCount || Array.Exists(seats, seat => seat?.IsValid != true))
                 throw new InvalidOperationException("The authored Game Sheet is missing required references.");
@@ -83,14 +115,20 @@ namespace ConsoleCards.Presentation.UI
         {
             bind(start, () => currentActions()?.Start?.Invoke());
             bind(changePicture, () => currentActions()?.ChangeGamePicture?.Invoke());
-            bind(setupTab, () => { showRules = false; refresh(); });
-            bind(rulesTab, () => { showRules = true; refresh(); });
+            bind(setupTab, () =>
+            {
+                difficultyMenu.Close();
+                winModeMenu.Close();
+                showRules = true;
+                refresh();
+            });
+            bind(rulesTab, () => { showRules = false; refresh(); });
             bind(lessPlayers, () => currentActions()?.CyclePlayers?.Invoke(-1));
             bind(morePlayers, () => currentActions()?.CyclePlayers?.Invoke(1));
             bind(hotSeat, () => currentActions()?.CycleHotSeat?.Invoke(1));
             bind(more, () => { moreOpen = !moreOpen; refresh(); });
-            difficulty.Bind(bind, () => currentActions()?.CycleMode);
-            winMode.Bind(bind, () => currentActions()?.CycleWinMode);
+            difficultyMenu.Bind(() => currentActions()?.CycleMode);
+            winModeMenu.Bind(() => currentActions()?.CycleWinMode);
             tiles.Bind(bind, () => currentActions()?.CycleTiles);
             turns.Bind(bind, () => currentActions()?.CycleTurns);
             deck.Bind(bind, () => currentActions()?.CycleDeck);
@@ -103,7 +141,9 @@ namespace ConsoleCards.Presentation.UI
 
         internal void ResetSelection()
         {
-            showRules = false;
+            difficultyMenu.Close();
+            winModeMenu.Close();
+            showRules = true;
             moreOpen = false;
             rulesModel = null;
             setupScroll.StopMovement();
@@ -126,8 +166,8 @@ namespace ConsoleCards.Presentation.UI
             start.gameObject.SetActive(!showRules);
             start.interactable = model.CanStart;
             rulesPanel.SetActive(showRules);
-            setupTab.image.color = showRules ? idleTab : activeTab;
-            rulesTab.image.color = showRules ? activeTab : idleTab;
+            setupTab.image.color = showRules ? activeTab : idleTab;
+            rulesTab.image.color = showRules ? idleTab : activeTab;
             if (showRules)
             {
                 if (!ReferenceEquals(model, rulesModel)) RenderRules(model);
@@ -153,8 +193,8 @@ namespace ConsoleCards.Presentation.UI
                 seat.colour.text = i < model.PlayerColorNames.Count ? model.PlayerColorNames[i] : string.Empty;
             }
 
-            difficulty.Render(model.ShowMode, model.ModeName, model.CanChangeMode);
-            winMode.Render(model.ShowWinMode, model.WinModeText, model.ShowWinMode);
+            difficultyMenu.Render(model.ShowMode, model.DifficultyOptions, model.SelectedDifficulty, model.CanChangeMode);
+            winModeMenu.Render(model.ShowWinMode, model.WinModeOptions, model.SelectedWinMode, model.ShowWinMode);
             tiles.Render(moreOpen && model.ShowTiles, model.TilesText, model.ShowTiles);
             turns.Render(moreOpen && model.ShowTurns, model.TurnsText, model.ShowTurns);
             deck.Render(moreOpen, deckName, model.CanChangeDeck);

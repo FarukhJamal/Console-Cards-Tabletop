@@ -15,6 +15,8 @@ namespace ConsoleCards.Presentation.UI
         public string Detail = string.Empty;
         public bool ShowMode;
         public string ModeName = string.Empty;
+        public IReadOnlyList<string> DifficultyOptions = Array.Empty<string>();
+        public int SelectedDifficulty;
         public bool CanChangeMode;
         // PLACE-1: how many players the table is dealt for (games that let players choose).
         public bool ShowPlayers;
@@ -23,6 +25,8 @@ namespace ConsoleCards.Presentation.UI
         // MODE-1 / DIR-1 (owner, 2026-10-22): the win mode and the turn direction (games that let players choose).
         public bool ShowWinMode;
         public string WinModeText = string.Empty;
+        public IReadOnlyList<string> WinModeOptions = Array.Empty<string>();
+        public int SelectedWinMode;
         public bool ShowTurns;
         public string TurnsText = string.Empty;
         // TILES-1: "Tiles are placed" (At random / By the players), Trap Floor only.

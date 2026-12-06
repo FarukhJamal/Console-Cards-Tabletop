@@ -46,6 +46,7 @@ namespace ConsoleCards.Presentation.UI
         [SerializeField] private Button chatSendButton;
         [Tooltip("How much the list gets shorter for the message box under it.")]
         [SerializeField] private float chatRowHeight = 52f;
+        [SerializeField] private float chatTopInset;
         [SerializeField] private Color tabOn = Color.white;
         [SerializeField] private Color tabOff = new Color(1f, 1f, 1f, 0.45f);
         [SerializeField] private Color activeTabFill = new Color32(50, 59, 61, 255);
@@ -61,6 +62,7 @@ namespace ConsoleCards.Presentation.UI
         private bool chatUnreadTold;
         private bool chatBaseKnown;
         private Vector2 chatBaseMin;
+        private Vector2 chatBaseMax;
         private Action<string> chatSender;
         private Action toggleRequest;
         private Func<bool> keysBlocked;
@@ -194,9 +196,12 @@ namespace ConsoleCards.Presentation.UI
                 {
                     chatBaseKnown = true;
                     chatBaseMin = list.offsetMin;
+                    chatBaseMax = list.offsetMax;
                 }
 
                 list.offsetMin = chat ? chatBaseMin + new Vector2(0f, chatRowHeight) : chatBaseMin;
+                if (chatTopInset > 0f)
+                    list.offsetMax = chat ? chatBaseMax - new Vector2(0f, chatTopInset) : chatBaseMax;
             }
 
             RefreshTabs();

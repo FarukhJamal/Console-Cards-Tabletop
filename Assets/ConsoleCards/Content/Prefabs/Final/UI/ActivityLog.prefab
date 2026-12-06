@@ -150,6 +150,7 @@ MonoBehaviour:
   chatField: {fileID: 607369590741433519}
   chatSendButton: {fileID: 283704701611745959}
   chatRowHeight: 43
+  chatTopInset: 8
   tabOn: {r: 1, g: 1, b: 1, a: 1}
   tabOff: {r: 1, g: 1, b: 1, a: 1}
   activeTabFill: {r: 0.21176471, g: 0.23921569, b: 0.24705882, a: 1}

@@ -23,6 +23,10 @@ namespace ConsoleCards.Presentation.UI
         [SerializeField] private Image selectionOutline;
         [SerializeField] private GameObject paymentTick;
         [SerializeField] private Text avatarLabel;
+        [SerializeField] private Image avatarOutline;
+        [SerializeField] private Sprite avatarCardSprite;
+        [SerializeField] private Color avatarCardSurface = new Color32(55, 61, 63, 255);
+        [SerializeField] private Color avatarTakenSurface = new Color32(36, 37, 37, 255);
         [SerializeField] private Color flatSelectedSurface = new Color32(19, 73, 81, 255);
         [SerializeField] private Button button;
         [SerializeField] private Text label;
@@ -44,6 +48,7 @@ namespace ConsoleCards.Presentation.UI
         private bool selected;
         private bool hovered;
         private bool flat;
+        private bool avatarStyle;
         private Vector2 restingPosition;
         private float restingRotation;
         private Action<TabletopObjectId> selectedCallback;
@@ -82,7 +87,10 @@ namespace ConsoleCards.Presentation.UI
             label.text = string.IsNullOrWhiteSpace(model.Subtitle)
                 ? model.Title
                 : $"{model.Title}\n<size=12>{model.Subtitle}</size>";
-            if (avatarLabel != null) avatarLabel.text = label.text;
+            if (avatarLabel != null)
+                avatarLabel.text = string.IsNullOrWhiteSpace(model.Subtitle)
+                    ? model.Title
+                    : $"{model.Title}\n<size=21>{model.Subtitle}</size>";
             layoutElement.preferredWidth = cardSize.x;
             layoutElement.preferredHeight = cardSize.y;
             button.interactable = eligible;
@@ -120,6 +128,8 @@ namespace ConsoleCards.Presentation.UI
         public void SetFlatStyle(bool purchase, bool avatar)
         {
             flat = purchase || avatar;
+            avatarStyle = avatar;
+            if (avatarCardSprite != null) surface.overrideSprite = avatar ? avatarCardSprite : null;
             if (paymentArtwork != null)
             {
                 if (paymentTick != null) paymentTick.SetActive(purchase);
@@ -241,13 +251,16 @@ namespace ConsoleCards.Presentation.UI
 
         private void ApplyVisualState(bool immediate)
         {
-            surface.color = !eligible ? ineligibleSurface : selected ? (flat ? flatSelectedSurface : selectedSurface) : eligibleSurface;
+            Color available = avatarStyle ? avatarCardSurface : eligibleSurface;
+            Color unavailable = avatarStyle ? avatarTakenSurface : ineligibleSurface;
+            surface.color = !eligible ? unavailable : selected ? (flat ? flatSelectedSurface : selectedSurface) : available;
             artwork.color = eligible ? eligibleArtwork : ineligibleArtwork;
             label.color = eligible ? eligibleText : ineligibleText;
             if (avatarLabel != null) avatarLabel.color = label.color;
             if (paymentArtwork != null) paymentArtwork.color = artwork.color;
             if (avatarArtwork != null) avatarArtwork.color = artwork.color;
-            if (selectionOutline != null) selectionOutline.gameObject.SetActive(flat && selected);
+            if (selectionOutline != null) selectionOutline.gameObject.SetActive(flat && selected && (!avatarStyle || avatarOutline == null));
+            if (avatarOutline != null) avatarOutline.gameObject.SetActive(avatarStyle && selected);
             if (!flat && (selected || hovered)) cardTransform.SetAsLastSibling();
             if (!immediate) return;
             cardTransform.anchoredPosition = restingPosition + new Vector2(0f, selected && !flat ? 28f : 0f);

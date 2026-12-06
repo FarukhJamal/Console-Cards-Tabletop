@@ -200,6 +200,7 @@ namespace ConsoleCards.Presentation.UI.Toolbox
         [Header("Colour-B Toolbox (TOOL-B, optional): search, a detail line, tiles in a grid")]
         [SerializeField] private InputField searchField;
         [SerializeField] private Text detailLabel;
+        [SerializeField] private Text shelfHeading;
         [SerializeField, TextArea(2, 4)] private string detailIdle =
             "Pick a piece, then click the table to place it; keep clicking for more. Right-click or Esc stops.";
         [SerializeField] private string detailHow = "Click the table to place it; keep clicking for more. Right-click or Esc stops.";
@@ -1033,6 +1034,10 @@ namespace ConsoleCards.Presentation.UI.Toolbox
             }
 
             if (visibleShelf >= 0 && visibleShelf < shelves.Length) FitViewportToTiles(shelves[visibleShelf]);
+            if (shelfHeading != null)
+                shelfHeading.text = tab.ShelfIndex < 0 && gameChips.Length > 0
+                    ? gameChips[Mathf.Clamp(chipIndex, 0, gameChips.Length - 1)].Label.text
+                    : tab.Label.text;
 
             for (int i = 0; i < gameChips.Length; i++)
             {

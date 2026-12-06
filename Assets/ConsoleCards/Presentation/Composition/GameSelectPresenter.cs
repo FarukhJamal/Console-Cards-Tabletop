@@ -192,12 +192,16 @@ namespace ConsoleCards.Presentation.Composition
                 Detail = GameDetail(entry),
                 ShowMode = entry.ModeNames.Count > 0,
                 ModeName = entry.ModeNames.Count > 0 ? entry.ModeNames[gameSelectModeIndex] : string.Empty,
+                DifficultyOptions = entry.ModeNames,
+                SelectedDifficulty = gameSelectModeIndex,
                 CanChangeMode = entry.ModeNames.Count > 1,
                 ShowPlayers = showPlayers,
                 PlayersText = PlayersLineText(ChosenPlayerCount(entry)),
                 CanChangePlayers = mostPlayers > fewestPlayers,
                 ShowWinMode = IsTrapFloorEntry(entry),
                 WinModeText = IsTrapFloorEntry(entry) ? TrapFloorCartridge.WinModeName(ChosenWinMode()) : string.Empty,
+                WinModeOptions = IsTrapFloorEntry(entry) ? WinModeOptions : Array.Empty<string>(),
+                SelectedWinMode = (int)ChosenWinMode(),
                 ShowTurns = IsTrapFloorEntry(entry) && ChosenPlayerCount(entry) > 2,
                 TurnsText = TrapFloorCartridge.TurnsName(ChosenAnticlockwise()),
                 ShowTiles = IsTrapFloorEntry(entry),
@@ -791,6 +795,9 @@ namespace ConsoleCards.Presentation.Composition
 
         private TrapFloorWinMode ChosenWinMode() =>
             gameSelectWinMode >= 0 ? (TrapFloorWinMode)gameSelectWinMode : host.TrapFloorGame.WinMode;
+
+        private static readonly string[] WinModeOptions = Array.ConvertAll(
+            (TrapFloorWinMode[])Enum.GetValues(typeof(TrapFloorWinMode)), TrapFloorCartridge.WinModeName);
 
         private bool ChosenAnticlockwise() =>
             gameSelectTurns >= 0 ? gameSelectTurns == 1 : host.TrapFloorGame.Anticlockwise;

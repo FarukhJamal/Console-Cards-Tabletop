@@ -7550,9 +7550,9 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: UnityEngine.UI::UnityEngine.UI.LayoutElement
   m_IgnoreLayout: 0
-  m_MinWidth: 276
+  m_MinWidth: 0
   m_MinHeight: 48
-  m_PreferredWidth: 304
+  m_PreferredWidth: -1
   m_PreferredHeight: 48
   m_FlexibleWidth: -1
   m_FlexibleHeight: -1
@@ -14467,6 +14467,7 @@ MonoBehaviour:
   - root: {fileID: 6783438938547455860}
     label: {fileID: 5160679720068693798}
     dot: {fileID: 326855018006015899}
+  compactPlayersWidth: 176
   hintBar: {fileID: 3822149624272566011}
   hintFill: {fileID: 8560267334497631345}
   hintTagFill: {fileID: 8422903581405490719}
@@ -15246,11 +15247,11 @@ RectTransform:
   m_Children: []
   m_Father: {fileID: 7369014509185099217}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
-  m_AnchorMin: {x: 0, y: 0}
-  m_AnchorMax: {x: 1, y: 1}
-  m_AnchoredPosition: {x: 117, y: 0}
-  m_SizeDelta: {x: -242, y: 0}
-  m_Pivot: {x: 0.5, y: 0.5}
+  m_AnchorMin: {x: 1, y: 0.5}
+  m_AnchorMax: {x: 1, y: 0.5}
+  m_AnchoredPosition: {x: -15, y: 0}
+  m_SizeDelta: {x: 26, y: 48}
+  m_Pivot: {x: 1, y: 0.5}
 --- !u!222 &7004246216066530243
 CanvasRenderer:
   m_ObjectHideFlags: 0
@@ -35130,7 +35131,7 @@ RectTransform:
   m_AnchorMin: {x: 0, y: 0.7185}
   m_AnchorMax: {x: 0, y: 0.7185}
   m_AnchoredPosition: {x: 14, y: 0}
-  m_SizeDelta: {x: 304, y: 205}
+  m_SizeDelta: {x: 262, y: 205}
   m_Pivot: {x: 0, y: 1}
 --- !u!222 &5047443290338228544
 CanvasRenderer:

@@ -79,6 +79,8 @@ namespace ConsoleCards.Presentation.UI
         [SerializeField] private Button playersToggle;
         [SerializeField] private Text playersToggleMark;
         [SerializeField] private PlayerRow[] playerRows = new PlayerRow[0];
+        [SerializeField] private float compactPlayersWidth;
+        private float authoredPlayersWidth;
 
         [Header("Hint bar")]
         [SerializeField] private GameObject hintBar;
@@ -573,6 +575,19 @@ namespace ConsoleCards.Presentation.UI
         }
 
         private void TogglePlayers() => SetPlayersExpanded(!playersList.activeSelf);
+
+        private void OnRectTransformDimensionsChange()
+        {
+            if (compactPlayersWidth <= 0f || playersPanel == null || !(transform is RectTransform hud)
+                || !(playersPanel.transform is RectTransform panel) || hud.rect.height <= 0f) return;
+
+            if (authoredPlayersWidth <= 0f) authoredPlayersWidth = panel.sizeDelta.x;
+            float aspect = hud.rect.width / hud.rect.height;
+            float width = Mathf.Lerp(compactPlayersWidth, authoredPlayersWidth,
+                Mathf.InverseLerp(1.6f, 16f / 9f, aspect));
+            if (!Mathf.Approximately(panel.sizeDelta.x, width))
+                panel.SetSizeWithCurrentAnchors(RectTransform.Axis.Horizontal, width);
+        }
 
         private void SetPlayersExpanded(bool expanded)
         {
