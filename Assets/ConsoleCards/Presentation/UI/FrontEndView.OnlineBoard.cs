@@ -31,6 +31,11 @@ namespace ConsoleCards.Presentation.UI
         private void BindOnlineBoard()
         {
             if (!HasBoardOnline) return;
+            if (HasRevisedOnline)
+            {
+                BindRevisedOnline();
+                return;
+            }
             BindOnlineBoard("Pages/Lobby/Board/");
             BindOnlineBoard("Pages/Room/Board/");
         }
@@ -57,7 +62,7 @@ namespace ConsoleCards.Presentation.UI
             On(at + "Room/Parts/You/Swatch2", () => actions?.CycleOnlineColour?.Invoke(1));
             On(at + "Room/Parts/You/SeatPrevious", () => actions?.CycleOnlineSeat?.Invoke(-1));
             On(at + "Room/Parts/You/SeatNext", () => actions?.CycleOnlineSeat?.Invoke(1));
-            On(at + "Room/Parts/Game/Change", () => Go(FrontEndPage.Library));
+            On(at + "Room/Parts/Game/Change", OpenRoomGamePicker);
             On(at + "Leave", () =>
             {
                 if (InOnlineRoom) actions?.LeaveRoom?.Invoke();
@@ -78,6 +83,7 @@ namespace ConsoleCards.Presentation.UI
             if (InOnlineRoom && !leaveRoomForLibraryArmed)
             {
                 leaveRoomForLibraryArmed = true;
+                SetActive(OnlinePath() + "Status", true);
                 SetText(OnlinePath() + "Status", "Press ON THIS COMPUTER again to leave the room and play on this computer.");
                 return;
             }
@@ -94,7 +100,7 @@ namespace ConsoleCards.Presentation.UI
         {
             OnlineScreenModel online = model?.Online;
             if (online == null || !online.InRoom) return;
-            if (online.IsHost) Go(FrontEndPage.Library);
+            if (online.IsHost) OpenRoomGamePicker();
             else actions?.ToggleReady?.Invoke();
         }
 
@@ -102,6 +108,7 @@ namespace ConsoleCards.Presentation.UI
         {
             if (model?.Online == null || string.IsNullOrEmpty(model.Online.RoomCode)) return;
             GUIUtility.systemCopyBuffer = model.Online.RoomCode;
+            SetActive(OnlinePath() + "Status", true);
             SetText(OnlinePath() + "Status", $"Copied {model.Online.RoomCode}: friends type it beside JOIN.");
         }
 
@@ -127,6 +134,11 @@ namespace ConsoleCards.Presentation.UI
         {
             OnlineScreenModel online = model.Online;
             if (online == null) return;
+            if (HasRevisedOnline)
+            {
+                RenderRevisedOnline(online);
+                return;
+            }
             string at = OnlinePath();
             SetText(at + "Status", online.Status);
             FitLine(at + "Status");

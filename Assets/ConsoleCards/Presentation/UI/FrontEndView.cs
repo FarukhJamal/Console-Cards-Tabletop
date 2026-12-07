@@ -145,7 +145,11 @@ namespace ConsoleCards.Presentation.UI
             actions = selectActions ?? throw new ArgumentNullException(nameof(selectActions));
             openGuide = guide;
             ShowBackdropOnly(false);
-            if (model.OpenAt.HasValue) page = model.OpenAt.Value;
+            if (model.OpenAt.HasValue)
+            {
+                page = model.OpenAt.Value;
+                ResetRoomGamePickerOnEntry(page);
+            }
             if (page >= FrontEndPage.Details && page <= FrontEndPage.Review && model.IsEmptyTable) page = FrontEndPage.Library;
             if (pages[(int)page] == null) page = FrontEndPage.Home; // an online screen this front end does not have
             BindButtons();
@@ -159,6 +163,7 @@ namespace ConsoleCards.Presentation.UI
             authoredGameSheet?.ResetSelection();
             ShowSwitch(false);
             profileCaller = settingsCaller = FrontEndPage.Home;
+            choosingRoomGame = false;
             foreach (Button button in buttons.Values)
             {
                 if (button != null) button.onClick.RemoveAllListeners();
@@ -193,6 +198,7 @@ namespace ConsoleCards.Presentation.UI
                 embeddedSettings?.RequestBack();
             if (page == FrontEndPage.Library && target == FrontEndPage.Details)
                 authoredGameSheet?.ResetSelection();
+            ResetRoomGamePickerOnEntry(target);
             page = target;
             ShowSwitch(false); // PROFILE-2: the switch list closes when the screen changes
             Render();
@@ -217,12 +223,37 @@ namespace ConsoleCards.Presentation.UI
             SetActive("Pages", !backdrop && !SettingsOnTop);
             SetActive("Status", !backdrop);
             SetActive("Background/Picture", true); // BRAND-2: behind every menu screen and the CREATE editors
+            UpdateOnlineProfileBackdrop();
+        }
+
+        private void UpdateOnlineProfileBackdrop()
+        {
+            bool showPage = !backdropOnly && !SettingsOnTop;
+            bool showJoinLobby = showPage && HasRevisedOnline && page == FrontEndPage.Lobby && !showCreateLobby;
+            SetActive("Background/Picture/JoinLobbyBackdrop", showJoinLobby);
+            SetActive("Background/Picture/OnlineProfileShade", showPage && !showJoinLobby &&
+                (HasRevisedOnline && IsOnlinePage(page) || HasRevisedProfile && page == FrontEndPage.Profile));
+            authoredNavbar?.ShowSettingsSelected(SettingsOnTop, showJoinLobby);
         }
 
         private Image gameSheetBackdrop;
         private Color defaultBackdropColour;
         private bool backdropOnly;
         private bool libraryAfterLeavingRoom;
+        private bool choosingRoomGame;
+
+        private void OpenRoomGamePicker()
+        {
+            if (!InOnlineRoom || !model.Online.IsHost) return;
+            choosingRoomGame = true;
+            Go(FrontEndPage.Library);
+        }
+
+        private void ResetRoomGamePickerOnEntry(FrontEndPage target)
+        {
+            if (target == FrontEndPage.Home || target == FrontEndPage.Create || IsOnlinePage(target))
+                choosingRoomGame = false;
+        }
 
         // Owner, 2026-10-26: leaving the game's window (Esc to free the mouse, clicking another window) must never
         // take the player to the table. Esc counts only while the game has focus, and not just after it comes back.
@@ -381,7 +412,8 @@ namespace ConsoleCards.Presentation.UI
                 case FrontEndPage.Room:
                     break; // LEAVE leaves the room; Esc does not
                 case FrontEndPage.Library:
-                    Go(HasBoardLibrary ? FrontEndPage.Home : PlayPage);
+                    if (choosingRoomGame) Go(InOnlineRoom ? FrontEndPage.Room : FrontEndPage.Lobby);
+                    else Go(HasBoardLibrary ? FrontEndPage.Home : PlayPage);
                     break;
                 default:
                     Go(page - 1);
@@ -519,6 +551,7 @@ namespace ConsoleCards.Presentation.UI
             if (libraryAfterLeavingRoom && !InOnlineRoom)
             {
                 libraryAfterLeavingRoom = false;
+                choosingRoomGame = false;
                 page = FrontEndPage.Library; // ON THIS COMPUTER pressed twice in a room: the room is left, now the games
             }
 
@@ -529,6 +562,7 @@ namespace ConsoleCards.Presentation.UI
 
             // BRAND-2 (owner, 2026-10-31: "that background image everywhere on the menus"): behind every screen.
             SetActive("Background/Picture", true);
+            UpdateOnlineProfileBackdrop();
             if (gameSheetBackdrop != null)
                 gameSheetBackdrop.color = page == FrontEndPage.Details && !backdropOnly
                     ? defaultBackdropColour * authoredGameSheet.BackdropTint : defaultBackdropColour;

@@ -1314,6 +1314,10 @@ namespace ConsoleCards.Presentation.Composition
                 {
                     Code = room.Code,
                     Title = room.Title,
+                    Game = game,
+                    Region = OnlineRegions.NameOf(session.Region),
+                    Players = room.Players,
+                    Capacity = room.MaxPlayers,
                     // QA Q4: "1/8" before a game is chosen read like an 8-player game; the count says who is there.
                     Detail = string.IsNullOrEmpty(room.Game)
                         ? $"{game}  ·  {room.Players} {(room.Players == 1 ? "player" : "players")}"
@@ -1366,8 +1370,15 @@ namespace ConsoleCards.Presentation.Composition
             model.CanChangeSeat = !sharedTable && members.Count > 1;
             model.AllReady = hosting ? AllReady() : true;
             model.Seats = seats;
-            model.ColourBefore = me != null ? TabletopComposition.ColourByIndex(NextFreeColour(me, -1)) : Color.grey;
-            model.ColourAfter = me != null ? TabletopComposition.ColourByIndex(NextFreeColour(me, 1)) : Color.grey;
+            if (me != null)
+            {
+                int previousColour = NextFreeColour(me, -1);
+                int nextColour = NextFreeColour(me, 1);
+                model.ColourBefore = TabletopComposition.ColourByIndex(previousColour);
+                model.ColourBeforeName = TabletopComposition.ColourNameByIndex(previousColour);
+                model.ColourAfter = TabletopComposition.ColourByIndex(nextColour);
+                model.ColourAfterName = TabletopComposition.ColourNameByIndex(nextColour);
+            }
             model.SeatNumber = mine >= 0 ? (mine + 1).ToString() : "–";
             model.GameName = !string.IsNullOrEmpty(roomGame) ? roomGame.ToUpperInvariant() : "NOT CHOSEN YET";
             model.GameDetail = roomStarted ? "playing now"

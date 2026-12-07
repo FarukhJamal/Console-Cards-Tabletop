@@ -34,6 +34,8 @@ namespace ConsoleCards.Presentation.UI
         // Board 2b: the room panel's parts.
         public Color ColourBefore = Color.grey;
         public Color ColourAfter = Color.grey;
+        public string ColourBeforeName = string.Empty;
+        public string ColourAfterName = string.Empty;
         public string SeatNumber = string.Empty;
         public string GameName = string.Empty;
         public string GameDetail = string.Empty;
@@ -56,6 +58,10 @@ namespace ConsoleCards.Presentation.UI
         public string Code = string.Empty;
         public string Title = string.Empty;
         public string Detail = string.Empty;
+        public string Game = string.Empty;
+        public string Region = string.Empty;
+        public int Players;
+        public int Capacity;
         public bool CanJoin;
     }
 
@@ -116,7 +122,7 @@ namespace ConsoleCards.Presentation.UI
             On("Pages/Room/Leave", () => actions?.LeaveRoom?.Invoke());
             On("Pages/Room/Code/Copy", CopyRoomCode);
             On("Pages/Room/Controls/Ready", () => actions?.ToggleReady?.Invoke());
-            On("Pages/Room/Controls/Choose", () => Go(FrontEndPage.Library));
+            On("Pages/Room/Controls/Choose", OpenRoomGamePicker);
             On("Pages/Room/Controls/Colour/Previous", () => actions?.CycleOnlineColour?.Invoke(-1));
             On("Pages/Room/Controls/Colour/Next", () => actions?.CycleOnlineColour?.Invoke(1));
             On("Pages/Room/Controls/Seat/Previous", () => actions?.CycleOnlineSeat?.Invoke(-1));

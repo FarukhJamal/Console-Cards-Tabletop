@@ -24,6 +24,10 @@ namespace ConsoleCards.Presentation.UI
         private static readonly Color DeleteIdleWords = new Color(1f, 0.478f, 0.420f, 1f);
 
         private bool HasBoardProfile => Find("Pages/Profile/Players") != null;
+        private bool HasRevisedProfile => Find("Pages/Profile/Card/Scroll") != null;
+        private string ProfileFields => HasRevisedProfile
+            ? "Pages/Profile/Card/Scroll/Viewport/Content/"
+            : "Pages/Profile/Card/";
         private Transform SwitchRoot => authoredNavbar != null ? authoredNavbar.Dropdown.transform : Find("TopBar/Switch");
         private bool SwitchOpen => SwitchRoot != null && SwitchRoot.gameObject.activeSelf;
         private InputField profileNameField;
@@ -54,19 +58,19 @@ namespace ConsoleCards.Presentation.UI
             for (int i = 0; i < ProfileBoardColours; i++)
             {
                 int index = i;
-                On("Pages/Profile/Card/Colour" + i, () => actions?.PickProfileColour?.Invoke(index));
+                On(ProfileFields + "Colour" + i, () => actions?.PickProfileColour?.Invoke(index));
             }
 
             for (int i = 0; i < ProfileBoardAvatars; i++)
             {
                 int index = i;
-                On("Pages/Profile/Card/Avatar" + i, () => actions?.PickAvatar?.Invoke(index));
+                On(ProfileFields + "Avatar" + i, () => actions?.PickAvatar?.Invoke(index));
             }
 
             On("Pages/Profile/Players/New", () => actions?.NewProfile?.Invoke());
             On("Pages/Profile/Delete", () => actions?.DeleteProfile?.Invoke());
             On("Pages/Profile/PlayAs", () => Go(FrontEndPage.Library));
-            Transform field = Find("Pages/Profile/Card/Name");
+            Transform field = Find(ProfileFields + "Name");
             profileNameField = field != null ? field.GetComponent<InputField>() : null;
             if (profileNameField != null)
             {
@@ -162,6 +166,9 @@ namespace ConsoleCards.Presentation.UI
 
         private void RenderProfileBoard()
         {
+            bool revised = HasRevisedProfile;
+            string fields = ProfileFields;
+            if (revised) SetText("Pages/Profile/Card/Title", model.ProfileName);
             IReadOnlyList<FrontEndProfile> cards = model.ProfileCards;
             for (int i = 0; i < ProfileBoardRows; i++)
             {
@@ -173,7 +180,14 @@ namespace ConsoleCards.Presentation.UI
                 FillPlayer(path, card);
                 SetActive(path + "/Tag", card.Active);
                 SetActive(path + "/Chevron", !card.Active);
-                Paint(path, card.Active ? RowActiveFill : RowIdleFill, card.Active ? RowActiveEdge : RowIdleEdge);
+                if (revised)
+                {
+                    SetActive(path + "/Accent", card.Active);
+                    TintImage(path + "/Fill", card.Active ? new Color32(16, 48, 49, 255) : new Color32(41, 46, 47, 255));
+                    TintImage(path, card.Active ? RowActiveEdge : RowIdleEdge);
+                    TintImage(path + "/Avatar", Color.clear);
+                }
+                else Paint(path, card.Active ? RowActiveFill : RowIdleFill, card.Active ? RowActiveEdge : RowIdleEdge);
             }
 
             // NEW PLAYER sits under the last player shown, while there is room.
@@ -189,42 +203,43 @@ namespace ConsoleCards.Presentation.UI
                 if (room)
                 {
                     addRect.anchoredPosition = new Vector2(addRect.anchoredPosition.x,
-                        ((RectTransform)first).anchoredPosition.y - (cards.Count * profileRowPitch));
+                        ((RectTransform)first).anchoredPosition.y - (cards.Count * profileRowPitch) - (revised ? 80f / 3f : 0f));
                 }
             }
 
             Color colour = model.ProfileColour >= 0 && model.ProfileColour < model.ProfileColours.Count
                 ? model.ProfileColours[model.ProfileColour]
                 : RowActiveEdge;
-            ShowPicture(Picture("Pages/Profile/Card/Big/Picture"), model.AvatarPicture);
-            Paint("Pages/Profile/Card/Big", colour, null);
+            ShowPicture(Picture(fields + "Big/Picture"), model.AvatarPicture);
+            Paint(fields + "Big", revised ? Color.clear : colour, null);
             if (profileNameField != null && !profileNameField.isFocused) profileNameField.SetTextWithoutNotify(model.ProfileName);
             for (int i = 0; i < ProfileBoardColours; i++)
             {
                 bool shown = i < model.ProfileColours.Count;
-                SetActive("Pages/Profile/Card/Colour" + i, shown);
-                SetActive("Pages/Profile/Card/ColourRing" + i, shown && i == model.ProfileColour);
-                if (shown) Paint("Pages/Profile/Card/Colour" + i, model.ProfileColours[i], null);
+                SetActive(fields + "Colour" + i, shown);
+                SetActive(fields + "ColourName" + i, shown);
+                SetActive(fields + "ColourRing" + i, shown && i == model.ProfileColour);
+                if (shown) Paint(fields + "Colour" + i, model.ProfileColours[i], null);
             }
 
             for (int i = 0; i < ProfileBoardAvatars; i++)
             {
                 bool shown = i < model.AvatarChoices.Count;
-                SetActive("Pages/Profile/Card/Avatar" + i, shown);
-                SetActive("Pages/Profile/Card/AvatarRing" + i, shown && i == model.AvatarIndex);
-                if (shown) ShowPicture(Picture("Pages/Profile/Card/Avatar" + i + "/Picture"), model.AvatarChoices[i]);
+                SetActive(fields + "Avatar" + i, shown);
+                SetActive(fields + "AvatarRing" + i, shown && i == model.AvatarIndex);
+                if (shown) ShowPicture(Picture(fields + "Avatar" + i + "/Picture"), model.AvatarChoices[i]);
             }
 
-            SetText("Pages/Profile/Card/Stat0/Value", model.StatGames);
-            SetText("Pages/Profile/Card/Stat1/Value", model.StatWins);
-            SetText("Pages/Profile/Card/Stat2/Value", model.StatLastGame);
-            SetText("Pages/Profile/Card/Stat3/Value", model.StatYourGames);
+            SetText(fields + "Stat0/Value", model.StatGames);
+            SetText(fields + "Stat1/Value", model.StatWins);
+            SetText(fields + "Stat2/Value", model.StatLastGame);
+            SetText(fields + "Stat3/Value", model.StatYourGames);
             SetActive("Pages/Profile/Delete", model.CanDeleteProfile);
-            SetText("Pages/Profile/Delete/Label", model.ProfileDeleteArmed ? "DELETE? PRESS AGAIN" : "DELETE PLAYER");
+            SetText("Pages/Profile/Delete/Label", model.ProfileDeleteArmed ? "DELETE? PRESS AGAIN" : revised ? "Delete player" : "DELETE PLAYER");
             Tint("Pages/Profile/Delete/Label", model.ProfileDeleteArmed ? Color.white : DeleteIdleWords);
             Paint("Pages/Profile/Delete", model.ProfileDeleteArmed ? DeleteArmedFill : new Color(0f, 0f, 0f, 0f), null);
             SetActive("Pages/Profile/Saved", model.ProfileSaved);
-            SetText("Pages/Profile/PlayAs/Label", "PLAY AS " + Upper(model.ProfileName));
+            SetText("Pages/Profile/PlayAs/Label", revised ? "Play as " + model.ProfileName : "PLAY AS " + Upper(model.ProfileName));
         }
 
         // A player's avatar (framed in their colour), name and line.

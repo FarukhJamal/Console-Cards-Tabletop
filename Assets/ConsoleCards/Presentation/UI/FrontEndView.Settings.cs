@@ -31,6 +31,7 @@ namespace ConsoleCards.Presentation.UI
             settingsBack.gameObject.SetActive(true);
             authoredNavbar?.ShowSettingsSelected(true);
             SetActive("Pages", false);
+            UpdateOnlineProfileBackdrop();
             settingsBack.Select();
         }
 
@@ -42,6 +43,7 @@ namespace ConsoleCards.Presentation.UI
             settingsBack.gameObject.SetActive(false);
             authoredNavbar?.ShowSettingsSelected(false);
             SetActive("Pages", !backdropOnly);
+            UpdateOnlineProfileBackdrop();
         }
 
         private void BackFromMountedSettings() => embeddedSettings?.RequestBack();

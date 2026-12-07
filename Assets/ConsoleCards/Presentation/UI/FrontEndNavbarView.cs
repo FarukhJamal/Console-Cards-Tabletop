@@ -26,6 +26,7 @@ namespace ConsoleCards.Presentation.UI
         [SerializeField] private Button settings;
         [SerializeField] private Image settingsLabel;
         [SerializeField] private GameObject settingsIndicator;
+        [SerializeField] private GameObject joinLobbySettingsAccent;
         [SerializeField] private Button exit;
         [SerializeField] private Canvas dropdown;
         [SerializeField] private Button outside;
@@ -37,10 +38,13 @@ namespace ConsoleCards.Presentation.UI
         internal Canvas Dropdown => dropdown;
         internal Button PlayerButton => player;
 
-        internal void ShowSettingsSelected(bool selected)
+        internal void ShowSettingsSelected(bool selected, bool joinLobby = false)
         {
-            if (settingsLabel != null) settingsLabel.color = selected ? new Color32(255, 172, 44, 255) : Color.white;
-            if (settingsIndicator != null) settingsIndicator.SetActive(selected);
+            if (settingsLabel != null) settingsLabel.color = joinLobby
+                ? new Color32(246, 159, 36, 255)
+                : selected ? new Color32(255, 172, 44, 255) : Color.white;
+            if (settingsIndicator != null) settingsIndicator.SetActive(selected && !joinLobby);
+            if (joinLobbySettingsAccent != null) joinLobbySettingsAccent.SetActive(joinLobby);
         }
 
         internal void SelectDropdown() => editProfile.Select();
