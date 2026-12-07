@@ -368,7 +368,8 @@ namespace ConsoleCards.Presentation.UI
                 total += model.Cards[i].Copies;
             }
 
-            if (sizeLabel != null) sizeLabel.text = $"Size <size=30><b>{total}</b></size>";
+            if (sizeLabel != null) sizeLabel.text = $"Size: {total}";
+            if (summaryLabel != null) summaryLabel.text = total == 1 ? "1 card" : $"{total} cards";
             BindRange(model, total);
             titleLabel.text = "DECKS";
             filterButton.gameObject.SetActive(false); // every card is on the right
@@ -401,11 +402,7 @@ namespace ConsoleCards.Presentation.UI
                 Text name = row.Find("Name")?.GetComponent<Text>();
                 if (name != null) name.text = card.Name;
                 Text count = row.Find("Count")?.GetComponent<Text>();
-                if (count != null)
-                {
-                    count.text = card.Copies + " in";
-                    count.color = card.Copies > 0 ? new Color(0.608f, 0.643f, 0.655f, 1f) : new Color(0.420f, 0.455f, 0.467f, 1f);
-                }
+                if (count != null) count.text = card.Copies + " in";
 
                 Button add = row.Find("Add")?.GetComponent<Button>();
                 if (add != null)

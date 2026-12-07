@@ -571,7 +571,7 @@ namespace ConsoleCards.Presentation.UI
             {
                 fitNoteLabel.text = model.FitPicture
                     ? "Pictures are never stretched: one of another shape is fitted whole, with a dark border."
-                    : "Pictures are never stretched: one of another shape is cropped to fill the card (the middle is kept).";
+                    : "Pictures are never stretched. Crop to fill keeps the middle.";
             }
 
             if (duplicateButton != null)
@@ -667,10 +667,10 @@ namespace ConsoleCards.Presentation.UI
                 if (view.gameObject.activeSelf != shown) view.gameObject.SetActive(shown);
             }
 
-            SetFilterLabel(0, "ALL", all);
-            SetFilterLabel(1, "YOURS", yours);
-            SetFilterLabel(2, "NO PICTURE", noPicture);
-            SetFilterLabel(3, "WRONG SHAPE", wrongShape);
+            SetFilterLabel(0, "All", all);
+            SetFilterLabel(1, "Yours", yours);
+            SetFilterLabel(2, "No picture", noPicture);
+            SetFilterLabel(3, "Wrong shape", wrongShape);
 
             for (int i = 0; i < filterFills.Length; i++)
             {
