@@ -350,7 +350,8 @@ namespace ConsoleCards.Presentation.UI
 
         private GameObject OpenModal =>
             exitDialog != null && exitDialog.activeSelf ? exitDialog :
-            platformGuideOverlay != null && platformGuideOverlay.activeSelf ? platformGuideOverlay : null;
+            platformGuideOverlay != null && platformGuideOverlay.activeSelf ? platformGuideOverlay :
+            editGamesSheet != null && editGamesSheet.activeSelf ? editGamesSheet : null;
 
         private void OpenFrontEndModal(GameObject overlay)
         {
@@ -373,6 +374,7 @@ namespace ConsoleCards.Presentation.UI
 
         private void ClearModal()
         {
+            ClearCreateModal();
             if (platformGuide != null && platformGuide.IsAcquired) platformGuide.Release();
             if (platformGuideOverlay != null) platformGuideOverlay.SetActive(false);
             if (exitDialog != null) exitDialog.SetActive(false);

@@ -103,6 +103,7 @@ namespace ConsoleCards.Presentation.Composition
         /// <summary>Opens Table tools from the front end; false when there is no table to change.</summary>
         internal bool OpenTableToolsFromFrontEnd()
         {
+            tableModeReturnsToFrontEnd = true;
             OpenTableMode();
             tableModeReturnsToFrontEnd = tableModeStart != null;
             return tableModeReturnsToFrontEnd;
@@ -173,6 +174,7 @@ namespace ConsoleCards.Presentation.Composition
             model.Status = built || shape == TableShape.Classic || string.IsNullOrEmpty(status)
                 ? status
                 : $"{status} A model keeps its own size.";
+            model.HideActivityOverlay = tableModeReturnsToFrontEnd;
             model.Camera = targetCamera;
             PlaceHandles(model, spec);
             if (!runtimeUi.ShowTablePanel(model, tablePanelActions))

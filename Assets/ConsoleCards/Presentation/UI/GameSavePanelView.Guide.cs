@@ -148,17 +148,37 @@ namespace ConsoleCards.Presentation.UI
             int count = GuideTitles.Length;
             if (guideCountLabel != null) guideCountLabel.text = $"STEP {guideStep + 1} OF {count}";
             guideTitleLabel.text = GuideTitles[guideStep];
-            guideTextLabel.text = GuideTexts[guideStep];
+            guideTextLabel.text = ScrollFormVisible ? ScrollGuideText() : GuideTexts[guideStep];
             if (guideBackButton != null) guideBackButton.gameObject.SetActive(guideStep > 0);
             if (guideNextLabel != null) guideNextLabel.text = guideStep == count - 1 ? "DONE" : "NEXT";
             ShowGuideFrame();
         }
 
+        private string ScrollGuideText()
+        {
+            switch (guideStep)
+            {
+                case 0: return "Your game is a table layout plus a deck, a deal and a rules card. Scroll through the form "
+                    + "or use the four section buttons to jump. Your draft is saved when you press Save game.";
+                case 1: return "On Create, use the arrow on Make a Game to choose your starting point. A game or template is copied.";
+                case 3: return "Choose the game’s deck from the dropdown or make a new one. Put on table places it for the next game.";
+                case 6: return "Write your instructions in Rules card. Use Preview rules card to see the result, or Edit rules sheet for structured rules.";
+                case 7: return "Name your game and save it. Use More settings for player counts, cover art, duration, layouts and Save as Template.";
+                default: return GuideTexts[guideStep];
+            }
+        }
         // The frame goes inside the control it marks (drawn over it), a little larger than it.
         private void ShowGuideFrame()
         {
             if (guideFrame == null) return;
             RectTransform target = guideTargets != null && guideStep < guideTargets.Length ? guideTargets[guideStep] : null;
+            if (ScrollFormVisible)
+            {
+                if (guideStep == 2) target = (RectTransform)scrollForm.transform.Find("Header/Test");
+                else if (guideStep >= 3 && guideStep <= 7)
+                    target = (RectTransform)jumpButtons[System.Math.Min(guideStep - 3, 3)].transform;
+                else if (guideStep == 8) target = (RectTransform)scrollForm.transform.Find("Header/Guide");
+            }
             bool shown = target != null && target.gameObject.activeInHierarchy;
             if (shown)
             {

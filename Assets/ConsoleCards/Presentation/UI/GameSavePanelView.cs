@@ -53,6 +53,10 @@ namespace ConsoleCards.Presentation.UI
 
         // Doc 63 H1 (owner, 2026-11-22): open the Make a game guide now (the first time only).
         public bool ShowGuide;
+        internal GameSaveModel[] ScrollSections;
+        internal System.Collections.Generic.List<string> DeckChoices;
+        internal int SelectedDeck;
+        internal int SelectedDeal;
     }
 
     /// <summary>One line of WHAT GETS SAVED: "Decks" · "2 decks".</summary>
@@ -112,6 +116,10 @@ namespace ConsoleCards.Presentation.UI
 
         /// <summary>Doc 63 H1 (owner, 2026-11-22): the guide was finished or skipped (it is then not shown by itself again).</summary>
         public Action GuideDone;
+        internal Action<GameSaveTyped> OpenItemBox;
+        internal Action<GameSaveTyped> OpenCardStudio;
+        internal Action<int, int, GameSaveTyped> SelectChoice;
+        internal Action<int, bool, GameSaveTyped> RunSectionAction;
     }
 
     /// <summary>
@@ -206,7 +214,8 @@ namespace ConsoleCards.Presentation.UI
             statusLabel.text = model.Status;
             BindSteps(model);
             BindBoard(model); // board 13: the rules list, the preview, WHAT GETS SAVED, the step marks, ABOUT
-            BindGuide(model); // doc 63 H1 (owner, 2026-11-22)
+            BindScrollForm(model);
+            BindGuide(model);
 
             dismissOverlayButton.onClick.AddListener(HandleClose);
             closeButton.onClick.AddListener(HandleClose);
@@ -274,13 +283,15 @@ namespace ConsoleCards.Presentation.UI
 
         public override void Unbind()
         {
+            ResetScrollForm();
             UnbindBoard();
             UnbindGuide(); // doc 63 H1
             RemoveListeners();
             actions = null;
         }
 
-        private GameSaveTyped Typed() => new GameSaveTyped(nameInput.text, descriptionInput.text, rulesInput.text);
+        private GameSaveTyped Typed() => ScrollFormVisible ? ScrollTyped() :
+            new GameSaveTyped(nameInput.text, descriptionInput.text, rulesInput.text);
 
         private void RemoveListeners()
         {

@@ -39,6 +39,8 @@ namespace ConsoleCards.Presentation.UI
         private bool playSettingsWarned;
         private bool viewSettingsWarned;
         private ActivityLogView activityLogView;
+        private CanvasGroup tableAuthoringActivityVisibility;
+        private bool hideTableAuthoringActivity;
         private Action<string> chatSend; // CHAT-1
         private bool chatUnreadFromOthers; // CHAT-CUE (owner, 2026-11-26): a message arrived while the Log was closed
         private string chatText = string.Empty;
@@ -766,6 +768,7 @@ namespace ConsoleCards.Presentation.UI
                 modalLayer.SetActive(true);
                 tablePanelView.Bind(model, actions);
                 tablePanelView.Show();
+                SetTableAuthoringActivityHidden(model.HideActivityOverlay);
                 return true;
             }
             catch (InvalidOperationException exception)
@@ -782,9 +785,22 @@ namespace ConsoleCards.Presentation.UI
         public void CloseTablePanel()
         {
             ReleaseView(tablePanelView);
+            SetTableAuthoringActivityHidden(false);
             SetModalLayerOffUnlessHandover();
         }
 
+        private void SetTableAuthoringActivityHidden(bool hidden)
+        {
+            hideTableAuthoringActivity = hidden;
+            if (activityLogView == null) return;
+            if (hidden && tableAuthoringActivityVisibility == null)
+                tableAuthoringActivityVisibility = activityLogView.gameObject.AddComponent<CanvasGroup>();
+            if (tableAuthoringActivityVisibility == null) return;
+
+            tableAuthoringActivityVisibility.alpha = hidden ? 0f : 1f;
+            tableAuthoringActivityVisibility.blocksRaycasts = !hidden;
+            tableAuthoringActivityVisibility.interactable = !hidden;
+        }
         public void CloseProfilePanel()
         {
             ReleaseView(profilePanelView);
@@ -1079,6 +1095,7 @@ namespace ConsoleCards.Presentation.UI
                 {
                     activityLogView = uiService.AcquireCached<ActivityLogView>(UiPrefabIds.ActivityLog);
                     activityLogView.Show();
+                    if (hideTableAuthoringActivity) SetTableAuthoringActivityHidden(true);
                     activityLogView.BindChat(chatSend); // CHAT-1
                     if (activityLogView.HasPersistentHeader) activityLogView.BindToggle(ToggleLog, HudKeysBlocked);
                     activityLogView.ChatUnreadChanged = MarkChatUnread;
@@ -1644,6 +1661,7 @@ namespace ConsoleCards.Presentation.UI
             ReleaseView(makeGameTestBarView); // doc 63 M1
             ReleaseView(rulesSheetPanelView);
             ReleaseView(tablePanelView);
+            SetTableAuthoringActivityHidden(false);
             ReleaseView(hintStripView);
             ReleaseView(toolBarView);
             ReleaseView(tableOverlayView);

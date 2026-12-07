@@ -337,6 +337,7 @@ namespace ConsoleCards.Presentation.UI
     /// <summary>What the Table mode panel shows.</summary>
     public sealed class TablePanelModel
     {
+        internal bool HideActivityOverlay;
         public const int ShapeCount = 6;
         public const int FieldCount = 7;
         public const int HandleCount = 6;

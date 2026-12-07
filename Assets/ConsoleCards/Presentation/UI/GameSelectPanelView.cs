@@ -208,12 +208,13 @@ namespace ConsoleCards.Presentation.UI
     /// <summary>One game you made, on CREATE › YOUR GAMES: its name and "2–4 players · changed 3 days ago".</summary>
     public readonly struct FrontEndMyGame
     {
-        public FrontEndMyGame(string id, string name, string detail, bool deleteArmed)
+        public FrontEndMyGame(string id, string name, string detail, bool deleteArmed, string description = null)
         {
             Id = id ?? string.Empty;
             Name = name ?? string.Empty;
             Detail = detail ?? string.Empty;
             DeleteArmed = deleteArmed;
+            Description = description ?? string.Empty;
         }
 
         public string Id { get; }
@@ -221,6 +222,7 @@ namespace ConsoleCards.Presentation.UI
         public string Detail { get; }
         /// <summary>DELETE was pressed once: the next press deletes.</summary>
         public bool DeleteArmed { get; }
+        public string Description { get; }
     }
 
     /// <summary>The game selection menu's actions, supplied by the game.</summary>

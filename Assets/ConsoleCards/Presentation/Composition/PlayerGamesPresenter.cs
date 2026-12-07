@@ -163,6 +163,10 @@ namespace ConsoleCards.Presentation.Composition
                     CycleLayout = CycleSaveLayout, // doc 63 G2
                     ClearLayout = ClearSaveLayout,
                     TestOnTable = TestOnTable, // doc 63 M1
+                    OpenItemBox = OpenItemBoxFromGameSave,
+                    OpenCardStudio = OpenCardStudioFromGameSave,
+                    SelectChoice = SelectGameSaveChoice,
+                    RunSectionAction = RunGameSaveSectionAction,
                     GuideDone = GuideDone, // doc 63 H1
                 };
             }
@@ -191,7 +195,8 @@ namespace ConsoleCards.Presentation.Composition
                         : TableHint() // doc 63 G2
                             ?? "Starting this game lays the table out exactly like this. Hands and cards in Console slots are not saved.",
             };
-            FillSaveStep(model, deck, deckOnTable);
+            FillSaveStep(model, deck, deckOnTable, saveStep);
+            FillScrollSections(model, deck, deckOnTable);
             FillBoardParts(model, table, deck, deckOnTable); // board 13
             model.ShowGuide = TakeGuideRequest(); // doc 63 H1
             if (!host.runtimeUi.ShowGameSave(model, gameSaveActions))
@@ -350,15 +355,27 @@ namespace ConsoleCards.Presentation.Composition
 
         // ---------- the steps (L2-6b) ----------
 
-        internal void FillSaveStep(GameSaveModel model, DeckChoice deck, bool deckOnTable)
+        private void FillSaveStep(GameSaveModel model, DeckChoice deck, bool deckOnTable, int section)
         {
-            model.Step = saveStep;
-            if (saveStep == GameSaveModel.SaveStep) return;
+            model.Step = section;
+            if (section == GameSaveModel.SaveStep) return;
             bool hasDeck = deck.Game != null;
+            if (section == GameSaveModel.DealStep)
+            {
+                FillDealStep(model, deck, hasDeck);
+                return;
+            }
+
+            if (section == GameSaveModel.RulesStep)
+            {
+                FillRulesStep(model);
+                return;
+            }
+
             List<string> lines = new List<string>();
             int different = 0;
             int count = hasDeck ? SaveDeckCards(deck, out lines, out different).Count : 0;
-            if (saveStep == GameSaveModel.DeckStep)
+            if (section == GameSaveModel.DeckStep)
             {
                 model.StepTitle = "STEP 1 OF 5 · YOUR GAME'S DECK";
                 model.ShowPicker = true;
@@ -392,17 +409,7 @@ namespace ConsoleCards.Presentation.Composition
                 return;
             }
 
-            if (saveStep == GameSaveModel.DealStep)
-            {
-                FillDealStep(model, deck, hasDeck);
-                return;
-            }
 
-            if (saveStep == GameSaveModel.RulesStep)
-            {
-                FillRulesStep(model);
-                return;
-            }
 
             model.StepTitle = "STEP 2 OF 5 · CARDS";
             model.ShowPicker = false;
