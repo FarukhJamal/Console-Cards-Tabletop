@@ -650,7 +650,7 @@ namespace ConsoleCards.Presentation.Composition
                 }
                 options.Add(new ActionAbilityPurchaseOption(
                     definition.StableId,
-                    DrawnCountName(definition),
+                    definition.DisplayName,
                     definition.Description,
                     cost,
                     artwork,

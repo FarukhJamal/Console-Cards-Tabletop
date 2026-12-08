@@ -29,6 +29,27 @@ namespace ConsoleCards.Presentation.UI
         [Header("Optional (added by Create Missing Gameplay UI Prefabs)")]
         [SerializeField] private Text titleLabel;
         [SerializeField] private Text listTitleLabel;
+        [Header("Drawn ability picker")]
+        [SerializeField] private GameObject drawPanel;
+        [SerializeField] private RectTransform drawCards;
+        [SerializeField] private DrawCard[] drawSlots = Array.Empty<DrawCard>();
+        [SerializeField] private Text drawInstruction;
+        [SerializeField] private Text drawStatus;
+        [SerializeField] private Button drawBack;
+        [SerializeField] private Button drawSkip;
+        [SerializeField] private Text drawSkipLabel;
+        [SerializeField] private Button drawBuy;
+        [SerializeField] private Color drawScrim = new Color32(15, 24, 27, 157);
+
+        [Serializable]
+        private sealed class DrawCard
+        {
+            public Button button;
+            public RawImage artwork;
+            public Text title;
+            public GameObject selection;
+            public GameObject selectedCaption;
+        }
 
         private readonly List<PopupActionRowView> catalogRows =
             new List<PopupActionRowView>();
@@ -36,6 +57,9 @@ namespace ConsoleCards.Presentation.UI
         private ActionAbilityPurchaseOption selectedOption;
         private IRuntimeUiService uiService;
         private Action<string> purchase;
+        private Action<int> buyDrawn;
+        private int selectedDraw = -1;
+        private Color? previousScrim;
         private Action dismiss;
 
         public void Initialize(IRuntimeUiService service)
@@ -81,6 +105,7 @@ namespace ConsoleCards.Presentation.UI
             options = purchaseOptions;
             purchase = purchaseSelected ?? throw new ArgumentNullException(nameof(purchaseSelected));
             dismiss = dismissPopup ?? throw new ArgumentNullException(nameof(dismissPopup));
+            dismissOverlayButton.interactable = true;
             BindButton(dismissOverlayButton, dismissPopup);
             BindButton(closeButton, dismissPopup);
             BindButton(buyButton, BuySelected);
@@ -104,9 +129,91 @@ namespace ConsoleCards.Presentation.UI
             ClearSelectedUiObject();
         }
 
+        public void BindDraw(
+            IReadOnlyList<ActionAbilityPurchaseOption> drawn,
+            Action<int> purchaseSelected,
+            Action dismissPopup,
+            Action finishBuying,
+            string finishLabel)
+        {
+            RequireAcquired();
+            ValidateReferences();
+            if (drawn == null) throw new ArgumentNullException(nameof(drawn));
+            if (drawPanel == null)
+            {
+                Bind(drawn, stableId =>
+                {
+                    for (int i = 0; i < drawn.Count; i++)
+                    {
+                        if (drawn[i].CardDefinitionStableId != stableId) continue;
+                        purchaseSelected(i);
+                        return;
+                    }
+                }, dismissPopup, "Select an ability from the draw.", "ABILITY DRAW", "DRAWN");
+                return;
+            }
+            if (drawn.Count > drawSlots.Length)
+                throw new InvalidOperationException("The drawn ability picker needs an authored slot for every card.");
+
+            Unbind();
+            options = drawn;
+            buyDrawn = purchaseSelected ?? throw new ArgumentNullException(nameof(purchaseSelected));
+            dismiss = dismissPopup ?? throw new ArgumentNullException(nameof(dismissPopup));
+            dismissOverlayButton.interactable = false;
+            Graphic backdrop = dismissOverlayButton.targetGraphic;
+            previousScrim = backdrop.color;
+            backdrop.color = drawScrim;
+            panel.SetActive(false);
+            drawPanel.SetActive(true);
+            drawInstruction.text = drawn.Count == drawSlots.Length
+                ? $"Select an ability from your {drawn.Count} drawn cards."
+                : "Select an ability from the remaining draw.";
+            BindButton(drawBack, dismiss);
+            drawSkip.gameObject.SetActive(finishBuying != null);
+            if (finishBuying != null)
+            {
+                drawSkipLabel.text = finishLabel;
+                BindButton(drawSkip, finishBuying);
+            }
+            BindButton(drawBuy, () =>
+            {
+                if (selectedDraw >= 0 && options[selectedDraw].ForSale)
+                    buyDrawn(selectedDraw);
+            });
+            for (int i = 0; i < drawn.Count; i++)
+            {
+                int index = i;
+                DrawCard slot = drawSlots[i];
+                ActionAbilityPurchaseOption option = drawn[i];
+                slot.button.gameObject.SetActive(true);
+                slot.artwork.texture = option.Artwork;
+                slot.artwork.enabled = option.Artwork != null;
+                slot.title.text = option.DisplayName.ToUpperInvariant();
+                BindButton(slot.button, () => SelectDrawnCard(index));
+            }
+
+            SelectDrawnCard(drawn.Count == 0 ? -1 : 0);
+            LayoutRebuilder.ForceRebuildLayoutImmediate(drawCards);
+            ClearSelectedUiObject();
+        }
+
+        private void SelectDrawnCard(int index)
+        {
+            selectedDraw = index;
+            for (int i = 0; i < options.Count; i++)
+            {
+                drawSlots[i].selection.SetActive(i == index);
+                drawSlots[i].selectedCaption.SetActive(i == index);
+            }
+            drawBuy.interactable = index >= 0 && options[index].ForSale;
+            drawStatus.text = index < 0 ? "Nothing left in this draw."
+                : options[index].CanAfford ? string.Empty : options[index].AffordabilityMessage;
+        }
+
         public override void Hide()
         {
             if (panel != null) panel.SetActive(false);
+            if (drawPanel != null) drawPanel.SetActive(false);
             base.Hide();
             ClearSelectedUiObject();
         }
@@ -114,7 +221,7 @@ namespace ConsoleCards.Presentation.UI
         public void SetStatus(string message)
         {
             RequireAcquired();
-            statusLabel.text = message ?? string.Empty;
+            (buyDrawn != null ? drawStatus : statusLabel).text = message ?? string.Empty;
         }
 
         public override void Unbind()
@@ -129,6 +236,23 @@ namespace ConsoleCards.Presentation.UI
             RemoveListeners(dismissOverlayButton);
             RemoveListeners(buyButton);
             RemoveListeners(closeButton);
+            RemoveListeners(drawBack);
+            RemoveListeners(drawSkip);
+            RemoveListeners(drawBuy);
+            if (previousScrim.HasValue)
+            {
+                dismissOverlayButton.targetGraphic.color = previousScrim.Value;
+                previousScrim = null;
+            }
+            foreach (DrawCard slot in drawSlots)
+            {
+                RemoveListeners(slot.button);
+                slot.artwork.texture = null;
+                slot.button.gameObject.SetActive(false);
+            }
+            if (drawStatus != null) drawStatus.text = string.Empty;
+            selectedDraw = -1;
+            buyDrawn = null;
             options = null;
             selectedOption = null;
             purchase = null;

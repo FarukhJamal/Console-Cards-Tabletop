@@ -1011,38 +1011,34 @@ namespace ConsoleCards.Presentation.Composition
         private void ShowAbilityOffer(ContainerState deck)
         {
             PlayerId buyer = BuyerId;
-            HashSet<string> drawn = new HashSet<string>(StringComparer.Ordinal);
-            drawnCounts.Clear();
-            for (int i = 0; i < abilityOffer.Count; i++)
+            if (host.runtimeUi == null) return;
+            List<ActionAbilityPurchaseOption> catalog = BuildActionAbilityPurchaseOptions();
+            var options = new List<ActionAbilityPurchaseOption>(AbilityOfferSize);
+            var drawn = new List<TabletopObjectId>(AbilityOfferSize);
+            foreach (TabletopObjectId card in abilityOffer)
             {
-                if (IsOfferCardAvailable(deck, abilityOffer[i]) && TryGetDeckCardDefinition(abilityOffer[i], out CardDefinitionData definition))
-                {
-                    drawn.Add(definition.StableId);
-                    drawnCounts[definition.StableId] = drawnCounts.TryGetValue(definition.StableId, out int n) ? n + 1 : 1;
-                }
+                if (!IsOfferCardAvailable(deck, card) || !TryGetDeckCardDefinition(card, out CardDefinitionData definition))
+                    continue;
+                ActionAbilityPurchaseOption option = catalog.Find(entry => entry.CardDefinitionStableId == definition.StableId);
+                if (option == null) continue;
+                options.Add(option);
+                drawn.Add(card);
             }
 
-            if (drawn.Count == 0 || host.runtimeUi == null)
+            if (drawn.Count == 0)
             {
                 host.ShowMessage("Nothing left in this turn's Ability draw.");
                 RefreshTrapFloorStatusUi();
                 return;
             }
 
-            List<ActionAbilityPurchaseOption> options = new List<ActionAbilityPurchaseOption>();
-            foreach (ActionAbilityPurchaseOption option in BuildActionAbilityPurchaseOptions())
-            {
-                if (drawn.Contains(option.CardDefinitionStableId)) options.Add(option);
-            }
-
-            drawnCounts.Clear();
-
-            host.runtimeUi.ShowActionAbilityPurchase(
+            host.runtimeUi.ShowAbilityDraw(
                 options,
-                stableId =>
+                index =>
                 {
-                    TabletopObjectId card = PeekAbilityOfferCard(buyer, stableId);
-                    if (card.IsEmpty)
+                    TabletopObjectId card = drawn[index];
+                    if (buyer != BuyerId || !IsAbilityOfferTurn() || !abilityOffer.Contains(card)
+                        || !TryGetAbilityDeck(out ContainerState currentDeck) || !IsOfferCardAvailable(currentDeck, card))
                     {
                         host.runtimeUi?.SetActionAbilityPurchaseStatus("That card is no longer in this turn's draw.");
                         return;
@@ -1050,19 +1046,9 @@ namespace ConsoleCards.Presentation.Composition
 
                     BeginDeckPurchase(card);
                 },
-                host.runtimeUi.CloseActionAbilityPurchase,
-                IsBuyPhase
-                    ? "Pick one to buy. When finished, close this and press Done Buying. The rest goes back."
-                    : "Pick one to buy. Done? Close this, then End Buying (turn menu or right-click the Ability deck): the rest goes back.",
-                "ABILITY DRAW",
-                "DRAWN");
+                IsBuyPhase ? FinishBuying : CanEndAbilityBuying() ? EndAbilityBuying : null,
+                IsBuyPhase ? "Skip Buy Phase" : "Done Buying");
         }
-
-        // P8A (owner, 2026-11-10): two of the same Ability in the draw show as one row with its count ("Shield ×2").
-        private readonly Dictionary<string, int> drawnCounts = new Dictionary<string, int>(StringComparer.Ordinal);
-
-        internal string DrawnCountName(CardDefinitionData definition) =>
-            drawnCounts.TryGetValue(definition.StableId, out int n) && n > 1 ? $"{definition.DisplayName} ×{n}" : definition.DisplayName;
 
         // The game's card behind a deck card (its cost and name).
         private bool TryGetDeckCardDefinition(TabletopObjectId cardId, out CardDefinitionData definition)

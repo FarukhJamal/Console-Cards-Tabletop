@@ -1454,14 +1454,30 @@ namespace ConsoleCards.Presentation.UI
             string title = null,
             string listTitle = null)
         {
+            OpenAbilityPurchaseView();
+            actionAbilityPurchasePopupView.Bind(options, purchase, dismiss, statusMessage, title, listTitle);
+            actionAbilityPurchasePopupView.Show();
+        }
+
+        public void ShowAbilityDraw(
+            IReadOnlyList<ActionAbilityPurchaseOption> options,
+            Action<int> purchase,
+            Action finishBuying,
+            string finishLabel)
+        {
+            OpenAbilityPurchaseView();
+            actionAbilityPurchasePopupView.BindDraw(options, purchase, CloseActionAbilityPurchase, finishBuying, finishLabel);
+            actionAbilityPurchasePopupView.Show();
+        }
+
+        private void OpenAbilityPurchaseView()
+        {
             ReleaseView(tabletopPopupView);
             popupLayer.SetActive(false);
             ReleaseModalViews();
             EnsureActionAbilityPurchasePopupView();
             componentToolboxView?.CloseToolbox();
             modalLayer.SetActive(true);
-            actionAbilityPurchasePopupView.Bind(options, purchase, dismiss, statusMessage, title, listTitle);
-            actionAbilityPurchasePopupView.Show();
         }
 
         public void CloseActionAbilityPurchase()
