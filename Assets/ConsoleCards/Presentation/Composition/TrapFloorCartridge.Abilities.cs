@@ -1052,7 +1052,7 @@ namespace ConsoleCards.Presentation.Composition
                 },
                 host.runtimeUi.CloseActionAbilityPurchase,
                 IsBuyPhase
-                    ? "Pick one to buy. Done? Close this, then Done Buying (turn menu or right-click the Ability deck): the rest goes back."
+                    ? "Pick one to buy. When finished, close this and press Done Buying. The rest goes back."
                     : "Pick one to buy. Done? Close this, then End Buying (turn menu or right-click the Ability deck): the rest goes back.",
                 "ABILITY DRAW",
                 "DRAWN");

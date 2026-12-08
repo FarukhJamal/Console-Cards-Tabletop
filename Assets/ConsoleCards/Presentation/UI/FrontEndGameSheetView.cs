@@ -10,30 +10,6 @@ namespace ConsoleCards.Presentation.UI
     public sealed class FrontEndGameSheetView : MonoBehaviour
     {
         [Serializable]
-        private sealed class Choice
-        {
-            [SerializeField] private Button previous;
-            [SerializeField] private Button next;
-            [SerializeField] private Text value;
-            [SerializeField] private GameObject row;
-
-            public void Bind(Action<Button, Action> bind, Func<Action<int>> step)
-            {
-                bind(previous, () => step()?.Invoke(-1));
-                bind(next, () => step()?.Invoke(1));
-            }
-
-            public void Render(bool shown, string label, bool canChange)
-            {
-                row.SetActive(shown);
-                value.text = label;
-                previous.interactable = next.interactable = canChange;
-            }
-
-            public bool IsValid => previous != null && next != null && value != null && row != null;
-        }
-
-        [Serializable]
         private sealed class Seat
         {
             public Button button;
@@ -80,7 +56,7 @@ namespace ConsoleCards.Presentation.UI
         [SerializeField] private GameObject playerRow, seatList, seatSecondRow, setupNote, setupPanel, rulesPanel, rulesEmpty;
         [SerializeField] private RectTransform moreArrow;
         [SerializeField] private MenuChoice difficultyMenu, winModeMenu;
-        [SerializeField] private Choice tiles, turns, deck;
+        [SerializeField] private MenuChoice tiles, turns, deck;
         [SerializeField] private Seat[] seats;
         [SerializeField] private ScrollRect setupScroll, rulesScroll;
         [SerializeField] private FrontEndGameSheetRuleView ruleTemplate;
@@ -119,6 +95,9 @@ namespace ConsoleCards.Presentation.UI
             {
                 difficultyMenu.Close();
                 winModeMenu.Close();
+                tiles.Close();
+                turns.Close();
+                deck.Close();
                 showRules = true;
                 refresh();
             });
@@ -129,9 +108,9 @@ namespace ConsoleCards.Presentation.UI
             bind(more, () => { moreOpen = !moreOpen; refresh(); });
             difficultyMenu.Bind(() => currentActions()?.CycleMode);
             winModeMenu.Bind(() => currentActions()?.CycleWinMode);
-            tiles.Bind(bind, () => currentActions()?.CycleTiles);
-            turns.Bind(bind, () => currentActions()?.CycleTurns);
-            deck.Bind(bind, () => currentActions()?.CycleDeck);
+            tiles.Bind(() => currentActions()?.CycleTiles);
+            turns.Bind(() => currentActions()?.CycleTurns);
+            deck.Bind(() => currentActions()?.CycleDeck);
             for (int i = 0; i < seats.Length; i++)
             {
                 int index = i;
@@ -143,6 +122,9 @@ namespace ConsoleCards.Presentation.UI
         {
             difficultyMenu.Close();
             winModeMenu.Close();
+            tiles.Close();
+            turns.Close();
+            deck.Close();
             showRules = true;
             moreOpen = false;
             rulesModel = null;
@@ -195,9 +177,9 @@ namespace ConsoleCards.Presentation.UI
 
             difficultyMenu.Render(model.ShowMode, model.DifficultyOptions, model.SelectedDifficulty, model.CanChangeMode);
             winModeMenu.Render(model.ShowWinMode, model.WinModeOptions, model.SelectedWinMode, model.ShowWinMode);
-            tiles.Render(moreOpen && model.ShowTiles, model.TilesText, model.ShowTiles);
-            turns.Render(moreOpen && model.ShowTurns, model.TurnsText, model.ShowTurns);
-            deck.Render(moreOpen, deckName, model.CanChangeDeck);
+            tiles.Render(moreOpen && model.ShowTiles, model.TileOptions, model.SelectedTiles, model.ShowTiles);
+            turns.Render(moreOpen && model.ShowTurns, model.TurnOptions, model.SelectedTurns, model.ShowTurns);
+            deck.Render(moreOpen, model.DeckOptions, model.SelectedDeck, model.CanChangeDeck);
             moreArrow.localEulerAngles = new Vector3(0f, 0f, moreOpen ? -90f : 0f);
             moreHint.text = model.ShowTurns ? "Turns · Decks" : "Decks";
             moreSummary.text = model.ShowTurns ? $"{model.TurnsText} · {deckName}" : deckName;
@@ -217,30 +199,28 @@ namespace ConsoleCards.Presentation.UI
                 string goal = FeatureLine(model, "Keys");
                 string cards = FeatureLine(model, "Cards");
                 string floor = FeatureLine(model, "Tiles");
-                if (goal.Length > 0) RenderRuleSection(count++, "Goal", goal, true, false);
+                if (goal.Length > 0) RenderRuleSection(count++, "Goal", goal, true, false, goal);
                 if (cards.Length > 0)
-                    RenderRuleSection(count++, "Playing cards", (cards + " " + floor).TrimEnd(), true, false);
+                {
+                    string cardSummary = (cards + " " + floor).TrimEnd();
+                    RenderRuleSection(count++, "Playing cards", cardSummary, true, false, cardSummary);
+                }
 
                 var sections = ReadRuleSections(model.GameSheetRules);
-                // The cartridge's setup and scoring details follow the shorter introductions.
-                if (goal.Length > 0 && cards.Length > 0)
+                if (model.FloorSetupPreview.Length > 0)
                 {
-                    RenderNamedSection("Setup", "Floor setup");
-                    RenderNamedSection("Goal", "Game modes");
+                    RenderRuleSection(count++, "Floor setup", $"{model.FloorSetupPreview}\nTiles are placed: {model.TilesText}.",
+                        false, false, model.FloorSetupPreview);
+                    string modes = string.Join(" · ", model.WinModeOptions);
+                    RenderRuleSection(count++, "Game modes", $"{modes}\nSelected win mode: {model.WinModeText}.", false, false, modes);
                 }
-
-                foreach (var section in sections)
+                else
                 {
-                    RenderRuleSection(count, section.Heading, section.Content, count == 0, true);
-                    count++;
-                }
-
-                void RenderNamedSection(string heading, string label)
-                {
-                    int index = sections.FindIndex(section => section.Heading == heading);
-                    if (index < 0) return;
-                    RenderRuleSection(count++, label, sections[index].Content, false, true);
-                    sections.RemoveAt(index);
+                    foreach (var section in sections)
+                    {
+                        RenderRuleSection(count, section.Heading, section.Content, count == 0, true);
+                        count++;
+                    }
                 }
             }
 
@@ -288,12 +268,12 @@ namespace ConsoleCards.Presentation.UI
             }
         }
 
-        private void RenderRuleSection(int index, string heading, string content, bool open, bool richText)
+        private void RenderRuleSection(int index, string heading, string content, bool open, bool richText, string preview = "")
         {
             if (index == ruleRows.Count)
                 ruleRows.Add(Instantiate(ruleTemplate, ruleTemplate.transform.parent));
             FrontEndGameSheetRuleView row = ruleRows[index];
-            row.Render(heading, content, open, richText);
+            row.Render(heading, content, open, richText, preview);
             row.gameObject.SetActive(true);
         }
     }

@@ -59,6 +59,8 @@ namespace ConsoleCards.Presentation.UI
         [SerializeField] private Text purchaseCancelLabel;
         [SerializeField] private GameObject purchaseCostIcons;
         [SerializeField] private GameObject purchaseCostChoice;
+        [SerializeField] private GameObject purchaseCostPlus;
+        [SerializeField] private Text purchaseCostChoiceLabel;
         [SerializeField] private Image[] purchaseCostSlots = Array.Empty<Image>();
         [SerializeField] private Sprite[] faceButtonSprites = Array.Empty<Sprite>();
         [SerializeField] private bool usePurchaseScrim;
@@ -170,30 +172,50 @@ namespace ConsoleCards.Presentation.UI
         {
             if (!UsesPurchasePanel || purchaseCostIcons == null) return;
             var requirements = cost?.Requirements;
-            bool showIcons = requirements != null && requirements.Count == 2
-                && requirements[0].Count == 1 && !requirements[0].IsChoice
-                && requirements[1].Count == 1 && requirements[1].IsChoice
-                && requirements[1].Inputs.Count <= purchaseCostSlots.Length - 1;
+            bool showIcons = requirements != null && requirements.Count > 0 && requirements.Count <= 2
+                && purchaseCostPlus != null && purchaseCostChoiceLabel != null;
+            bool showRequired = false;
+            bool showChoice = false;
             if (showIcons)
             {
-                purchaseCostSlots[0].sprite = FaceButton(requirements[0].Input);
-                showIcons = purchaseCostSlots[0].sprite != null;
-                for (int i = 1; i < purchaseCostSlots.Length; i++)
+                InputRequirementData first = requirements[0];
+                bool hasSecond = requirements.Count == 2;
+                showRequired = !first.IsChoice && first.Count == 1;
+                showChoice = hasSecond || !showRequired;
+                showIcons = !hasSecond || showRequired;
+                if (showRequired)
                 {
-                    bool shown = i <= requirements[1].Inputs.Count;
-                    purchaseCostSlots[i].gameObject.SetActive(shown);
-                    if (!shown) continue;
-                    purchaseCostSlots[i].sprite = FaceButton(requirements[1].Inputs[i - 1]);
-                    showIcons &= purchaseCostSlots[i].sprite != null;
+                    purchaseCostSlots[0].sprite = FaceButton(first.Input);
+                    showIcons = purchaseCostSlots[0].sprite != null;
+                }
+
+                if (showIcons && showChoice)
+                {
+                    InputRequirementData group = hasSecond ? requirements[1] : first;
+                    showIcons = group.Inputs.Count <= purchaseCostSlots.Length - 1;
+                    purchaseCostChoiceLabel.text = group.IsChoice
+                        ? group.Count == 1 ? "Choose one" : $"Choose {group.Count}"
+                        : group.Count == 1 ? string.Empty : $"Spend {group.Count}";
+                    for (int i = 1; i < purchaseCostSlots.Length; i++)
+                    {
+                        bool shown = i <= group.Inputs.Count;
+                        purchaseCostSlots[i].gameObject.SetActive(shown);
+                        if (!shown) continue;
+                        purchaseCostSlots[i].sprite = FaceButton(group.Inputs[i - 1]);
+                        showIcons &= purchaseCostSlots[i].sprite != null;
+                    }
                 }
             }
             purchaseCostIcons.SetActive(showIcons);
-            purchaseCostChoice.SetActive(showIcons);
+            purchaseCostSlots[0].gameObject.SetActive(showIcons && showRequired);
+            purchaseCostChoice.SetActive(showIcons && showChoice);
+            if (purchaseCostPlus != null) purchaseCostPlus.SetActive(showIcons && showRequired && showChoice);
             purchaseCost.gameObject.SetActive(!showIcons);
         }
 
         private Sprite FaceButton(ControllerInput input)
         {
+            if (faceButtonSprites.Length < 4) return null;
             switch (input)
             {
                 case ControllerInput.X: return faceButtonSprites[0];

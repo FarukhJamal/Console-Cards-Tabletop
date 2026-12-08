@@ -155,6 +155,7 @@ namespace ConsoleCards.Presentation.UI
         [SerializeField] private Button splitPartsButton;
         [SerializeField] private Text splitPartsLabel;
         [SerializeField] private Button addPartButton;
+        [SerializeField] private DeckListRowView deckListRowTemplate;
 
         private readonly List<GameObject> addRows = new List<GameObject>();
         private readonly List<DeckEditorCardRowModel> boardCards = new List<DeckEditorCardRowModel>();
@@ -163,6 +164,10 @@ namespace ConsoleCards.Presentation.UI
         private bool IsBoard => addRowTemplate != null && addRowsRoot != null;
 
         private readonly List<CardEditorRowView> deckRowViews = new List<CardEditorRowView>();
+        private readonly List<DeckListRowView> boardDeckRows = new List<DeckListRowView>();
+        private readonly HashSet<string> collapsedDecks = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        private IReadOnlyList<CardEditorRowModel> boardDecks = Array.Empty<CardEditorRowModel>();
+        private string boardDeckGame;
         private readonly List<DeckEditorCardRowView> cardRowViews = new List<DeckEditorCardRowView>();
         private IRuntimeUiService uiService;
         private DeckEditorActions actions;
@@ -234,13 +239,22 @@ namespace ConsoleCards.Presentation.UI
 
             float deckPlace = deckScroll.verticalNormalizedPosition;
             float cardPlace = cardScroll.verticalNormalizedPosition;
-            bool keepDecks = deckRowViews.Count == model.Decks.Count && deckRowViews.Count > 0;
+            int previousDeckCount = deckListRowTemplate != null ? boardDecks.Count : deckRowViews.Count;
+            bool keepDecks = previousDeckCount == model.Decks.Count && previousDeckCount > 0;
             bool keepCards = cardRowViews.Count == model.Cards.Count && cardRowViews.Count > 0;
             ReleaseRows();
-            for (int i = 0; i < model.Decks.Count; i++)
+            if (deckListRowTemplate != null)
+            {
+                if (boardDeckGame != model.GameName) collapsedDecks.Clear();
+                boardDeckGame = model.GameName;
+                boardDecks = model.Decks;
+                RenderDeckList();
+            }
+            else for (int i = 0; i < model.Decks.Count; i++)
             {
                 CardEditorRowView row = uiService.AcquirePooled<CardEditorRowView>(UiPrefabIds.CardEditorRow, deckRowsRoot);
-                row.Bind(model.Decks[i], HandleSelectDeck);
+                row.Bind(model.Decks[i], HandleSelectDeck, showTree: !IsBoard);
+                if (IsBoard) row.ShowThumbnail(false);
                 row.Show();
                 deckRowViews.Add(row);
             }
@@ -257,7 +271,6 @@ namespace ConsoleCards.Presentation.UI
 
             if (IsBoard)
             {
-                for (int i = 0; i < deckRowViews.Count; i++) deckRowViews[i].ShowThumbnail(false);
                 BindBoard(model);
             }
 
@@ -270,7 +283,33 @@ namespace ConsoleCards.Presentation.UI
         {
             RemoveListeners();
             ReleaseRows();
+            boardDecks = Array.Empty<CardEditorRowModel>();
+            collapsedDecks.Clear();
+            foreach (DeckListRowView row in boardDeckRows) row.Hide();
             actions = null;
+        }
+
+        private void RenderDeckList()
+        {
+            int visible = 0;
+            int collapsedDepth = int.MaxValue;
+            foreach (CardEditorRowModel deck in boardDecks)
+            {
+                if (collapsedDepth != int.MaxValue && deck.Depth > collapsedDepth) continue;
+                bool collapsed = deck.HasChildren && collapsedDecks.Contains(deck.Id);
+                collapsedDepth = collapsed ? deck.Depth : int.MaxValue;
+                if (visible == boardDeckRows.Count)
+                    boardDeckRows.Add(Instantiate(deckListRowTemplate, deckRowsRoot));
+                boardDeckRows[visible++].Render(deck, collapsed, HandleSelectDeck, ToggleDeckChildren);
+            }
+
+            for (int i = visible; i < boardDeckRows.Count; i++) boardDeckRows[i].Hide();
+        }
+
+        private void ToggleDeckChildren(string id)
+        {
+            if (!collapsedDecks.Add(id)) collapsedDecks.Remove(id);
+            RenderDeckList();
         }
 
         private void ReleaseRows()

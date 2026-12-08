@@ -46,7 +46,7 @@ namespace ConsoleCards.Presentation.UI
         private RectTransform branch;
         private RectTransform node;
 
-        public void Bind(CardEditorRowModel row, Action<string> selectAction)
+        public void Bind(CardEditorRowModel row, Action<string> selectAction, bool showTree = true)
         {
             RequireAcquired();
             if (selectButton == null || selectedFill == null || thumbnail == null || nameLabel == null || detailLabel == null)
@@ -69,7 +69,7 @@ namespace ConsoleCards.Presentation.UI
             nameLabel.text = row.Name;
             detailLabel.text = row.Detail;
             Indent(row.Depth);
-            DrawTree(row);
+            DrawTree(row, showTree);
             selectButton.onClick.RemoveAllListeners();
             selectButton.onClick.AddListener(HandleSelect);
         }
@@ -83,10 +83,10 @@ namespace ConsoleCards.Presentation.UI
 
         private void HandleSelect() => select?.Invoke(cardId);
 
-        private void DrawTree(CardEditorRowModel row)
+        private void DrawTree(CardEditorRowModel row, bool showTree)
         {
-            bool child = row.Depth > 0;
-            bool parent = row.HasChildren;
+            bool child = showTree && row.Depth > 0;
+            bool parent = showTree && row.HasChildren;
             if (!child && !parent && trunkUp == null) return; // a plain list never makes the lines
             RectTransform words = nameLabel.rectTransform.parent as RectTransform;
             if (words == null) return;

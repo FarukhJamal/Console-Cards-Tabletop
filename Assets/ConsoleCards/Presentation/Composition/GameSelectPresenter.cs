@@ -204,8 +204,12 @@ namespace ConsoleCards.Presentation.Composition
                 SelectedWinMode = (int)ChosenWinMode(),
                 ShowTurns = IsTrapFloorEntry(entry) && ChosenPlayerCount(entry) > 2,
                 TurnsText = TrapFloorCartridge.TurnsName(ChosenAnticlockwise()),
+                TurnOptions = TurnOptions,
+                SelectedTurns = ChosenAnticlockwise() ? 1 : 0,
                 ShowTiles = IsTrapFloorEntry(entry),
                 TilesText = IsTrapFloorEntry(entry) ? Capitalise(TrapFloorCartridge.TilesName(ChosenTilesByPlayers(entry))) : string.Empty,
+                TileOptions = TileOptions,
+                SelectedTiles = IsTrapFloorEntry(entry) && ChosenTilesByPlayers(entry) ? 1 : 0,
                 Rules = isEmpty ? "No rules: free play with the platform's components." : GameRulesText(entry),
                 Deck = DeckLineText(entry, out bool canChangeDeck),
                 CanChangeDeck = canChangeDeck,
@@ -331,17 +335,25 @@ namespace ConsoleCards.Presentation.Composition
 
         // Owner, 2026-10-26: Deck Set in one word. The game's own deck is Standard (None on an Empty Table), a deck of
         // yours is Custom (Custom 2, Custom 3 ... when there are several); the deck's name and size go in the detail.
+        private static readonly string[] TurnOptions = { TrapFloorCartridge.TurnsName(false), TrapFloorCartridge.TurnsName(true) };
+        private static readonly string[] TileOptions = { Capitalise(TrapFloorCartridge.TilesName(false)), Capitalise(TrapFloorCartridge.TilesName(true)) };
+
         private void AddDeckSet(GameSelectModel model, GameSelectEntry entry)
         {
             if (entry.PlayerGame != null)
             {
                 model.DeckName = "Custom";
                 model.DeckDetail = DeckDetail(model.Deck);
+                model.DeckOptions = new[] { model.DeckName };
                 return;
             }
 
             List<DeckChoice> decks = DeckChoices(entry);
             int index = ChosenDeckIndex(entry, decks);
+            var deckOptions = new List<string>(decks.Count) { entry.Game == null ? "None" : "Standard" };
+            for (int i = 1; i < decks.Count; i++) deckOptions.Add(decks[i].Name);
+            model.DeckOptions = deckOptions;
+            model.SelectedDeck = index;
             DeckChoice choice = decks[index];
             if (index == 0)
             {

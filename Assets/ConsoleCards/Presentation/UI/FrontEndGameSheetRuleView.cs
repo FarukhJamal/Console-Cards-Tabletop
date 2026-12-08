@@ -9,6 +9,7 @@ namespace ConsoleCards.Presentation.UI
     {
         [SerializeField] private Button header;
         [SerializeField] private Text title;
+        [SerializeField] private Text summary;
         [SerializeField] private Text body;
         [SerializeField] private GameObject bodyPanel;
         [SerializeField] private RectTransform arrow;
@@ -22,9 +23,10 @@ namespace ConsoleCards.Presentation.UI
         private void Awake() => header.onClick.AddListener(Toggle);
         private void OnDestroy() => header.onClick.RemoveListener(Toggle);
 
-        internal void Render(string heading, string content, bool open, bool richText)
+        internal void Render(string heading, string content, bool open, bool richText, string preview = "")
         {
             title.text = heading;
+            if (summary != null) summary.text = preview;
             body.supportRichText = richText;
             body.text = content;
             SetOpen(open);
@@ -35,6 +37,7 @@ namespace ConsoleCards.Presentation.UI
         private void SetOpen(bool open)
         {
             bodyPanel.SetActive(open);
+            if (summary != null) summary.gameObject.SetActive(!open && summary.text.Length > 0);
             arrow.localEulerAngles = new Vector3(0f, 0f, open ? -90f : 0f);
         }
     }

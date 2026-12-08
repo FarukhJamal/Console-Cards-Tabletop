@@ -149,8 +149,6 @@ namespace ConsoleCards.Presentation.Composition
 
         // ---------- Done Buying ----------
 
-        internal bool CanFinishBuying() => IsBuyPhase && !BuyerId.IsEmpty && !(host.HasOnline && host.Online.IsPrivateGuest);
-
         // The buyer here is done: what is left of their own draw goes back into the Ability deck, then every computer
         // marks them done (the host replays it). The last one done starts the coming player's turn.
         internal void FinishBuying()

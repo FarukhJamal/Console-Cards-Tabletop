@@ -102,6 +102,7 @@ namespace ConsoleCards.Presentation.Composition
                 IsTrapFloorEntry(chosen) ? TrapFloorCartridge.TilesName(ChosenTilesByPlayers(chosen)) : null,
                 out RulesCardModel sheetRules);
             if (sheetRules != null) model.GameSheetRules = sheetRules.Lines;
+            model.FloorSetupPreview = IsTrapFloorEntry(chosen) ? "18 Traps · 4 Friends · Abilities" : string.Empty;
             model.WrittenGameSheetRules = chosen.PlayerGame?.rulesText ?? string.Empty;
             FillContinue(model, entries, chosen);
             gameSelectActions.PlayAgain = StartWithChosenColours;

@@ -43,6 +43,7 @@ namespace ConsoleCards.Presentation.Input
         private Func<bool> pointerToolTakesLeft;
         private Func<bool> pointerToolPans;
         private bool pointerToolHeld;
+        private Func<bool> tableInputBlocked;
 
         public bool IsInitialized => isInitialized;
 
@@ -81,7 +82,8 @@ namespace ConsoleCards.Presentation.Input
 
         internal void ConfigureUiInput(
             Action<Vector2> secondaryPointerPressedHandler,
-            Func<Vector2, bool> cameraOrbitEligibilityHandler)
+            Func<Vector2, bool> cameraOrbitEligibilityHandler,
+            Func<bool> tableInputBlockedHandler = null)
         {
             if (secondaryPointerPressed != null)
             {
@@ -92,6 +94,7 @@ namespace ConsoleCards.Presentation.Input
             secondaryPointerPressed = secondaryPointerPressedHandler
                 ?? throw new ArgumentNullException(nameof(secondaryPointerPressedHandler));
             cameraOrbitEligibility = cameraOrbitEligibilityHandler;
+            tableInputBlocked = tableInputBlockedHandler;
         }
 
         /// <summary>
@@ -138,6 +141,7 @@ namespace ConsoleCards.Presentation.Input
             middleTapPending = false;
             suppressObjectPointerUntilRelease = false;
             secondaryPointerPressed = null;
+            tableInputBlocked = null;
             cameraOrbitEligibility = null;
             ClearSecondaryPointerGesture();
         }
@@ -371,6 +375,10 @@ namespace ConsoleCards.Presentation.Input
                 ? false
                 : frame.FlipPressedThisFrame;
 
+            bool modalBlocksInput = tableInputBlocked?.Invoke() == true;
+            if (modalBlocksInput && (frame.SelectPressedThisFrame || frame.SelectHeld))
+                suppressObjectPointerUntilRelease = true;
+
             if (frame.SelectPressedThisFrame
                 && !HasActiveObjectInteraction()
                 && pointerInsideBlockedUi)
@@ -404,7 +412,7 @@ namespace ConsoleCards.Presentation.Input
                 effectiveSelectPressedThisFrame,
                 effectiveSelectHeld,
                 effectiveSelectReleasedThisFrame,
-                frame.CancelPressedThisFrame,
+                frame.CancelPressedThisFrame || (modalBlocksInput && HasActiveObjectInteraction()),
                 effectiveRotateDelta,
                 effectiveFlipPressedThisFrame);
 
@@ -546,7 +554,7 @@ namespace ConsoleCards.Presentation.Input
         private bool IsInsideObjectInputBlockingGuiRect(Vector2 screenPosition)
         {
             Vector2 guiPosition = ToGuiPosition(screenPosition);
-            return IsPointerOverScreenUi(screenPosition)
+            return tableInputBlocked?.Invoke() == true || IsPointerOverScreenUi(screenPosition)
                 || (hasObjectInputBlockingGuiRect && objectInputBlockingGuiRect.Contains(guiPosition));
         }
 

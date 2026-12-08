@@ -29,15 +29,21 @@ namespace ConsoleCards.Presentation.UI
         public int SelectedWinMode;
         public bool ShowTurns;
         public string TurnsText = string.Empty;
+        public IReadOnlyList<string> TurnOptions = Array.Empty<string>();
+        public int SelectedTurns;
         // TILES-1: "Tiles are placed" (At random / By the players), Trap Floor only.
         public bool ShowTiles;
         public string TilesText = string.Empty;
+        public IReadOnlyList<string> TileOptions = Array.Empty<string>();
+        public int SelectedTiles;
         // HOTSEAT-1 (owner, 2026-11-26): Hot seat on/off for a game on this computer (not in an online room).
         public bool ShowHotSeat;
         public string HotSeatText = string.Empty;
         public string Rules = string.Empty;
         public string Deck = string.Empty;
         public bool CanChangeDeck;
+        public IReadOnlyList<string> DeckOptions = Array.Empty<string>();
+        public int SelectedDeck;
         public string ProfileName = string.Empty;
         public bool CanOpenCardArt;
         public bool CanEditCards;
@@ -99,6 +105,7 @@ namespace ConsoleCards.Presentation.UI
         public IReadOnlyList<string> HowToPlay = Array.Empty<string>();
         public IReadOnlyList<RulesCardLine> GameSheetRules = Array.Empty<RulesCardLine>();
         public string WrittenGameSheetRules = string.Empty;
+        public string FloorSetupPreview = string.Empty;
 
         // PROFILE-2 (boards 19 and 19b): the players on this computer and the one playing now.
         /// <summary>Every profile, the one playing now first.</summary>

@@ -26,13 +26,13 @@ namespace ConsoleCards.Presentation.UI
 
         internal void Render(GameSelectModel model, GameSelectActions actions)
         {
-            bool canResume = model.ContinueInProgress && actions.Close != null;
+            bool canResume = actions.Close != null;
             bool canRestart = actions.PlayAgain != null;
-            bool show = model.ContinueShown && (canResume || canRestart);
+            bool show = model.ContinueShown && model.ContinueInProgress && (canResume || canRestart);
             sessionCard.SetActive(show);
             if (!show) return;
 
-            sessionCaption.text = model.ContinueInProgress ? "TABLE IN PROGRESS" : "PLAYED LAST";
+            sessionCaption.text = "TABLE IN PROGRESS";
             sessionName.text = model.ContinueName;
             resume.gameObject.SetActive(canResume);
             playAgain.gameObject.SetActive(canRestart);

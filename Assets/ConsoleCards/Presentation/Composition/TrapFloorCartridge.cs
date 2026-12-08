@@ -768,7 +768,7 @@ namespace ConsoleCards.Presentation.Composition
                 host.GameplayLog($"{FormatPlayerName(buyerId)} bought the {name} ability card.");
                 if (!deckCardId.IsEmpty && IsAbilityBuyingOpen())
                     host.FeedbackLine(IsBuyPhase
-                        ? "Buy another from your draw, or Done Buying (turn menu, or right-click the Ability deck)."
+                        ? "Buy another from your draw, or press Done Buying."
                         : "Buy another from your draw, or End Buying (turn menu, or right-click the Ability deck).", FeedbackSeverity.Info);
             }
         }

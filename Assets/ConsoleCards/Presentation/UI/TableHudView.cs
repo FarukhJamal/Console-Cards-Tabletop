@@ -416,8 +416,10 @@ namespace ConsoleCards.Presentation.UI
             else
             {
                 tag = roundEnded ? "ROUND END" : "HINT";
-                text = statusHint;
+                text = useReviewHud ? FirstHintLine(statusHint) : statusHint;
             }
+
+            if (useReviewHud && tipShown) text = FirstHintLine(text);
 
             // Owner, 2026-10-30: "you can't close the hints": × hides the turn's hint until the next one.
             bool dismissed = !tipShown && dismissedHint.Length > 0;
@@ -425,7 +427,7 @@ namespace ConsoleCards.Presentation.UI
             if (hintBar.activeSelf != shown) hintBar.SetActive(shown);
             if (!shown) return;
             hintTag.text = tag;
-            hintText.text = text;
+            hintText.text = useReviewHud ? FitHintWidth(text) : text;
             hintFill.color = roundEnded && !tipShown ? orange : hintTeal;
             hintTagFill.color = roundEnded && !tipShown ? roundEndTag : hintTagTeal;
             hintTag.color = roundEnded && !tipShown ? orange : hintTagWords;
@@ -447,6 +449,30 @@ namespace ConsoleCards.Presentation.UI
         private string splitHint;
         private int hintStep;
 
+        private static string FirstHintLine(string text)
+        {
+            int lineBreak = text.IndexOf('\n');
+            return FitText.Concise(lineBreak >= 0 ? text.Substring(0, lineBreak).TrimEnd('\r') : text, 56);
+        }
+
+        private string FitHintWidth(string text)
+        {
+            float width = hintText.rectTransform.rect.width * hintText.pixelsPerUnit;
+            if (width <= 0f) return text;
+
+            TextGenerationSettings settings = hintText.GetGenerationSettings(Vector2.zero);
+            settings.horizontalOverflow = HorizontalWrapMode.Overflow;
+            var generator = hintText.cachedTextGeneratorForLayout;
+            while (generator.GetPreferredWidth(text, settings) > width)
+            {
+                int word = text.LastIndexOf(' ');
+                if (word <= 0) return text;
+                text = text.Substring(0, word).TrimEnd(',', '.', ':', ';') + "…";
+            }
+
+            return text;
+        }
+
         // The turn's hint, one step per line, each made short (brackets dropped, one sentence, ~64 letters).
         private void SplitHintSteps()
         {
@@ -458,7 +484,7 @@ namespace ConsoleCards.Presentation.UI
             string[] lines = statusHint.Replace("\r", string.Empty).Split('\n');
             for (int i = 0; i < lines.Length; i++)
             {
-                string line = FitText.Concise(WithoutBrackets(lines[i]), 64).Trim().TrimEnd('.');
+                string line = FitText.Concise(WithoutBrackets(lines[i]), useReviewHud ? 56 : 64).Trim().TrimEnd('.');
                 if (line.Length > 0) hintSteps.Add(line);
             }
         }
@@ -798,7 +824,10 @@ namespace ConsoleCards.Presentation.UI
                 if (actionChips[i].gameObject.activeSelf != shown) actionChips[i].gameObject.SetActive(shown);
                 if (!shown) continue;
                 anyShown = true;
-                if (actionChipLabels[i] != null) actionChipLabels[i].text = secondaryActions[i].Label.ToUpperInvariant();
+                if (actionChipLabels[i] != null)
+                    actionChipLabels[i].text = useReviewHud
+                        ? secondaryActions[i].Label.TrimEnd('…', '.')
+                        : secondaryActions[i].Label.ToUpperInvariant();
                 actionChips[i].interactable = secondaryActions[i].Enabled;
                 // UX-HOST-CHIP (2026-11-06): a chip for an action that belongs to another computer's seat (or is not
                 // available yet) is greyed out clearly: the button's own disabled tint left it looking pressable.
@@ -818,6 +847,7 @@ namespace ConsoleCards.Presentation.UI
         private static bool IsKeptBesideEndTurn(PopupActionOption action) =>
             string.Equals(action.Label, "End Floor…", StringComparison.Ordinal) // Free mode's manual floor end (2026-11-05)
             || string.Equals(action.Label, "End Game…", StringComparison.Ordinal) // P8A: Full / Reminders end and restart
+            || action.Label.StartsWith("Done Buying", StringComparison.Ordinal)
             || action.Label.StartsWith("Confirm Payment", StringComparison.OrdinalIgnoreCase)
             || action.Label.StartsWith("Cancel Payment", StringComparison.OrdinalIgnoreCase)
             || (action.Label.StartsWith("Take ", StringComparison.OrdinalIgnoreCase)

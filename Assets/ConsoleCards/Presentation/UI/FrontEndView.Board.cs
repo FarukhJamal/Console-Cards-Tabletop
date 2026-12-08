@@ -146,24 +146,22 @@ namespace ConsoleCards.Presentation.UI
             }
 
             if (!HasBoardHome) return;
-            SetActive("Pages/Home/Continue", model.ContinueShown);
-            if (!model.ContinueShown) return;
-            SetText("Pages/Home/Continue/Heading", model.ContinueInProgress ? "CONTINUE" : "PLAYED LAST");
+            bool showingActiveTable = model.ContinueShown && model.ContinueInProgress;
+            SetActive("Pages/Home/Continue", showingActiveTable);
+            if (!showingActiveTable) return;
+            SetText("Pages/Home/Continue/Heading", "CONTINUE");
             SetText("Pages/Home/Continue/Name", model.ContinueName);
             SetText("Pages/Home/Continue/Line", model.ContinueLine);
             SetText("Pages/Home/Continue/SubLine", model.ContinueSubLine);
             ShowCover(Picture("Pages/Home/Continue/Picture"), Find("Pages/Home/Continue/Cover"), model.ContinuePicture,
                 CoverGame);
-            SetActive("Pages/Home/Continue/Continue", model.ContinueInProgress);
-            // With nothing to continue, PLAY AGAIN takes CONTINUE's place.
+            SetActive("Pages/Home/Continue/Continue", true);
             Transform again = Find("Pages/Home/Continue/PlayAgain");
             if (again is RectTransform againRect)
             {
-                againRect.anchoredPosition = new Vector2(model.ContinueInProgress ? 243f : 36f, againRect.anchoredPosition.y);
+                againRect.anchoredPosition = new Vector2(243f, againRect.anchoredPosition.y);
             }
-            SetText("Pages/Home/Continue/Note", model.ContinueInProgress
-                ? "CONTINUE goes back to the table as you left it. PLAY AGAIN starts this game afresh."
-                : "With no table to go back to, this card shows the game played last: PLAY AGAIN starts it with its last settings.");
+            SetText("Pages/Home/Continue/Note", "CONTINUE goes back to the table as you left it. PLAY AGAIN starts this game afresh.");
         }
 
         // ---------- the Library ----------
@@ -185,7 +183,7 @@ namespace ConsoleCards.Presentation.UI
                 Image image = fill != null ? fill.GetComponent<Image>() : null;
                 if (authoredGrid)
                 {
-                    if (image != null) image.color = on ? new Color32(53, 59, 60, 255) : new Color32(29, 31, 31, 255);
+                    if (image != null) image.color = on ? Color.white : new Color32(217, 217, 217, 255);
                 }
                 else
                 {

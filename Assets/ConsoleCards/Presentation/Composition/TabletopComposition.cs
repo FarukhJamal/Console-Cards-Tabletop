@@ -610,7 +610,8 @@ namespace ConsoleCards.Presentation.Composition
                 BuildInteractionGraph();
                 inputFrameCoordinator.ConfigureUiInput(
                     ContextMenus.HandleSecondaryPointerPressed,
-                    ContextMenus.CanBeginCameraOrbit);
+                    ContextMenus.CanBeginCameraOrbit,
+                    () => TableCoveredByUi);
                 inputFrameCoordinator.ConfigureTablePing(
                     TryPingTable,
                     Keys,
@@ -707,7 +708,8 @@ namespace ConsoleCards.Presentation.Composition
                 BuildInteractionGraph();
                 inputFrameCoordinator.ConfigureUiInput(
                     ContextMenus.HandleSecondaryPointerPressed,
-                    ContextMenus.CanBeginCameraOrbit);
+                    ContextMenus.CanBeginCameraOrbit,
+                    () => TableCoveredByUi);
                 inputFrameCoordinator.ConfigureTablePing(
                     TryPingTable,
                     Keys,
@@ -1236,7 +1238,7 @@ namespace ConsoleCards.Presentation.Composition
 
         private void HandleHandTrayShortcut()
         {
-            if (!IsInitialized || !Keys.HandTrayPressedThisFrame) // POL-0: the key comes from the Input Actions asset
+            if (!IsInitialized || !Keys.HandTrayPressedThisFrame || runtimeUi?.HudKeysBlocked() == true || TableCoveredByUi)
             {
                 return;
             }
