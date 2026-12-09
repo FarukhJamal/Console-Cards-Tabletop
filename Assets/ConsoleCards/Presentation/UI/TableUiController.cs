@@ -418,11 +418,11 @@ namespace ConsoleCards.Presentation.UI
         private bool frontEndBackdrop;
 
         /// <summary>Keeps the front end open as a background only (true when it is open).</summary>
-        public bool ShowFrontEndBackdrop()
+        public bool ShowFrontEndBackdrop(bool showAuthoringChrome = false, bool showBackground = true)
         {
             if (!IsVisible(frontEndView)) return false;
             frontEndBackdrop = true;
-            frontEndView.ShowBackdropOnly(true);
+            frontEndView.ShowBackdropOnly(true, showAuthoringChrome, showBackground);
             frontEndView.transform.SetAsFirstSibling();
             return true;
         }
@@ -431,7 +431,9 @@ namespace ConsoleCards.Presentation.UI
         public bool IsFrontEndBackdropAlone => frontEndBackdrop && IsVisible(frontEndView)
             && !IsVisible(contentArtPanelView) && !IsVisible(cardEditorPanelView) && !IsVisible(deckEditorPanelView)
             && !IsVisible(profilePanelView) && !IsVisible(personaPanelView) && !IsVisible(gameSavePanelView)
-            && !IsVisible(rulesSheetPanelView);
+            && !IsVisible(rulesSheetPanelView) && !IsVisible(tablePanelView);
+
+        public bool AuthoringOverlayOwnsEscape => frontEndView != null && frontEndView.AuthoringOverlayOwnsEscape;
 
         private bool ShowFrontEnd(GameSelectModel model, GameSelectActions actions)
         {
@@ -1796,12 +1798,11 @@ namespace ConsoleCards.Presentation.UI
             if (IsVisible(tableHudView)) tableHudView.SetLogUnread(unread || chatUnreadFromOthers); // CHAT-CUE
         }
 
-        /// <summary>Opens the rulebook (HUD-B): the book button, or the rulebook lying on the table.</summary>
-        /// <summary>The rulebook: the book on the table when there is one (BOOK-1), else the screen rulebook.</summary>
+        /// <summary>Opens the reading view from the HUD or keyboard. The tabletop object is opened directly.</summary>
         public void OpenRulebook()
         {
-            if (rulebookRules != null && physicalRulebookOpen != null && physicalRulebookOpen()) return;
             OpenScreenRulebook();
+            if (rulebookRules != null && !IsRulebookOpen) physicalRulebookOpen?.Invoke();
         }
 
         /// <summary>The full screen rulebook (search, tabs, house rules).</summary>
@@ -2022,7 +2023,16 @@ namespace ConsoleCards.Presentation.UI
             }
         }
 
-        private void OpenHelp() => interactionGuideView?.OpenGuide();
+        private void OpenHelp()
+        {
+            if (interactionGuideView == null || interactionGuideView.IsGuideOpen) return;
+            sessionBarView?.CloseMenu();
+            interactionGuideView.transform.SetAsLastSibling();
+            interactionGuideView.OpenGuide(openBook: true);
+            interactionGuideView.SelectCloseButton();
+        }
+
+        public bool TryCloseHelp() => interactionGuideView != null && interactionGuideView.TryCloseGuide();
 
         private void EnsureTabletopPopupView()
         {

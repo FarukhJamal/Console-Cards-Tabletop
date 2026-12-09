@@ -1215,11 +1215,11 @@ namespace ConsoleCards.Presentation.Composition
             ShowGameSelect(string.Empty);
         }
 
-        internal void OpenFromGameSelect(Action open)
+        internal void OpenFromGameSelect(Action open, bool showAuthoringChrome = false)
         {
             returnToGameSelect = true;
             // Owner, 2026-10-26: from the front end, the editor opens over its background, not over the table.
-            bool backdrop = host.runtimeUi != null && host.runtimeUi.ShowFrontEndBackdrop();
+            bool backdrop = host.runtimeUi != null && host.runtimeUi.ShowFrontEndBackdrop(showAuthoringChrome);
             if (!backdrop) host.runtimeUi?.CloseGameSelect();
             open();
             if (backdrop && host.runtimeUi.IsFrontEndBackdropAlone)
@@ -1235,7 +1235,9 @@ namespace ConsoleCards.Presentation.Composition
         private void OpenTableToolsFromFrontEnd()
         {
             returnToGameSelect = true;
-            host.runtimeUi?.CloseGameSelect();
+            if (host.runtimeUi == null ||
+                !host.runtimeUi.ShowFrontEndBackdrop(showAuthoringChrome: true, showBackground: false))
+                host.runtimeUi?.CloseGameSelect();
             if (host.OpenTableToolsFromFrontEnd()) return;
             returnToGameSelect = false;
             ShowGameSelect("There is no table here to change.");
@@ -1245,14 +1247,14 @@ namespace ConsoleCards.Presentation.Composition
         {
             GameSelectEntry entry = FindGameSelectEntry(GameSelectEntries(), gameSelectEntryId);
             if (entry?.Game != null) host.CardEditorPanel.editorGame = entry.Game;
-            OpenFromGameSelect(host.CardEditorPanel.OpenCardEditor);
+            OpenFromGameSelect(host.CardEditorPanel.OpenCardEditor, showAuthoringChrome: true);
         }
 
         internal void OpenDeckEditorFromGameSelect()
         {
             GameSelectEntry entry = FindGameSelectEntry(GameSelectEntries(), gameSelectEntryId);
             if (entry?.Game != null) host.CardEditorPanel.editorGame = entry.Game;
-            OpenFromGameSelect(host.DeckEditorPanel.OpenDeckEditor);
+            OpenFromGameSelect(host.DeckEditorPanel.OpenDeckEditor, showAuthoringChrome: true);
         }
 
         internal void CloseCardArtPanel()

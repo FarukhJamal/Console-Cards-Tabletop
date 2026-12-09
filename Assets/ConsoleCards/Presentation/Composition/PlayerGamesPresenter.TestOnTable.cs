@@ -16,6 +16,7 @@ namespace ConsoleCards.Presentation.Composition
         {
             KeepTyped(typed); // the name, about and rules lines; the rest is kept here already
             host.runtimeUi?.CloseGameSave();
+            if (closeGameSaveToCreate) host.runtimeUi?.CloseGameSelect();
             testingOnTable = true;
             if (host.runtimeUi == null || !host.runtimeUi.ShowMakeGameTestBar(BackToGameSetup))
             {

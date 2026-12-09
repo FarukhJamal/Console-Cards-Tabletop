@@ -18,7 +18,7 @@ namespace ConsoleCards.Presentation.UI
 
         internal void MountSettings(TableSettingsView settings)
         {
-            if (settingsLayer == null || settingsBack == null || backdropOnly) return;
+            if (settingsLayer == null || settingsBack == null || (backdropOnly && !authoringChrome)) return;
             if (!settings.TryUseFrontEndChrome(this, settingsLayer)) return;
             embeddedSettings = settings;
             ShowMountedSettings();
@@ -32,6 +32,7 @@ namespace ConsoleCards.Presentation.UI
             authoredNavbar?.ShowSettingsSelected(true);
             SetActive("Pages", false);
             UpdateOnlineProfileBackdrop();
+            RefreshAuthoringLayer();
             settingsBack.Select();
         }
 
@@ -44,6 +45,7 @@ namespace ConsoleCards.Presentation.UI
             authoredNavbar?.ShowSettingsSelected(false);
             SetActive("Pages", !backdropOnly);
             UpdateOnlineProfileBackdrop();
+            RefreshAuthoringLayer();
         }
 
         private void BackFromMountedSettings() => embeddedSettings?.RequestBack();

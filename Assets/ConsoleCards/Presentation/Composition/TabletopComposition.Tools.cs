@@ -247,6 +247,7 @@ namespace ConsoleCards.Presentation.Composition
         // Esc: first the selection goes, then the tool goes back to Grab.
         private void StepBackTool()
         {
+            if (runtimeUi != null && runtimeUi.TryCloseHelp()) return;
             if (runtimeUi != null && (runtimeUi.IsPauseMenuOpen || runtimeUi.IsTableSettingsOpen)) return; // MENU-1
             if (componentPlacementController != null && componentPlacementController.IsActive) return;
             if (toolSelection.Count > 0)

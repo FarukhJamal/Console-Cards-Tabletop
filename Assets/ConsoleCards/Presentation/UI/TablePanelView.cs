@@ -269,7 +269,8 @@ namespace ConsoleCards.Presentation.UI
         private void Update()
         {
             Keyboard keyboard = Keyboard.current;
-            if (actions != null && keyboard != null && keyboard.escapeKey.wasPressedThisFrame) HandleCancel();
+            if (actions != null && keyboard != null && keyboard.escapeKey.wasPressedThisFrame
+                && (actions.CanCancelWithEscape?.Invoke() ?? true)) HandleCancel();
         }
 
         // Shift + − / + takes bigger steps.
@@ -379,6 +380,7 @@ namespace ConsoleCards.Presentation.UI
     /// <summary>The Table mode panel's actions, supplied by the game.</summary>
     public sealed class TablePanelActions
     {
+        public Func<bool> CanCancelWithEscape;
         public Action<int> PickShape;
         public Action<int> CycleModel;
 

@@ -137,6 +137,7 @@ namespace ConsoleCards.Presentation.Composition
                 Redo = PanelRedo,
                 Reset = PanelReset,
                 Cancel = PanelCancel,
+                CanCancelWithEscape = () => !runtimeUi.AuthoringOverlayOwnsEscape,
                 Done = PanelDone,
                 BeginHandle = BeginTableHandle,
                 DragHandle = DragTableHandle,

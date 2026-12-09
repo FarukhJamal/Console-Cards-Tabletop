@@ -145,6 +145,9 @@ namespace ConsoleCards.Presentation.Composition
         {
             if (host.runtimeUi == null || host.matchState == null) return;
             EndTableTest(); // doc 63 M1 (owner, 2026-11-21): the panel is back, the test bar goes
+            if (closeGameSaveToCreate && !host.runtimeUi.IsGameSelectOpen
+                && host.GameSelectPanel.OpenFrontEnd(FrontEndPage.Create))
+                host.runtimeUi.ShowFrontEndBackdrop(showAuthoringChrome: true);
             if (gameSaveActions == null)
             {
                 gameSaveActions = new GameSaveActions

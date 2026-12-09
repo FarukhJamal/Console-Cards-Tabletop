@@ -143,7 +143,8 @@ namespace ConsoleCards.Presentation.UI
             || (sessionBarView != null && sessionBarView.IsAcquired && sessionBarView.IsMenuOpen)
             || (componentToolboxView != null && componentToolboxView.IsAcquired && componentToolboxView.IsPanelOpen)
             || IsVisible(tableMilestoneView) || IsVisible(tablePanelView) || IsVisible(rulebookView)
-            || IsVisible(pauseMenuView) || IsVisible(tableSettingsView) || physicalRulebookReading;
+            || IsVisible(pauseMenuView) || IsVisible(tableSettingsView) || physicalRulebookReading
+            || (interactionGuideView != null && interactionGuideView.IsGuideOpen);
 
         /// <summary>HUD-B board 7B: the HUD's keys (B, Enter, R) wait while a popup, panel or menu is open.</summary>
         public bool HudKeysBlocked() => IsTableOverlayOpen();
@@ -151,7 +152,8 @@ namespace ConsoleCards.Presentation.UI
         private bool menuOpenLastFrame;
 
         private bool IsMenuOverTable() =>
-            AnyShown(modalLayer) || IsVisible(pauseMenuView) || IsVisible(tableSettingsView) || IsVisible(frontEndView);
+            AnyShown(modalLayer) || IsVisible(pauseMenuView) || IsVisible(tableSettingsView) || IsVisible(frontEndView)
+            || (interactionGuideView != null && interactionGuideView.IsGuideOpen);
 
         /// <summary>
         /// True while a menu or a panel (the Esc menu, Settings, the front end, a modal panel) is over the table, or was

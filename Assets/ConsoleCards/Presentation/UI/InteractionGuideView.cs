@@ -14,6 +14,12 @@ namespace ConsoleCards.Presentation.UI
         [SerializeField] private Button closeButton;
         [SerializeField] private Text titleLabel;
         [SerializeField] private Text bodyLabel;
+        [SerializeField] private GameObject bookPanel;
+        [SerializeField] private Button bookCloseButton;
+        [SerializeField] private Button[] chapterTabs = Array.Empty<Button>();
+        [SerializeField] private GameObject[] chapterPages = Array.Empty<GameObject>();
+        [SerializeField] private Color activeChapter = new Color32(240, 103, 0, 255);
+        [SerializeField] private Color inactiveChapter = new Color32(35, 39, 45, 255);
         [SerializeField] private string title = "Console Cards";
         [SerializeField, TextArea(8, 20)] private string guideText =
             "Click Card, Pawn, or Token: select\n"
@@ -34,6 +40,10 @@ namespace ConsoleCards.Presentation.UI
             + "Middle mouse drag: camera pan";
 
         private Action onGuideClosed;
+        private bool showBook;
+        private bool BookVisible => bookPanel != null && bookPanel.activeSelf;
+        public bool IsGuideOpen => IsAcquired && gameObject.activeInHierarchy
+            && (BookVisible || guidePanel != null && guidePanel.activeSelf);
 
         public void ValidateReferences()
         {
@@ -58,6 +68,15 @@ namespace ConsoleCards.Presentation.UI
             bodyLabel.text = guideText;
             toggleButton.onClick.AddListener(ToggleGuide);
             closeButton.onClick.AddListener(HideGuide);
+            if (bookPanel != null)
+            {
+                bookCloseButton.onClick.AddListener(HideGuide);
+                for (int i = 0; i < chapterTabs.Length; i++)
+                {
+                    int chapter = i;
+                    chapterTabs[i].onClick.AddListener(() => ShowChapter(chapter));
+                }
+            }
             // Starts closed (UI-1b): the controls strip covers everyday play; the full help opens on demand.
             SetGuideVisible(false);
         }
@@ -80,18 +99,26 @@ namespace ConsoleCards.Presentation.UI
         }
 
         /// <summary>Opens the help card (Table menu > Help).</summary>
-        public void OpenGuide(Action onClosed = null)
+        public void OpenGuide(Action onClosed = null, bool openBook = false)
         {
             if (guidePanel != null && toggleButtonLabel != null)
             {
                 onGuideClosed = onClosed;
+                showBook = openBook && bookPanel != null;
                 SetGuideVisible(true);
             }
         }
 
         public void SelectCloseButton()
         {
-            closeButton.Select();
+            (BookVisible ? bookCloseButton : closeButton).Select();
+        }
+
+        public bool TryCloseGuide()
+        {
+            if (!IsGuideOpen) return false;
+            HideGuide();
+            return true;
         }
 
         public override void Unbind()
@@ -106,11 +133,18 @@ namespace ConsoleCards.Presentation.UI
             {
                 closeButton.onClick.RemoveAllListeners();
             }
+            if (bookCloseButton != null) bookCloseButton.onClick.RemoveAllListeners();
+            foreach (Button tab in chapterTabs) tab.onClick.RemoveAllListeners();
         }
 
         private void ToggleGuide()
         {
-            SetGuideVisible(!guidePanel.activeSelf);
+            if (BookVisible || guidePanel.activeSelf) HideGuide();
+            else
+            {
+                showBook = false;
+                SetGuideVisible(true);
+            }
         }
 
         private void HideGuide()
@@ -123,9 +157,23 @@ namespace ConsoleCards.Presentation.UI
 
         private void SetGuideVisible(bool visible)
         {
-            guidePanel.SetActive(visible);
+            guidePanel.SetActive(visible && !showBook);
+            if (bookPanel != null)
+            {
+                bookPanel.SetActive(visible && showBook);
+                if (BookVisible) ShowChapter(0);
+            }
             toggleButtonLabel.text = visible ? "Close help" : "? Help";
         }
 
+        private void ShowChapter(int chapter)
+        {
+            for (int i = 0; i < chapterTabs.Length; i++)
+            {
+                bool selected = i == chapter;
+                chapterTabs[i].image.color = selected ? activeChapter : inactiveChapter;
+                chapterPages[i].SetActive(selected);
+            }
+        }
     }
 }

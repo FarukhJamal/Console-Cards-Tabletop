@@ -63,10 +63,23 @@ namespace ConsoleCards.Presentation.UI
         [SerializeField] private Text purchaseCostChoiceLabel;
         [SerializeField] private Image[] purchaseCostSlots = Array.Empty<Image>();
         [SerializeField] private Sprite[] faceButtonSprites = Array.Empty<Sprite>();
+        [SerializeField] private Sprite[] directionSprites = Array.Empty<Sprite>();
+        [SerializeField] private ScrollRect purchaseCostScroll;
         [SerializeField] private bool usePurchaseScrim;
         [SerializeField] private Color purchaseScrim = new Color32(35, 41, 42, 204);
         private int ignoreSubmitUntilFrame;
         private Color? previousScrim;
+
+        private readonly List<CostGroup> costGroups = new List<CostGroup>();
+
+        private sealed class CostGroup
+        {
+            public RectTransform Root;
+            public Image Plate;
+            public Text Caption;
+            public Text Plus;
+            public readonly List<Image> Icons = new List<Image>();
+        }
 
         private bool UsesPurchasePanel => model?.Purchase != null && purchasePanel != null;
         private ScrollRect CardScroll => UsesPurchasePanel ? purchaseScroll : optionsScrollRect;
@@ -185,7 +198,7 @@ namespace ConsoleCards.Presentation.UI
                 showIcons = !hasSecond || showRequired;
                 if (showRequired)
                 {
-                    purchaseCostSlots[0].sprite = FaceButton(first.Input);
+                    purchaseCostSlots[0].sprite = CostIcon(first.Input);
                     showIcons = purchaseCostSlots[0].sprite != null;
                 }
 
@@ -201,7 +214,7 @@ namespace ConsoleCards.Presentation.UI
                         bool shown = i <= group.Inputs.Count;
                         purchaseCostSlots[i].gameObject.SetActive(shown);
                         if (!shown) continue;
-                        purchaseCostSlots[i].sprite = FaceButton(group.Inputs[i - 1]);
+                        purchaseCostSlots[i].sprite = CostIcon(group.Inputs[i - 1]);
                         showIcons &= purchaseCostSlots[i].sprite != null;
                     }
                 }
@@ -210,11 +223,116 @@ namespace ConsoleCards.Presentation.UI
             purchaseCostSlots[0].gameObject.SetActive(showIcons && showRequired);
             purchaseCostChoice.SetActive(showIcons && showChoice);
             if (purchaseCostPlus != null) purchaseCostPlus.SetActive(showIcons && showRequired && showChoice);
-            purchaseCost.gameObject.SetActive(!showIcons);
+            if (showIcons && showChoice)
+            {
+                var choice = (RectTransform)purchaseCostChoice.transform;
+                LayoutChoice(choice, purchaseCostChoiceLabel, purchaseCostSlots, 1,
+                    (showRequired ? requirements[1] : requirements[0]).Inputs.Count);
+            }
+            bool showGroups = !showIcons && RefreshGroupedCost(requirements);
+            if (purchaseCostScroll != null)
+            {
+                purchaseCostScroll.gameObject.SetActive(showGroups);
+                if (!showGroups && purchaseCostScroll.horizontalScrollbar != null)
+                    purchaseCostScroll.horizontalScrollbar.gameObject.SetActive(false);
+            }
+            purchaseCost.gameObject.SetActive(!showIcons && !showGroups);
         }
 
-        private Sprite FaceButton(ControllerInput input)
+        private bool RefreshGroupedCost(IReadOnlyList<InputRequirementData> requirements)
         {
+            if (purchaseCostScroll == null || requirements == null || requirements.Count == 0) return false;
+            foreach (InputRequirementData requirement in requirements)
+            {
+                foreach (ControllerInput input in requirement.Inputs)
+                    if (CostIcon(input) == null) return false;
+            }
+
+            RectTransform content = purchaseCostScroll.content;
+            while (costGroups.Count < requirements.Count)
+            {
+                RectTransform root = (RectTransform)Instantiate(purchaseCostChoice, content, false).transform;
+                root.name = "Cost requirement";
+                var group = new CostGroup
+                {
+                    Root = root,
+                    Plate = root.GetComponent<Image>(),
+                    Caption = root.GetComponentInChildren<Text>(true),
+                    Plus = Instantiate(purchaseCostPlus, content, false).GetComponent<Text>()
+                };
+                foreach (Transform child in root)
+                    if (child.TryGetComponent(out Image icon)) group.Icons.Add(icon);
+                group.Icons.Sort((a, b) => string.CompareOrdinal(a.name, b.name));
+                costGroups.Add(group);
+            }
+
+            float offset = 0f;
+            for (int i = 0; i < costGroups.Count; i++)
+            {
+                CostGroup group = costGroups[i];
+                bool visible = i < requirements.Count;
+                group.Root.gameObject.SetActive(visible);
+                group.Plus.gameObject.SetActive(visible && i > 0);
+                if (!visible) continue;
+
+                InputRequirementData part = requirements[i];
+                bool standalone = !part.IsChoice && part.Count == 1;
+                group.Plate.enabled = !standalone;
+                group.Caption.text = part.IsChoice
+                    ? part.Count == 1 ? "Choose one" : $"Choose {part.Count}"
+                    : standalone ? string.Empty : $"Spend {part.Count}";
+                while (group.Icons.Count < part.Inputs.Count)
+                    group.Icons.Add(Instantiate(group.Icons[0], group.Root, false));
+                for (int j = 0; j < group.Icons.Count; j++)
+                {
+                    bool shown = j < part.Inputs.Count;
+                    group.Icons[j].gameObject.SetActive(shown);
+                    if (shown) group.Icons[j].sprite = CostIcon(part.Inputs[j]);
+                }
+
+                if (i > 0)
+                {
+                    group.Plus.rectTransform.anchoredPosition = new Vector2(offset + 6f, -39f);
+                    offset += 46f;
+                }
+
+                group.Root.anchoredPosition = new Vector2(offset, 0f);
+                group.Root.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, 105f);
+                LayoutChoice(group.Root, group.Caption, group.Icons, 0, part.Inputs.Count, 26f);
+                offset += group.Root.rect.width;
+            }
+
+            float viewportWidth = purchaseCostScroll.viewport.rect.width;
+            content.SetSizeWithCurrentAnchors(RectTransform.Axis.Horizontal, Mathf.Max(viewportWidth, offset));
+            purchaseCostScroll.StopMovement();
+            content.anchoredPosition = Vector2.zero;
+            return true;
+        }
+
+        private static void LayoutChoice(RectTransform choice, Text caption, IReadOnlyList<Image> icons, int first,
+            int count, float iconTop = 36f)
+        {
+            const float badgeSpacing = 17.33333f;
+            float badgeSize = icons[first].rectTransform.rect.width;
+            float iconsWidth = count * badgeSize + (count - 1) * badgeSpacing;
+            float width = Mathf.Max(caption.text.Length == 0 ? 106f : 156f, iconsWidth + 69.33333f);
+            choice.SetSizeWithCurrentAnchors(RectTransform.Axis.Horizontal, width);
+            var label = caption.rectTransform;
+            label.anchoredPosition = new Vector2(0f, 0f);
+            label.SetSizeWithCurrentAnchors(RectTransform.Axis.Horizontal, width);
+            float left = (width - iconsWidth) * 0.5f;
+            for (int i = 0; i < count; i++)
+            {
+                RectTransform icon = icons[first + i].rectTransform;
+                icon.anchoredPosition = new Vector2(left + i * (badgeSize + badgeSpacing), -iconTop);
+            }
+        }
+
+        private Sprite CostIcon(ControllerInput input)
+        {
+            int direction = (int)input - (int)ControllerInput.Up;
+            if (direction >= 0 && direction <= (int)ControllerInput.Right - (int)ControllerInput.Up
+                && direction < directionSprites.Length) return directionSprites[direction];
             if (faceButtonSprites.Length < 4) return null;
             switch (input)
             {

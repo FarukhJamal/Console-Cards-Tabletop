@@ -49,6 +49,14 @@ namespace ConsoleCards.Presentation.UI
 
         internal void SelectDropdown() => editProfile.Select();
 
+        internal void SetAuthoringMode(bool editing)
+        {
+            // Switching profiles replaces the table used by the active authoring session.
+            foreach (PlayerRow row in players) row.button.interactable = !editing;
+            newPlayer.interactable = !editing;
+            editProfile.interactable = !editing;
+        }
+
         internal void Bind(Action<Button, Action> bind, Action openPlayer, Action openGuide,
             Action openSettings, Action openExit, Action closeDropdown, Action<int> pick,
             Action add, Action edit)

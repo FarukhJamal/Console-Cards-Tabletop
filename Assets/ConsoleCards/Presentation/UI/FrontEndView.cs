@@ -177,6 +177,7 @@ namespace ConsoleCards.Presentation.UI
             }
 
             ClearModal();
+            SetAuthoringChrome(false);
             selectionBeforeModal = null;
             model = null;
             actions = null;
@@ -205,10 +206,9 @@ namespace ConsoleCards.Presentation.UI
         }
 
         /// <summary>
-        /// Owner, 2026-10-26: CREATE's editors open over the front end's background; while they are open the top bar,
-        /// the screens and the status line are hidden and Esc is left to the editor.
+        /// CREATE's editors can keep the shared navigation above the editor and the background below it.
         /// </summary>
-        public void ShowBackdropOnly(bool backdrop)
+        public void ShowBackdropOnly(bool backdrop, bool showAuthoringChrome = false, bool showBackground = true)
         {
             if (backdrop)
             {
@@ -217,12 +217,14 @@ namespace ConsoleCards.Presentation.UI
                 embeddedSettings?.RequestBack();
             }
             backdropOnly = backdrop;
+            showAuthoringBackground = showBackground;
+            SetAuthoringChrome(backdrop && showAuthoringChrome);
             if (backdrop && gameSheetBackdrop != null) gameSheetBackdrop.color = defaultBackdropColour;
-            if (authoredNavbar != null) authoredNavbar.gameObject.SetActive(!backdrop);
+            if (authoredNavbar != null) authoredNavbar.gameObject.SetActive(!backdrop || authoringChrome);
             else SetActive("TopBar", !backdrop);
             SetActive("Pages", !backdrop && !SettingsOnTop);
             SetActive("Status", !backdrop);
-            SetActive("Background/Picture", true); // BRAND-2: behind every menu screen and the CREATE editors
+            SetActive("Background", showBackground);
             UpdateOnlineProfileBackdrop();
         }
 
@@ -239,6 +241,47 @@ namespace ConsoleCards.Presentation.UI
         private Image gameSheetBackdrop;
         private Color defaultBackdropColour;
         private bool backdropOnly;
+        private bool authoringChrome;
+        private bool showAuthoringBackground;
+        private int authoringOverlayClosedFrame = -1;
+        internal bool AuthoringOverlayOwnsEscape => authoringChrome &&
+            (OpenModal != null || SwitchOpen || SettingsOnTop || authoringOverlayClosedFrame == Time.frameCount);
+
+        private void SetAuthoringChrome(bool shown)
+        {
+            if (authoringChrome == shown || authoredNavbar == null) return;
+            authoringChrome = shown;
+            int sortingOrder = GetComponentInParent<Canvas>().sortingOrder;
+            SetOverlayCanvas(authoredNavbar.gameObject, shown, sortingOrder + 2);
+            authoredNavbar.SetAuthoringMode(shown);
+        }
+
+        private void RefreshAuthoringLayer()
+        {
+            if (!authoringChrome) return;
+            bool hasModal = OpenModal != null;
+            bool aboveEditor = hasModal || SettingsOnTop;
+            if (aboveEditor) transform.SetAsLastSibling();
+            else transform.SetAsFirstSibling();
+            SetActive("Background", showAuthoringBackground && !aboveEditor);
+            authoredNavbar.gameObject.SetActive(!hasModal);
+        }
+
+        private static void SetOverlayCanvas(GameObject root, bool shown, int order)
+        {
+            if (root == null) return;
+            Canvas canvas = root.GetComponent<Canvas>();
+            GraphicRaycaster raycaster = root.GetComponent<GraphicRaycaster>();
+            if (shown)
+            {
+                if (canvas == null) canvas = root.AddComponent<Canvas>();
+                if (raycaster == null) raycaster = root.AddComponent<GraphicRaycaster>();
+                canvas.overrideSorting = true;
+                canvas.sortingOrder = order;
+            }
+            // Graphics stay registered with the nested Canvas after returning to Create.
+            if (canvas != null) canvas.overrideSorting = shown;
+        }
         private bool libraryAfterLeavingRoom;
         private bool choosingRoomGame;
 
@@ -289,10 +332,11 @@ namespace ConsoleCards.Presentation.UI
         private void Update()
         {
             UpdateFadeIn();
-            if (model == null || backdropOnly) return;
+            if (model == null || (backdropOnly && !authoringChrome)) return;
             Keyboard keyboard = Keyboard.current;
             bool escape = keyboard != null && keyboard.escapeKey.wasPressedThisFrame
                 && UnityEngine.Application.isFocused && Time.frameCount > ignoreEscapeUntilFrame;
+            if (escape && AuthoringOverlayOwnsEscape) authoringOverlayClosedFrame = Time.frameCount;
             if (OpenModal != null)
             {
                 if (escape) CloseOpenModal();
@@ -311,6 +355,7 @@ namespace ConsoleCards.Presentation.UI
                 return;
             }
 
+            if (backdropOnly) return;
             if (highlightTab != null) PlaceHighlight();
             UpdateBoard(); // boards 1–3: a click on a Library tile opens its sheet a moment later
             if (escape) Back();
@@ -344,7 +389,7 @@ namespace ConsoleCards.Presentation.UI
             platformGuide.Bind();
             platformGuide.SetStripVisible(false);
             platformGuide.Show();
-            platformGuide.OpenGuide(CloseOpenModal);
+            platformGuide.OpenGuide(CloseOpenModal, openBook: true);
             platformGuide.SelectCloseButton();
         }
 
@@ -361,6 +406,7 @@ namespace ConsoleCards.Presentation.UI
             EventSystem input = EventSystem.current;
             selectionBeforeModal = input != null ? input.currentSelectedGameObject : null;
             overlay.SetActive(true);
+            RefreshAuthoringLayer();
         }
 
         private void CloseOpenModal()
@@ -378,6 +424,7 @@ namespace ConsoleCards.Presentation.UI
             if (platformGuide != null && platformGuide.IsAcquired) platformGuide.Release();
             if (platformGuideOverlay != null) platformGuideOverlay.SetActive(false);
             if (exitDialog != null) exitDialog.SetActive(false);
+            RefreshAuthoringLayer();
         }
 
         private void ConfirmExit()
