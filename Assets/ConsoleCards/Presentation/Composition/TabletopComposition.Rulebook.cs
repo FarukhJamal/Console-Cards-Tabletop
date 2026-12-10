@@ -46,10 +46,7 @@ using UnityCamera = UnityEngine.Camera;
 namespace ConsoleCards.Presentation.Composition
 {
     /// <summary>
-    /// BOOK-1 (owner, 2026-10-30): the rulebook as a book lying closed by your seat (Resources/Table/TableRulebook). Its
-    /// click, the HUD's Rulebook button and RULES in the Esc menu open it in front of the camera; while it is read the
-    /// camera and the table's own input wait. Without its prefab, or with the V5 HUD, the screen rulebook opens as
-    /// before.
+    /// The movable book on the table opens the same reading view as the HUD and keyboard.
     /// </summary>
     public sealed partial class TabletopComposition
     {
@@ -114,7 +111,7 @@ namespace ConsoleCards.Presentation.Composition
             rulebookObject.Wire(
                 targetCamera,
                 IsRulebookObjectBlocked,
-                () => OpenRulebookObject(),
+                () => runtimeUi?.OpenRulebook(),
                 SetRulebookReading,
                 () => runtimeUi?.OpenScreenRulebook());
             rulebookObject.SetMoveHandlers(SetRulebookHeld, RulebookPutDownHere);

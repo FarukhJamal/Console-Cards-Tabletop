@@ -1,5 +1,6 @@
 using System;
 using UnityEngine;
+using UnityEngine.InputSystem;
 using UnityEngine.UI;
 
 namespace ConsoleCards.Presentation.UI
@@ -18,6 +19,13 @@ namespace ConsoleCards.Presentation.UI
         [SerializeField] private Button bookCloseButton;
         [SerializeField] private Button[] chapterTabs = Array.Empty<Button>();
         [SerializeField] private GameObject[] chapterPages = Array.Empty<GameObject>();
+        [SerializeField] private Sprite activeTabArt;
+        [SerializeField] private Sprite inactiveTabArt;
+        [SerializeField] private Sprite activeGetStartedArt;
+        [SerializeField] private Sprite inactiveGetStartedArt;
+        [SerializeField] private BookPageTurn pageTurn;
+        [SerializeField] private Texture firstRightPage;
+        [SerializeField] private Texture secondLeftPage;
         [SerializeField] private Color activeChapter = new Color32(240, 103, 0, 255);
         [SerializeField] private Color inactiveChapter = new Color32(35, 39, 45, 255);
         [SerializeField] private string title = "Console Cards";
@@ -41,6 +49,7 @@ namespace ConsoleCards.Presentation.UI
 
         private Action onGuideClosed;
         private bool showBook;
+        private int currentChapter;
         private bool BookVisible => bookPanel != null && bookPanel.activeSelf;
         public bool IsGuideOpen => IsAcquired && gameObject.activeInHierarchy
             && (BookVisible || guidePanel != null && guidePanel.activeSelf);
@@ -74,7 +83,7 @@ namespace ConsoleCards.Presentation.UI
                 for (int i = 0; i < chapterTabs.Length; i++)
                 {
                     int chapter = i;
-                    chapterTabs[i].onClick.AddListener(() => ShowChapter(chapter));
+                    chapterTabs[i].onClick.AddListener(() => TurnToChapter(chapter));
                 }
             }
             // Starts closed (UI-1b): the controls strip covers everyday play; the full help opens on demand.
@@ -168,12 +177,42 @@ namespace ConsoleCards.Presentation.UI
 
         private void ShowChapter(int chapter)
         {
+            currentChapter = chapter;
             for (int i = 0; i < chapterTabs.Length; i++)
             {
                 bool selected = i == chapter;
-                chapterTabs[i].image.color = selected ? activeChapter : inactiveChapter;
+                Image tab = chapterTabs[i].image;
+                Sprite art = i == 0
+                    ? (selected ? activeGetStartedArt : inactiveGetStartedArt)
+                    : (selected ? activeTabArt : inactiveTabArt);
+                tab.sprite = art;
+                tab.color = art != null ? Color.white : (selected ? activeChapter : inactiveChapter);
                 chapterPages[i].SetActive(selected);
             }
+        }
+
+        private void TurnToChapter(int chapter)
+        {
+            if (chapter < 0 || chapter >= chapterPages.Length || chapter == currentChapter
+                || pageTurn != null && pageTurn.IsTurning) return;
+            if (pageTurn == null) ShowChapter(chapter);
+            else
+            {
+                bool forward = chapter > currentChapter;
+                Texture illustration = currentChapter == 0 && forward ? firstRightPage
+                    : currentChapter == 1 && !forward ? secondLeftPage : null;
+                pageTurn.Play(forward, () => ShowChapter(chapter), illustration);
+            }
+        }
+
+        private void Update()
+        {
+            Keyboard keys = Keyboard.current;
+            if (!BookVisible || keys == null) return;
+            if (keys.rightArrowKey.wasPressedThisFrame || keys.pageDownKey.wasPressedThisFrame)
+                TurnToChapter(currentChapter + 1);
+            else if (keys.leftArrowKey.wasPressedThisFrame || keys.pageUpKey.wasPressedThisFrame)
+                TurnToChapter(currentChapter - 1);
         }
     }
 }

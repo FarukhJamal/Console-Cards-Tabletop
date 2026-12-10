@@ -31,6 +31,9 @@ namespace ConsoleCards.Presentation.UI
         [Header("Tabs")]
         [SerializeField] private RectTransform tabsRoot;
         [SerializeField] private Button tabTemplate;
+        [SerializeField] private Sprite activeTabArt;
+        [SerializeField] private Sprite inactiveTabArt;
+        [SerializeField] private BookPageTurn pageTurn;
         [SerializeField] private Color tabIdleFill = new Color(0.839f, 0.812f, 0.741f, 1f);
         [SerializeField] private Color tabActiveFill = new Color(0.024f, 0.937f, 0.941f, 1f);
         [SerializeField] private Color tabHouseFill = new Color(0.949f, 0.788f, 0.659f, 1f);
@@ -67,6 +70,7 @@ namespace ConsoleCards.Presentation.UI
         private RulesCardModel model;
         private Action close;
         private int spread; // the left page's section index (even)
+        private int selectedSection;
         private string query = string.Empty;
 
         public void ValidateReferences()
@@ -124,6 +128,8 @@ namespace ConsoleCards.Presentation.UI
             if (searchField.text.Length > 0) searchField.SetTextWithoutNotify(string.Empty);
             query = string.Empty;
             spread = EvenSpread(spread);
+            if (selectedSection < spread || selectedSection > spread + 1 || selectedSection >= sections.Count)
+                selectedSection = spread;
             Render();
         }
 
@@ -187,8 +193,7 @@ namespace ConsoleCards.Presentation.UI
             if (query.Length > 0) return;
             int next = spread + pages;
             if (next < 0 || next >= sections.Count) return;
-            spread = next;
-            Render();
+            ShowSpread(next, next);
         }
 
         private void Search(string text)
@@ -250,8 +255,20 @@ namespace ConsoleCards.Presentation.UI
         {
             if (section < 0 || section >= sections.Count) return;
             if (query.Length > 0) searchField.text = string.Empty; // leaves search; Search() renders
-            spread = section - (section % 2);
-            Render();
+            ShowSpread(section - (section % 2), section);
+        }
+
+        private void ShowSpread(int next, int section)
+        {
+            if (pageTurn != null && pageTurn.IsTurning) return;
+            void Reveal()
+            {
+                spread = EvenSpread(next);
+                selectedSection = section;
+                Render();
+            }
+            if (next == spread || pageTurn == null) Reveal();
+            else pageTurn.Play(next > spread, Reveal);
         }
 
         private void Render()
@@ -292,7 +309,7 @@ namespace ConsoleCards.Presentation.UI
             pageCountLabel.text = sections.Count == 0 ? "No rules" : $"Pages {spread + 1}–{last} of {sections.Count}";
             previousButton.interactable = spread > 0;
             nextButton.interactable = spread + 2 < sections.Count;
-            MarkTabs(spread);
+            MarkTabs(selectedSection);
         }
 
         private void ShowSection(int index, Text heading, List<RulebookLineView> rows, RectTransform root, Text pageNumber)
@@ -329,13 +346,19 @@ namespace ConsoleCards.Presentation.UI
             }
         }
 
-        private void MarkTabs(int leftSection)
+        private void MarkTabs(int section)
         {
             for (int i = 0; i < tabs.Count && i < sections.Count; i++)
             {
-                bool open = leftSection >= 0 && (i == leftSection || i == leftSection + 1);
+                bool open = i == section;
                 Image fill = tabs[i].targetGraphic as Image;
-                if (fill != null) fill.color = open ? tabActiveFill : sections[i].HasHouseRule ? tabHouseFill : tabIdleFill;
+                if (fill != null)
+                {
+                    Sprite art = open ? activeTabArt : inactiveTabArt;
+                    fill.sprite = art;
+                    fill.color = art != null ? Color.white
+                        : open ? tabActiveFill : sections[i].HasHouseRule ? tabHouseFill : tabIdleFill;
+                }
                 if (tabLabels[i] != null) tabLabels[i].color = open ? tabActiveWords : tabIdleWords;
             }
         }
