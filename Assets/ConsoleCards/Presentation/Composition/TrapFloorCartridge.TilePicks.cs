@@ -317,15 +317,16 @@ namespace ConsoleCards.Presentation.Composition
             chooseCount = 0;
             TrapFloorTemplateDefinition template = host.trapFloorTemplate;
             TrapFloorAbilityResolutionState state = host.trapFloorAbilityResolutionState;
-            bool disarms = false;
-            for (int i = 0; i < pick.Picks.Count && !disarms; i++)
+            int disarms = 0; // owner, 2026-12-15: one rearm for each Trap disarmed
+            for (int i = 0; i < pick.Picks.Count; i++)
             {
-                disarms = template.TryGetFloorCardState(host.matchState, pick.Picks[i], out TrapFloorFloorCardState floor)
+                if (template.TryGetFloorCardState(host.matchState, pick.Picks[i], out TrapFloorFloorCardState floor)
                     && floor.Content.Category == TrapFloorFloorContentCategory.Trap
-                    && (state == null || !state.IsDisarmed(pick.Picks[i]));
+                    && (state == null || !state.IsDisarmed(pick.Picks[i])))
+                    disarms++;
             }
 
-            if (!disarms) return new List<TabletopObjectId>();
+            if (disarms == 0) return new List<TabletopObjectId>();
             bool engineer = pick.Special == TrapFloorAvatarSpecial.Engineer;
             TrapFloorCoordinate from;
             if (!TryGetTrapFloorPlayerSetup(pick.Player, out TrapFloorPlayerSetupDefinition setup)
@@ -343,7 +344,8 @@ namespace ConsoleCards.Presentation.Composition
             List<TabletopObjectId> candidates = new List<TabletopObjectId>(8);
             TrapFloorAbilityRules.RearmCandidates(
                 host.matchState, template, host.trapFloorCollapseState, state, from, engineer ? 2 : 0, pick.Picks, pawnTiles, candidates);
-            return TrapFloorAbilityRules.RearmTie(template, from, candidates, engineer ? 2 : 1, out chooseCount);
+            return TrapFloorAbilityRules.RearmTie(
+                template, from, candidates, TrapFloorAbilityRules.RearmCount(disarms, engineer), out chooseCount);
         }
 
         // The Clairvoyant sees the tiles they searched (only on their own screen) and keeps 1 face up; the others are

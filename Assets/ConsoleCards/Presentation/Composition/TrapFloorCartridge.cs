@@ -2414,11 +2414,11 @@ namespace ConsoleCards.Presentation.Composition
                         return false;
                     }
 
-                    TrapFloorLaunchResult launch = host.trapFloorAbilityResolutionService.ResolveLaunchTrap(
+                    // Step 5: through the effect executor, so Insurance saves a player the Spring or Crane drops onto a
+                    // hole here too (the executor gives the rules this table's save card; the direct call had none).
+                    TrapFloorLaunchResult launch = EffectExecutor().LaunchTrap(
                         host.matchState,
-                        host.CreateCommandContext(player),
-                        trap.FloorCardId,
-                        host.trapFloorTurnService);
+                        new TrapFloorLaunchTrapCommand(host.CreateCommandContext(player), trap.FloorCardId));
                     if (!launch.Succeeded)
                     {
                         host.ShowMessage(launch.Error == TrapFloorLaunchError.DieBeyondGrid
@@ -2432,6 +2432,13 @@ namespace ConsoleCards.Presentation.Composition
                     if (launch.IsEliminated)
                     {
                         summary += $"{trap.Content.DisplayName}: {FormatPlayerName(player).ToUpperInvariant()} ELIMINATED. ";
+                        continue;
+                    }
+
+                    if (!launch.SavedByCardId.IsEmpty)
+                    {
+                        AnnounceFallSaved(player, launch.SavedByCardId, $"{trap.Content.DisplayName} would drop them onto a hole");
+                        summary += $"{trap.Content.DisplayName}: {FormatPlayerName(player).ToUpperInvariant()} saved by Insurance. ";
                         continue;
                     }
 
@@ -3011,9 +3018,13 @@ namespace ConsoleCards.Presentation.Composition
                     && host.trapFloorTurnState != null
                     && !host.trapFloorObjectiveState.HasPlayerClaimedKey(targetCardId, host.trapFloorTurnState.ActivePlayerId)) // KEYS-3
                 {
+                    // Full: as the host checks a joined computer's claim (AUTH-TILE), only from the Key's own tile, so a Key
+                    // Safe Search turned over is claimed by moving onto it on a later turn (card text).
+                    bool onKey = !AssistRules.Enforces(AssistRule.EscapeChecks)
+                        || (TryGetActivePawnUnclaimedKey(out TrapFloorFloorCardState underPawn) && underPawn.ObjectId == targetCardId);
                     actions.Add(new PopupActionOption(
                         "Claim Key",
-                        !host.trapFloorObjectiveState.IsWon,
+                        !host.trapFloorObjectiveState.IsWon && onKey,
                         () => ClaimTrapFloorKey(targetCardId)));
                 }
                 // Owner, 2026-10-21: exits are taken by landing on them (no Attempt Escape button).
@@ -3323,7 +3334,7 @@ namespace ConsoleCards.Presentation.Composition
 
             if (!result.SavedByCardId.IsEmpty)
             {
-                AnnounceFallSaved(affectedPlayerId, result.SavedByCardId, $"{trapName} would drop them off the floor");
+                AnnounceFallSaved(affectedPlayerId, result.SavedByCardId, $"{trapName} would drop them onto a hole");
                 return;
             }
 

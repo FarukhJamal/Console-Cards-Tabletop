@@ -1155,28 +1155,35 @@ namespace ConsoleCards.Presentation.Composition
 
         // TABLE-1 (owner, 2026-10-21): a used Ability goes on the Ability discard pile, a moment after it was used
         // (the next frame, so the Console insertion that used it has finished). Event-time; idle frames do nothing.
-        private TabletopObjectId usedAbilityToDiscard;
+        // Step 5: several can wait at once (one collapse can save two players, each with their own Insurance or a Lasso).
+        private readonly TrapFloorUsedAbilityDiscards usedAbilitiesToDiscard = new TrapFloorUsedAbilityDiscards();
 
-        internal void QueueUsedAbilityDiscard(TabletopObjectId cardId) => usedAbilityToDiscard = cardId;
+        internal void QueueUsedAbilityDiscard(TabletopObjectId cardId)
+        {
+            if (host.matchState == null || host.trapFloorTemplate == null) return;
+            usedAbilitiesToDiscard.Queue(cardId, host.matchState.Id, host.trapFloorTemplate.FloorIndex);
+        }
 
         internal void DiscardUsedAbility()
         {
-            if (usedAbilityToDiscard.IsEmpty || host.undoTransactionInProgress) return;
-            TabletopObjectId cardId = usedAbilityToDiscard;
-            usedAbilityToDiscard = TabletopObjectId.Empty;
-            if (host.trapFloorTemplate == null
-                || host.trapFloorTemplate.AbilityDiscardId.IsEmpty
-                || host.TransferCoordinator == null
-                || !host.matchState.Cards.TryGetValue(cardId, out CardInstanceState card)
-                || card.BaseState.ContainerId == host.trapFloorTemplate.AbilityDiscardId
-                || !host.Registry.TryGetCardView(cardId, out CardView view))
+            if (usedAbilitiesToDiscard.Count == 0 || host.undoTransactionInProgress) return;
+            // Only in the match and floor it was used in, while the rules still record the use (never after an Undo of it).
+            while (host.matchState != null && host.trapFloorTemplate != null && usedAbilitiesToDiscard.TryTake(
+                       host.matchState.Id, host.trapFloorTemplate.FloorIndex, host.trapFloorAbilityResolutionState, out TabletopObjectId cardId))
             {
-                return;
-            }
+                if (host.trapFloorTemplate.AbilityDiscardId.IsEmpty
+                    || host.TransferCoordinator == null
+                    || !host.matchState.Cards.TryGetValue(cardId, out CardInstanceState card)
+                    || card.BaseState.ContainerId == host.trapFloorTemplate.AbilityDiscardId
+                    || !host.Registry.TryGetCardView(cardId, out CardView view))
+                {
+                    continue;
+                }
 
-            ContainerId discard = host.trapFloorTemplate.AbilityDiscardId;
-            if (!host.TransferCoordinator.Transfer(view, CardDropTarget.ForContainer(discard)).Succeeded)
-                MoveCardAs(HolderOf(cardId), cardId, card.BaseState.ContainerId, discard);
+                ContainerId discard = host.trapFloorTemplate.AbilityDiscardId;
+                if (!host.TransferCoordinator.Transfer(view, CardDropTarget.ForContainer(discard)).Succeeded)
+                    MoveCardAs(HolderOf(cardId), cardId, card.BaseState.ContainerId, discard);
+            }
         }
 
         // As the turn ends: the draw is over; the deck is shuffled when cards were drawn from it this turn.

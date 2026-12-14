@@ -355,6 +355,11 @@ namespace ConsoleCards.Games.TrapFloor
             return false;
         }
 
+        /// <summary>
+        /// Arm and Disarm (owner, 2026-12-15): one rearm for each Trap disarmed, at most 1 (the Engineer: at most 2).
+        /// </summary>
+        public static int RearmCount(int disarmedTraps, bool engineer) => Math.Max(0, Math.Min(disarmedTraps, engineer ? 2 : 1));
+
         public static int Distance(TrapFloorCoordinate a, TrapFloorCoordinate b) => Math.Abs(a.X - b.X) + Math.Abs(a.Y - b.Y);
 
         private static int DistanceOf(TrapFloorTemplateDefinition template, TrapFloorCoordinate from, TabletopObjectId id) =>
@@ -631,6 +636,72 @@ namespace ConsoleCards.Games.TrapFloor
 
             return false;
         }
+
+        /// <summary>The card has a use recorded on this table (any player, any round). Event-time; no allocation.</summary>
+        public bool HasActivationOf(TabletopObjectId cardId)
+        {
+            foreach (TrapFloorAbilityActivationRecord record in abilityActivations)
+            {
+                if (record.CardInstanceId == cardId) return true;
+            }
+
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// TABLE-1 / step 5: the used Ability cards waiting to go on the Ability discard pile (several at once: one collapse can
+    /// save two players). An entry is acted on only in the match and floor it was queued in, and only while the rules still
+    /// record the card's use (an Undo that took the use back, a new floor or a new match drops it). Event-time.
+    /// </summary>
+    public sealed class TrapFloorUsedAbilityDiscards
+    {
+        private readonly struct Entry
+        {
+            public Entry(TabletopObjectId card, MatchId match, int floor)
+            {
+                Card = card;
+                Match = match;
+                Floor = floor;
+            }
+
+            public TabletopObjectId Card { get; }
+            public MatchId Match { get; }
+            public int Floor { get; }
+        }
+
+        private readonly List<Entry> entries = new List<Entry>(4);
+
+        public int Count => entries.Count;
+
+        public void Queue(TabletopObjectId cardId, MatchId match, int floorIndex)
+        {
+            if (cardId.IsEmpty) return;
+            for (int i = 0; i < entries.Count; i++)
+            {
+                if (entries[i].Card == cardId) return;
+            }
+
+            entries.Add(new Entry(cardId, match, floorIndex));
+        }
+
+        /// <summary>The next card to discard now; stale entries are dropped on the way. False: nothing left.</summary>
+        public bool TryTake(MatchId match, int floorIndex, TrapFloorAbilityResolutionState state, out TabletopObjectId cardId)
+        {
+            while (entries.Count > 0)
+            {
+                Entry entry = entries[0];
+                entries.RemoveAt(0);
+                if (entry.Match == match && entry.Floor == floorIndex && state != null && state.HasActivationOf(entry.Card))
+                {
+                    cardId = entry.Card;
+                    return true;
+                }
+            }
+
+            cardId = TabletopObjectId.Empty;
+            return false;
+        }
     }
 
     /// <summary>Rules v1.151126, step 5: Jump, Arm and Disarm, Safe Search, Lasso and the saves from a fall.</summary>
@@ -741,7 +812,7 @@ namespace ConsoleCards.Games.TrapFloor
                     TrapFloorAbilityRules.RearmCandidates(
                         matchState, template, collapseState, state, from, engineer ? 2 : 0, choice.Tiles, pawnTiles, candidates);
                     List<TabletopObjectId> rearm = TrapFloorAbilityRules.PickRearm(
-                        template, from, candidates, engineer ? 2 : 1, choice.RearmChoices);
+                        template, from, candidates, TrapFloorAbilityRules.RearmCount(tiles.Disarmed.Count, engineer), choice.RearmChoices);
                     for (int i = 0; i < rearm.Count; i++)
                     {
                         matchState.Cards[rearm[i]].SetFace(CardFace.FaceDown);
