@@ -1,0 +1,19 @@
+{
+    "name": "ConsoleCards.Prototypes.PR2",
+    "rootNamespace": "ConsoleCards.Prototypes.PR2",
+    "references": [
+        "ConsoleCards.Application",
+        "Unity.InputSystem"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": false,
+    "defineConstraints": [
+        "UNITY_EDITOR"
+    ],
+    "versionDefines": [],
+    "noEngineReferences": false
+}
