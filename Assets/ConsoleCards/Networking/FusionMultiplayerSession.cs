@@ -40,6 +40,7 @@ namespace ConsoleCards.Networking
         private bool hosting;
         private int reliableCounter;
         private int attempt; // which try this is, to stop a stale one
+        private readonly GuestShutdownWatch shutdownWatch = new GuestShutdownWatch(); // N1b
         private readonly List<OnlineRoomListing> rooms = new List<OnlineRoomListing>();
         private static readonly System.Random CodeRandom = new System.Random();
 
@@ -166,7 +167,7 @@ namespace ConsoleCards.Networking
                 return;
             }
 
-            attempt++;
+            attempt++; // N1b: also ends a lost runner's grace (CloseRunner lets that runner go without waiting)
             roomCode = string.Empty;
             hosting = false;
             LastLeaveReason = MultiplayerLeaveReason.LeftOnPurpose;
@@ -433,7 +434,8 @@ namespace ConsoleCards.Networking
             NetworkRunner closing = runner;
             runner = null;
             Set(MultiplayerSessionState.Offline, "Offline.");
-            if (closing != null) _ = closing.Shutdown();
+            if (shutdownWatch.Release(closing)) Abandon(closing); // N1b: a lost runner's shutdown may never finish
+            else if (closing != null) _ = closing.Shutdown();
         }
 
         // ---------- runners ----------
@@ -457,6 +459,12 @@ namespace ConsoleCards.Networking
             runner = null;
             rooms.Clear();
             if (closing == null) return;
+            if (shutdownWatch.Release(closing))
+            {
+                Abandon(closing); // N1b: never awaited (leaving must not hang on a runner Fusion left half closed)
+                return;
+            }
+
             try
             {
                 await closing.Shutdown();
@@ -729,8 +737,9 @@ namespace ConsoleCards.Networking
         void INetworkRunnerCallbacks.OnShutdown(NetworkRunner sender, ShutdownReason shutdownReason)
         {
             if (sender != runner) return; // a runner we closed ourselves
-            if (state == MultiplayerSessionState.JoiningRoom || state == MultiplayerSessionState.Reconnecting
-                || state == MultiplayerSessionState.Connecting)
+            bool lostHere = shutdownWatch.ShutdownArrived(sender); // N1b: the runner Fusion said lost the host
+            if (!lostHere && (state == MultiplayerSessionState.JoiningRoom || state == MultiplayerSessionState.Reconnecting
+                || state == MultiplayerSessionState.Connecting))
             {
                 // Still starting (found testing, 2026-10-27: a reconnect to a room the host had closed ended as
                 // "Disconnected"): the start's own result says what happened (RoomFailed: "the room has closed").
@@ -749,7 +758,7 @@ namespace ConsoleCards.Networking
                 return;
             }
 
-            if (state == MultiplayerSessionState.InRoom && !hosting && !string.IsNullOrEmpty(roomCode))
+            if ((lostHere || state == MultiplayerSessionState.InRoom) && !hosting && !string.IsNullOrEmpty(roomCode))
             {
                 // The connection to the host broke: get back in (the same seat waits for us).
                 Debug.Log($"[Online] The connection to the host closed (shutdown {shutdownReason}): getting back into room {RoomCodeForLog(roomCode)}.");
@@ -778,6 +787,71 @@ namespace ConsoleCards.Networking
             if (sender != runner) return;
             Debug.Log("[Online] Disconnected from the host (" + reason + ").");
             // OnShutdown follows and decides what to do (a client tries to get back in).
+            // N1b: a guest in its room freezes at once (the existing "connection lost" state and notice) and, should
+            // Fusion's shutdown not follow, starts the same reconnect itself after a short grace.
+            if (sender.IsServer || hosting || state != MultiplayerSessionState.InRoom || string.IsNullOrEmpty(roomCode)) return;
+            shutdownWatch.Disconnected(sender, attempt);
+            Set(MultiplayerSessionState.Reconnecting, "Connection lost: getting back into the room…");
+            _ = ShutdownGraceAsync(sender, attempt);
+        }
+
+        // N1b: Fusion confirmed a lost host but did not shut the runner down in time: the runner is let go (its late
+        // callbacks are ignored, as for any runner the session closed) and the existing reconnect begins.
+        private async Task ShutdownGraceAsync(NetworkRunner lost, int tryNumber)
+        {
+            await Task.Delay(TimeSpan.FromSeconds(GuestShutdownWatch.GraceSeconds));
+            if (Stopped || !shutdownWatch.GraceEnded(lost, tryNumber, runner) || tryNumber != attempt) return;
+            Debug.Log($"[Online] No shutdown came {GuestShutdownWatch.GraceSeconds:0} s after the host was lost: getting back into room {RoomCodeForLog(roomCode)}.");
+            runner = null; // never awaited: its shutdown may not finish (the next start must not wait for it)
+            rooms.Clear();
+            Abandon(lost);
+            retry = 0;
+            _ = EnterRoomAsync(++attempt, GameMode.Client, true);
+        }
+
+        // N1b: a runner that lost the host and is no longer the session's: it is shut down without waiting, hears
+        // nothing more from it (its late callbacks were already ignored), and its object is removed after a bound
+        // should its shutdown never finish, so repeated losses never leave runners behind.
+        private const float AbandonedRunnerSeconds = 10f;
+
+        private void Abandon(NetworkRunner lost)
+        {
+            if (lost == null) return;
+            try
+            {
+                lost.RemoveCallbacks(this);
+            }
+            catch (Exception exception)
+            {
+                Debug.LogWarning("[Online] Letting the lost connection go: " + exception.Message);
+            }
+
+            _ = CloseAbandonedAsync(lost);
+        }
+
+        private async Task CloseAbandonedAsync(NetworkRunner lost)
+        {
+            Task closing;
+            try
+            {
+                closing = lost.Shutdown();
+            }
+            catch (Exception exception)
+            {
+                Debug.LogWarning("[Online] Closing the lost connection: " + exception.Message);
+                closing = Task.CompletedTask;
+            }
+
+            Task first = await Task.WhenAny(closing, Task.Delay(TimeSpan.FromSeconds(AbandonedRunnerSeconds)));
+            if (first == closing)
+            {
+                if (closing.IsFaulted) Debug.LogWarning("[Online] Closing the lost connection: " + closing.Exception?.GetBaseException().Message);
+                return;
+            }
+
+            if (Stopped || lost == null) return; // the game is ending, or the object is already gone (Unity null)
+            Debug.LogWarning($"[Online] The lost connection did not close in {AbandonedRunnerSeconds:0} s: its object is removed.");
+            UnityEngine.Object.Destroy(lost.gameObject);
         }
 
         void INetworkRunnerCallbacks.OnConnectFailed(NetworkRunner sender, NetAddress remoteAddress, NetConnectFailedReason reason)
