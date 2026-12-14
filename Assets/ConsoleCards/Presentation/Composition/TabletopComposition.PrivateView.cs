@@ -354,7 +354,10 @@ namespace ConsoleCards.Presentation.Composition
             if (!privateViewActive || matchState == null) { error = "no private view"; return false; }
             return ApplyChangesToScene(summary, true, out error);
         }
+#endif
 
+        // N3b: the narrow scene update and its helpers below are built in every player (a turn's outcome from the host
+        // uses them on a normal shared table); the private view around them stays Editor and development builds only.
         /// <summary>
         /// N3b: the same narrow scene update for a change already applied to a normal shared table (a turn's outcome from
         /// the host). With <paramref name="clearSelection"/> false the selection and hover stay, unless their view went.
@@ -518,6 +521,8 @@ namespace ConsoleCards.Presentation.Composition
 
             return false;
         }
+
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
 
         // The public table template, from the game table's public structure (its seats and its board). Host side.
         internal RecipientPublicLayout BuildPublicLayout()
