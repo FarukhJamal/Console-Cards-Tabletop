@@ -13,7 +13,8 @@ namespace ConsoleCards.Presentation.Composition
     /// <list type="bullet">
     /// <item>End Turn: a joined computer sends a request (no player id in it). The host takes the sender from the
     /// connection's seat, checks it is that seat's turn and still the turn asked about, refuses a request id it has
-    /// already run, ends the turn once (as the sender's seat), and sends the resulting table to everyone.</item>
+    /// already run, ends the turn once (as the sender's seat), and sends the resulting outcome to everyone (N3b: as one
+    /// ordered change, OnlinePlayPresenter.Turns.cs; the whole table when it cannot be described as one).</item>
     /// <item>Commands from joined computers (draws included) run once per command id, and a draw goes only into the
     /// sender's own Hand (<see cref="HostCommandPolicy"/>).</item>
     /// </list>
@@ -111,15 +112,20 @@ namespace ConsoleCards.Presentation.Composition
             int roundBefore = turn.CurrentRound;
             TrapFloorTurnPhase phaseBefore = turn.Phase;
             PlayerId ownerBefore = TrapFloorEndTurnAuthority.TurnOwnerOf(turn);
-            hostActingFor = member.Player;
-            try
+            Action step = () =>
             {
-                host.TrapFloorGame.AdvanceTrapFloorTurn(request.Skipped);
-            }
-            finally
-            {
-                hostActingFor = Guid.Empty;
-            }
+                hostActingFor = member.Player;
+                try
+                {
+                    host.TrapFloorGame.AdvanceTrapFloorTurn(request.Skipped);
+                }
+                finally
+                {
+                    hostActingFor = Guid.Empty;
+                }
+            };
+            bool outcomeSent = TryRunHostTurn(step, WholeTableCause.TurnEnd); // N3b: run once, its outcome sent as one change
+            if (!outcomeSent) step();
 
             TrapFloorTurnState after = host.trapFloorTurnState;
             bool moved = after == null
@@ -129,6 +135,7 @@ namespace ConsoleCards.Presentation.Composition
                 || TrapFloorEndTurnAuthority.TurnOwnerOf(after) != ownerBefore;
             Debug.Log($"[Authority] End Turn from {member.Name}: accepted, {(moved ? "turn ended" : "the turn did not end (a step is still waiting)")}.");
             if (!moved) SendNotice(member, host.TrapFloorGame.lastFloorTurnRefusal ?? "The host could not end the turn yet: a step is still waiting (see the table).");
+            if (outcomeSent) return;
             dirty = false;
             matchReplaced = false;
             SendWholeTable(WholeTableCause.TurnEnd); // everyone, the sender too, gets the host's table
@@ -141,16 +148,20 @@ namespace ConsoleCards.Presentation.Composition
         internal bool RunHostForced(PlayerId seat, Action step)
         {
             if (!sharedTable || !hosting || privateHosting || step == null) return false;
-            hostActingFor = seat.Value;
-            try
+            Action acting = () =>
             {
-                step();
-            }
-            finally
-            {
-                hostActingFor = Guid.Empty;
-            }
-
+                hostActingFor = seat.Value;
+                try
+                {
+                    step();
+                }
+                finally
+                {
+                    hostActingFor = Guid.Empty;
+                }
+            };
+            if (TryRunHostTurn(acting, WholeTableCause.HostForced)) return true; // N3b: its outcome as one change
+            acting();
             dirty = false;
             matchReplaced = false;
             SendWholeTable(WholeTableCause.HostForced);

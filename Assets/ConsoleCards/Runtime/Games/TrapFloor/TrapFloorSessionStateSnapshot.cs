@@ -175,6 +175,66 @@ namespace ConsoleCards.Games.TrapFloor
                 abilityResolution);
         }
 
+        /// <summary>
+        /// N3b: puts this step's values on the match's existing state objects (the game's services hold them, so they are
+        /// kept). The whole step is first restored into new objects, so every rule their constructors and restores check
+        /// is checked, and the objects must be this match's with the same fixed settings (Keys, mode, floor size, players).
+        /// Null when it is (or, with <paramref name="apply"/> false, would be) applied; otherwise why not, and nothing changed.
+        /// </summary>
+        public string RestoreInto(
+            TrapFloorActivityFeedState activity,
+            TrapFloorObjectiveState objective,
+            TrapFloorCollapseState collapse,
+            TrapFloorTurnState turn,
+            TrapFloorAbilityResolutionState abilityResolution,
+            bool apply)
+        {
+            if (activity == null || objective == null || collapse == null || turn == null || abilityResolution == null)
+                return "the table has no complete rules state";
+            if (activity.MatchId != MatchId || objective.MatchId != MatchId || collapse.MatchId != MatchId
+                || turn.MatchId != MatchId || abilityResolution.MatchId != MatchId)
+                return "the rules state belongs to another match";
+            if (objective.RequiredKeyCount != requiredKeyCount || objective.ModeBehavior != modeBehavior)
+                return "the rules state has other objective settings";
+            if (collapse.TotalFloorCount != totalFloorCount) return "the rules state has another floor size";
+            if (turn.PlayerOrder.Count != turnPlayerOrder.Length) return "the rules state has other players";
+            for (int i = 0; i < turnPlayerOrder.Length; i++)
+            {
+                if (turn.PlayerOrder[i] != turnPlayerOrder[i]) return "the rules state has other players";
+            }
+
+            TrapFloorSessionState checkedState;
+            try
+            {
+                checkedState = Restore();
+            }
+            catch (ArgumentException exception)
+            {
+                return "the rules state breaks a rule: " + exception.Message;
+            }
+            catch (InvalidOperationException exception)
+            {
+                return "the rules state breaks a rule: " + exception.Message;
+            }
+
+            if (!apply) return null;
+            // The same values the checked restore just took: none of these refuses them.
+            activity.RestoreEntries(activityEntries);
+            objective.Restore(collectedKeys, escapedPlayerIds, isWon, winningPlayerId, exitFloorCardId);
+            collapse.Restore(collapsedFloors, collapsePending, pendingCollapseActor, lastRoll, lastXAxisState, lastYAxisState);
+            turn.LoadFrom(checkedState.Turn);
+            abilityResolution.Restore(
+                trapResolutionRecords,
+                abilityActivations,
+                dodgeAssistance,
+                rushAssistance,
+                blindStatuses,
+                slowStatuses,
+                stickyStatuses);
+            abilityResolution.RestoreArming(disarmedFloors, rearmedFloors, savedFromFalls);
+            return null;
+        }
+
         private static T[] Copy<T>(IReadOnlyList<T> source)
         {
             T[] copy = new T[source.Count];

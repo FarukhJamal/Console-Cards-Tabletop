@@ -518,6 +518,12 @@ namespace ConsoleCards.Presentation.Composition
         private void OnLocalCommand(object command)
         {
             if (!sharedTable || applying || session == null) return;
+            if (InHostTurnStep)
+            {
+                Replicated.ForgetCommand(command); // N3b: the turn step's outcome carries it (one path)
+                return;
+            }
+
             byte[] payload;
             try
             {
@@ -1636,6 +1642,7 @@ namespace ConsoleCards.Presentation.Composition
                 case MsgBoardGrid: // P-2a
                 case MsgRuleSet: // audit C-6
                 case MsgMarks: // N2a
+                case MsgTurnOutcome: // N3b
                     ReceiveOrdered(clientInbox, data, null);
                     break;
                 case MsgRuleVote: // audit C-6
@@ -1738,6 +1745,9 @@ namespace ConsoleCards.Presentation.Composition
                     case MsgMarks:
                         if (from != null) HostMarks(from, data); // N2a: an intent, checked by the host
                         else ClientMarks(data);
+                        break;
+                    case MsgTurnOutcome:
+                        if (from == null) ClientTurnOutcome(data); // N3b: only the host's counts
                         break;
                 }
             }

@@ -349,6 +349,30 @@ namespace ConsoleCards.Games.TrapFloor
             return eliminated.ToArray();
         }
 
+        /// <summary>
+        /// N3b: takes the values of another turn state of the same match and the same players (one a joined computer was
+        /// sent and restored, so its constructor checked every rule), keeping this object, which the game's services hold.
+        /// </summary>
+        internal void LoadFrom(TrapFloorTurnState other)
+        {
+            if (other == null) throw new ArgumentNullException(nameof(other));
+            if (other.MatchId != MatchId) throw new ArgumentException("The turn state belongs to another Match.", nameof(other));
+            if (other.playerOrder.Count != playerOrder.Count) throw new ArgumentException("The turn state has other Players.", nameof(other));
+            for (int i = 0; i < playerOrder.Count; i++)
+            {
+                if (other.playerOrder[i] != playerOrder[i]) throw new ArgumentException("The turn state has other Players.", nameof(other));
+            }
+
+            eliminatedPlayerIds.Clear();
+            eliminatedPlayerIds.UnionWith(other.eliminatedPlayerIds);
+            RestorePosition(other.CapturePosition());
+            doneBuyingPlayerIds.Clear();
+            doneBuyingPlayerIds.UnionWith(other.doneBuyingPlayerIds);
+            IsBuyPhaseDealt = other.IsBuyPhaseDealt;
+            floorArrangement = other.CopyFloorArrangement();
+            IsFloorSetupPending = other.IsFloorSetupPending;
+        }
+
         internal TrapFloorTurnPosition CapturePosition() =>
             new TrapFloorTurnPosition(
                 CurrentRound,

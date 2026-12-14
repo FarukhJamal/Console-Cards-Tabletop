@@ -351,11 +351,21 @@ namespace ConsoleCards.Presentation.Composition
         /// </summary>
         internal bool ApplyPrivateChangesToScene(PrivateChangeSummary summary, out string error)
         {
-            error = null;
             if (!privateViewActive || matchState == null) { error = "no private view"; return false; }
+            return ApplyChangesToScene(summary, true, out error);
+        }
+
+        /// <summary>
+        /// N3b: the same narrow scene update for a change already applied to a normal shared table (a turn's outcome from
+        /// the host). With <paramref name="clearSelection"/> false the selection and hover stay, unless their view went.
+        /// </summary>
+        internal bool ApplyChangesToScene(PrivateChangeSummary summary, bool clearSelection, out string error)
+        {
+            error = null;
+            if (matchState == null) { error = "no table"; return false; }
             try
             {
-                selectionState.ClearAll();
+                if (clearSelection) selectionState.ClearAll();
                 inputFrameCoordinator.ClearSelectionPresenter();
                 Dictionary<TabletopObjectId, string> kept = new Dictionary<TabletopObjectId, string>();
                 // PRIVACY-P6C: a card back that is withdrawn (a shuffle renews every handle of the deck) gives its view to
@@ -424,6 +434,7 @@ namespace ConsoleCards.Presentation.Composition
                 foreach (TabletopObjectId id in summary.Moved) PresentAcceptedObject(id);
                 RefreshCardContentVisibility();
                 RefreshAcceptedCardFaces();
+                if (!clearSelection) selectionState.ClearUnavailable(); // N3b: only what pointed at a view that went
                 RefreshSelectionPresenterAfterRuntimeProjection();
                 Physics.SyncTransforms();
             }

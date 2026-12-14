@@ -393,6 +393,64 @@ namespace ConsoleCards.Presentation.Composition
             return new TrapFloorUndoState(step);
         }
 
+        // N3b: the host's rules state after a turn, on this table's own state objects (TrapFloorSessionStateSnapshot.RestoreInto).
+        public string LoadUndoStateInPlace(ICartridgeUndoState state, bool apply)
+        {
+            if (!(state is TrapFloorUndoState step)) return state == null ? "no rules state was sent" : "the rules state is another game's";
+            string problem = step.Snapshot.RestoreInto(
+                host.trapFloorActivityFeed,
+                host.trapFloorObjectiveState,
+                host.trapFloorCollapseState,
+                host.trapFloorTurnState,
+                host.trapFloorAbilityResolutionState,
+                apply);
+            if (problem == null && apply) host.trapFloorTemplate?.TryArrangeFloor(host.trapFloorTurnState.FloorArrangement); // as a rebuild does
+            return problem;
+        }
+
+        internal HashSet<TabletopObjectId> CollapsedFloorIds()
+        {
+            HashSet<TabletopObjectId> ids = new HashSet<TabletopObjectId>();
+            if (host.trapFloorCollapseState == null) return ids;
+            for (int i = 0; i < host.trapFloorCollapseState.CollapsedFloors.Count; i++) ids.Add(host.trapFloorCollapseState.CollapsedFloors[i].FloorCardId);
+            return ids;
+        }
+
+        /// <summary>
+        /// N3b, a joined computer: after the host's turn outcome was put on this table in place, what replaying the step's
+        /// commands one by one used to show here (a collapsed tile's look, a neutralized Trap, the movement help) and the
+        /// clean-up the turn's end does (a roll or a collapse waiting for its dice never carries into another turn).
+        /// </summary>
+        internal void AfterHostTurnOutcome(HashSet<TabletopObjectId> collapsedBefore, bool turnMoved)
+        {
+            if (turnMoved)
+            {
+                craneGate.Clear(); // P8A batch 4: a roll never carries into another turn
+                craneRollTrapId = TabletopObjectId.Empty;
+                bool floorTurn = host.trapFloorTurnState != null && !host.trapFloorTurnState.IsCurrentFloorFailed
+                    && host.trapFloorTurnState.Phase == TrapFloorTurnPhase.FloorTurn;
+                if (!floorTurn && host.physicalFloorCollapsePending)
+                {
+                    host.physicalFloorCollapsePending = false; // B02: it stops waiting when the floor turn ends
+                    host.physicalFloorCollapseActor = PlayerId.Empty;
+                    ResetCollapsePreview();
+                }
+            }
+
+            if (host.trapFloorCollapseState != null)
+            {
+                for (int i = 0; i < host.trapFloorCollapseState.CollapsedFloors.Count; i++)
+                {
+                    TabletopObjectId tile = host.trapFloorCollapseState.CollapsedFloors[i].FloorCardId;
+                    if (collapsedBefore == null || !collapsedBefore.Contains(tile)) ApplyCollapsedFloorPresentation(tile);
+                }
+            }
+
+            RefreshNeutralizedTrapPresentation();
+            RefreshMovementAssistancePresentation();
+            RefreshTrapFloorStatusUi();
+        }
+
         private sealed class TrapFloorUndoState : ICartridgeUndoState
         {
             private readonly TrapFloorSessionStateSnapshot snapshot;

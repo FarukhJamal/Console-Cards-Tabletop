@@ -79,6 +79,17 @@ namespace ConsoleCards.Application.Authority
             return true;
         }
 
+        /// <summary>
+        /// N3b: a change from the host was only partly put on this table (it failed half way): stale until the host's
+        /// whole table arrives, as after getting back into the room. True when this froze a live table.
+        /// </summary>
+        public bool TableWentApart()
+        {
+            if (Phase != TableLinkPhase.Live) return false;
+            Phase = TableLinkPhase.Resyncing;
+            return true;
+        }
+
         /// <summary>The session ended while this table was joined.</summary>
         public void SessionEnded(MultiplayerLeaveReason reason)
         {

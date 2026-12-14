@@ -289,6 +289,7 @@ namespace ConsoleCards.Tests
             { "TrapFloorFloorfall.cs", 2 },
             { "TrapFloorFloormasterLifecycle.cs", 2 },
             { "TrapFloorRoundOrchestration.cs", 3 },
+            { "SharedTableChanges.cs", 1 }, // N3b: a joined computer takes the host's revision with a turn's outcome
         };
 
         // Presentation code that advances the revision itself, outside a command (spec §10 M6).

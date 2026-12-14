@@ -2108,6 +2108,16 @@ namespace ConsoleCards.Presentation.Composition
 
         internal void AdvanceTrapFloorTurn(bool skipped)
         {
+            // N3b: on the host of a shared table the step runs once and its whole outcome goes to the joined computers as
+            // one change (inside a step already running, a guest's End Turn or a forced step, it just runs).
+            if (host.HasOnline && host.Online.TryRunHostTurn(() => AdvanceTrapFloorTurnHere(skipped),
+                    ConsoleCards.Application.Authority.WholeTableCause.TurnEnd))
+                return;
+            AdvanceTrapFloorTurnHere(skipped);
+        }
+
+        private void AdvanceTrapFloorTurnHere(bool skipped)
+        {
             lastFloorTurnRefusal = null; // P7: set again below only when the game's rule refuses this one
             host.EnsureInitialized();
             if (host.trapFloorTurnState == null || host.trapFloorTurnService == null)

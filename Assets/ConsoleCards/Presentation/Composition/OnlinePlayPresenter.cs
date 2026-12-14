@@ -24,7 +24,7 @@ namespace ConsoleCards.Presentation.Composition
     internal sealed partial class OnlinePlayPresenter
     {
         internal const int MaxMembers = 8;
-        private const int Protocol = 2; // N2a: drawings changes (MsgMarks); a copy without them is refused at its hello
+        private const int Protocol = 3; // N3b: turn outcomes (MsgTurnOutcome); N2a: drawings changes (MsgMarks); an older copy is refused at its hello
         private const float HelloSeconds = 15f;
         private const float LobbyGraceSeconds = 60f;
 
