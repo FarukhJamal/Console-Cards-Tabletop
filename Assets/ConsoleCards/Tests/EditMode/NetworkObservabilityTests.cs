@@ -277,8 +277,8 @@ namespace ConsoleCards.Tests
         // whole-table fallback: classify it in spec §10 (M1–M12), then update this list.
         private static readonly Dictionary<string, int> MarkDirtyCallers = new Dictionary<string, int>
         {
-            { "OnlinePlayPresenter.Table.cs", 5 }, // M5 silent revision, M7 out-of-door acceptance, M8, M9, the forwarding overload
-            { "TableSessionService.cs", 1 },       // M1/M2 marks and toys
+            { "OnlinePlayPresenter.Table.cs", 4 }, // M5 silent revision, M7 out-of-door acceptance, M8, the forwarding overload
+            // M1/M2 (marks and toys, TableSessionService) and M9 (KeepUnsentMarks): N2a, drawings changes (MsgMarks)
             { "TrapFloorCartridge.FloorSetup.cs", 1 }, // M3 floor deal
             { "TrapFloorDevFixtures.cs", 1 },      // M11 development fixtures
         };

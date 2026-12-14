@@ -54,6 +54,7 @@ namespace ConsoleCards.Presentation.Composition
         internal TableMark(TableMarkKind kind, Color colour, float width, Vector3[] points, string text, float yaw,
             TableMarkStyle style = TableMarkStyle.Plain)
         {
+            Id = Guid.NewGuid(); // N2a: the same drawing on every computer (online changes name it by this)
             Kind = kind;
             Style = style;
             Colour = colour;
@@ -63,6 +64,8 @@ namespace ConsoleCards.Presentation.Composition
             Yaw = yaw;
         }
 
+        /// <summary>N2a: this drawing's identity, the same on every computer (a changed toy is a new drawing).</summary>
+        public Guid Id { get; }
         public TableMarkKind Kind { get; }
         public TableMarkStyle Style { get; }
         public Color Colour { get; }
@@ -169,6 +172,8 @@ namespace ConsoleCards.Presentation.Composition
         private static readonly float[] HexGridSizes = { 0.5f, 0.75f, 1f }; // a hexagon's centre to point, per SIZE
         private const int MaximumTableMarks = 400;
         private const int MaximumStrokePoints = 1024;
+        internal const int TableMarkCapacity = MaximumTableMarks; // N2a: the host checks a joined computer's drawings against these
+        internal const int TableMarkPointCapacity = MaximumStrokePoints;
         private const float StrokePointSpacing = 0.04f; // table units between two points of a line
         private const float PenLift = 0.012f; // table units above the surface (pens over highlighters)
         private const float HighlighterLift = 0.008f;

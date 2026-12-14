@@ -1008,9 +1008,11 @@ namespace ConsoleCards.Presentation.Composition
         /// another step is still being made (a die still rolling) nothing is recorded; that step takes the drawings
         /// with it when it lands. False when no step was recorded.
         /// </summary>
-        internal bool RecordTableMarkStep(string description)
+        /// N2a: online, the change goes to the other computers as a drawings change (not the whole table); the host records
+        /// a joined player's change here with that player as <paramref name="by"/> (host-only Undo, OD-3).
+        internal bool RecordTableMarkStep(string description, PlayerId by = default)
         {
-            if (host.HasOnline) host.Online.MarkDirty(); // MP-2: drawings go to the other computers with the table
+            if (host.HasOnline) host.Online.TableMarksChanged(description); // N2a (was MarkDirty: the whole table)
             if (!host.IsInitialized
                 || host.rebuildingFromUndo
                 || host.undoBatchActive
@@ -1021,7 +1023,7 @@ namespace ConsoleCards.Presentation.Composition
                 return false;
             }
 
-            PlayerId actor = host.localPlayerId.IsEmpty ? tableActionActorId : host.localPlayerId;
+            PlayerId actor = !by.IsEmpty ? by : host.localPlayerId.IsEmpty ? tableActionActorId : host.localPlayerId;
             if (actor.IsEmpty) return false;
             AuthoritativeActionAcceptance acceptance = new AuthoritativeActionAcceptance(
                 Math.Max(1L, host.matchState.Revision),

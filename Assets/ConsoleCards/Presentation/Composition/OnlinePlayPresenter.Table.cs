@@ -117,7 +117,7 @@ namespace ConsoleCards.Presentation.Composition
         internal bool IsClientTable => sharedTable && !hosting;
 
         /// <summary>True while another computer's table is being put on this one.</summary>
-        internal bool ApplyingTable => applying;
+        internal bool ApplyingTable => applying || applyingMarks; // N2a: a drawings change from another computer too
 
         private ReplicatedTableAuthority Replicated => host.Replicated;
 
@@ -169,6 +169,7 @@ namespace ConsoleCards.Presentation.Composition
             matchReplaced = false;
             awaitingTable = false;
             host.ClearRemoteStrokes(); // SYNC-1: lines others were drawing go with the shared table
+            ForgetMarksSync(); // N2a
         }
 
         // ---------- starting a game (host) ----------
@@ -505,6 +506,7 @@ namespace ConsoleCards.Presentation.Composition
         {
             if (host.matchState == null) return;
             census.DirtyCycleEnded(); // N1
+            if (hosting) syncedMarks = host.TableMarks; // N2a: every joined computer gets these drawings with it
             if (hosting) BroadcastTable(null, cause);
             else if (!awaitingTable) PushTableToHost(cause);
             lastRevision = host.matchState.Revision;
@@ -1071,7 +1073,7 @@ namespace ConsoleCards.Presentation.Composition
                 host.matchState,
                 rules,
                 null,
-                packet.Snapshot.TableMarks);
+                host.TableMarks); // N2a: drawings come only as checked changes (MsgMarks); a push never replaces them
             packet.Setup.Revision = Math.Max(host.matchState.Revision, packet.Setup.Revision);
             return changes + rulesRefused;
         }
@@ -1144,7 +1146,6 @@ namespace ConsoleCards.Presentation.Composition
             if (setup == null || packet.Snapshot == null) return false;
             bool ok;
             string error = null;
-            TableMarkSet unsentMarks = !hosting && dirty ? host.TableMarks : null; // MARKS-SYNC
             DiagTableApplyBegin(setup); // M0 NET-DIAG: what this computer had open before the whole table rebuilds it
             applying = true;
             applySetup = setup;
@@ -1211,7 +1212,7 @@ namespace ConsoleCards.Presentation.Composition
             mismatches = 0;
             if (host.matchState != null) lastRevision = host.matchState.Revision;
             if (ok && !hosting) LinkTableArrived(); // P8A: the host's whole table is here: play may resume
-            if (ok && unsentMarks != null) KeepUnsentMarks(unsentMarks);
+            if (ok) MarksAfterTable(); // N2a (was MARKS-SYNC KeepUnsentMarks): this computer's unanswered drawings changes
             if (ok && !hosting) Debug.Log($"[Phase] The host's table is shown here (floor {setup.FloorIndex + 1})."); // DIAG-1
             if (ok) CheckOwnSeat("the host's table");
             if (introOnArrival)
@@ -1228,36 +1229,9 @@ namespace ConsoleCards.Presentation.Composition
             return ok;
         }
 
-        // MARKS-SYNC (owner, 2026-11-25: "drawings are erased on turn change"): a drawing made here goes to the host a moment
-        // later with this computer's table. A whole table from the host that came first (End Turn sends one) replaced the
-        // drawings and the unsent one was lost. The drawings this computer had that the host's table lacks are put back and
-        // sent again.
-        private void KeepUnsentMarks(TableMarkSet before)
-        {
-            TableMarkSet now = host.TableMarks;
-            TableMarkSet merged = now;
-            for (int i = 0; i < before.Count; i++)
-            {
-                TableMark mark = before[i];
-                bool there = false;
-                for (int j = 0; j < now.Count && !there; j++) there = SameMark(mark, now[j]);
-                if (!there) merged = merged.With(mark);
-            }
-
-            if (ReferenceEquals(merged, now)) return;
-            Debug.Log($"[Online] {merged.Count - now.Count} drawing(s) made here were not on the host's table yet: kept and sent again.");
-            host.ShowTableMarks(merged);
-            MarkDirty();
-        }
-
-        private static bool SameMark(TableMark a, TableMark b)
-        {
-            if (ReferenceEquals(a, b)) return true;
-            if (a.Kind != b.Kind || a.Points.Length != b.Points.Length || a.Text != b.Text) return false;
-            if (a.Points.Length == 0) return Mathf.Abs(a.Yaw - b.Yaw) < 0.01f;
-            return (a.Points[0] - b.Points[0]).sqrMagnitude < 0.0001f
-                && (a.Points[a.Points.Length - 1] - b.Points[b.Points.Length - 1]).sqrMagnitude < 0.0001f;
-        }
+        // MARKS-SYNC (owner, 2026-11-25: "drawings are erased on turn change") is kept by N2a: a drawing made here is an
+        // intent that waits until the host answers, and a whole table that comes first gets it back on top
+        // (OnlinePlayPresenter.Marks.cs, MarksAfterTable).
 
         private bool BuildFromSetup(OnlineTableSetup setup, out string error)
         {
@@ -1626,6 +1600,7 @@ namespace ConsoleCards.Presentation.Composition
                 case MsgTable:
                 case MsgEndTurn: // AUTH-ET: in order with the sender's commands
                 case MsgBoardGrid: // P-2a: in order with the sender's commands
+                case MsgMarks: // N2a: in order with the sender's commands
                     ReceiveOrdered(member.FromClient, data, member);
                     break;
                 case MsgNeedTable:
@@ -1660,6 +1635,7 @@ namespace ConsoleCards.Presentation.Composition
                 case MsgLevel: // ASSIST-ORDER: in order with the host's commands
                 case MsgBoardGrid: // P-2a
                 case MsgRuleSet: // audit C-6
+                case MsgMarks: // N2a
                     ReceiveOrdered(clientInbox, data, null);
                     break;
                 case MsgRuleVote: // audit C-6
@@ -1758,6 +1734,10 @@ namespace ConsoleCards.Presentation.Composition
                         break;
                     case MsgRuleSet:
                         if (from == null) ClientRoomRules(data); // audit C-6: only the host's counts
+                        break;
+                    case MsgMarks:
+                        if (from != null) HostMarks(from, data); // N2a: an intent, checked by the host
+                        else ClientMarks(data);
                         break;
                 }
             }

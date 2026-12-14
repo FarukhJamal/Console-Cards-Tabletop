@@ -24,7 +24,7 @@ namespace ConsoleCards.Presentation.Composition
     internal sealed partial class OnlinePlayPresenter
     {
         internal const int MaxMembers = 8;
-        private const int Protocol = 1;
+        private const int Protocol = 2; // N2a: drawings changes (MsgMarks); a copy without them is refused at its hello
         private const float HelloSeconds = 15f;
         private const float LobbyGraceSeconds = 60f;
 
@@ -812,7 +812,9 @@ namespace ConsoleCards.Presentation.Composition
 
             if (protocol != HelloProtocol || !string.Equals(version, UnityEngine.Application.version, StringComparison.Ordinal))
             {
-                Kick(connection, $"This room plays version {UnityEngine.Application.version} of the game and yours is {version}: both need the same version.");
+                Kick(connection, protocol != HelloProtocol && string.Equals(version, UnityEngine.Application.version, StringComparison.Ordinal)
+                    ? $"This room's copy of the game plays online differently from yours (network protocol {HelloProtocol}, yours {protocol}): both need the same build."
+                    : $"This room plays version {UnityEngine.Application.version} of the game and yours is {version}: both need the same version.");
                 return;
             }
 
