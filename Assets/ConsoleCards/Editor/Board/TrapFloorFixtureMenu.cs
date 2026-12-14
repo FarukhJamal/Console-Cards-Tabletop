@@ -74,6 +74,27 @@ namespace ConsoleCards.Editor.Board
         [MenuItem(Stage + "Give seat 4/Insurance")] private static void GiveInsurance4() => Debug.Log(TrapFloorDevFixtures.GiveSeatAbility(Object.FindFirstObjectByType<TabletopComposition>(), 3, "Insurance"));
         [MenuItem(Stage + "Give seat 4/Shield")] private static void GiveShield4() => Debug.Log(TrapFloorDevFixtures.GiveSeatAbility(Object.FindFirstObjectByType<TabletopComposition>(), 3, "Shield"));
 
+        // 2026-12-08 (M0, doc 37 §12.8 D2a): the four Action cards, for the Action tests while buying is blocked.
+        [MenuItem(Stage + "Give seat 1/Jump")] private static void GiveJump1() => GiveAbility(0, "Jump");
+        [MenuItem(Stage + "Give seat 1/Run")] private static void GiveRun1() => GiveAbility(0, "Run");
+        [MenuItem(Stage + "Give seat 1/Arm and Disarm")] private static void GiveDisarm1() => GiveAbility(0, "Arm and Disarm");
+        [MenuItem(Stage + "Give seat 1/Safe Search")] private static void GiveSearch1() => GiveAbility(0, "Safe Search");
+        [MenuItem(Stage + "Give seat 2/Jump")] private static void GiveJump2() => GiveAbility(1, "Jump");
+        [MenuItem(Stage + "Give seat 2/Run")] private static void GiveRun2() => GiveAbility(1, "Run");
+        [MenuItem(Stage + "Give seat 2/Arm and Disarm")] private static void GiveDisarm2() => GiveAbility(1, "Arm and Disarm");
+        [MenuItem(Stage + "Give seat 2/Safe Search")] private static void GiveSearch2() => GiveAbility(1, "Safe Search");
+        [MenuItem(Stage + "Give seat 3/Jump")] private static void GiveJump3() => GiveAbility(2, "Jump");
+        [MenuItem(Stage + "Give seat 3/Run")] private static void GiveRun3() => GiveAbility(2, "Run");
+        [MenuItem(Stage + "Give seat 3/Arm and Disarm")] private static void GiveDisarm3() => GiveAbility(2, "Arm and Disarm");
+        [MenuItem(Stage + "Give seat 3/Safe Search")] private static void GiveSearch3() => GiveAbility(2, "Safe Search");
+        [MenuItem(Stage + "Give seat 4/Jump")] private static void GiveJump4() => GiveAbility(3, "Jump");
+        [MenuItem(Stage + "Give seat 4/Run")] private static void GiveRun4() => GiveAbility(3, "Run");
+        [MenuItem(Stage + "Give seat 4/Arm and Disarm")] private static void GiveDisarm4() => GiveAbility(3, "Arm and Disarm");
+        [MenuItem(Stage + "Give seat 4/Safe Search")] private static void GiveSearch4() => GiveAbility(3, "Safe Search");
+
+        private static void GiveAbility(int seatIndex, string cardName) =>
+            Debug.Log(TrapFloorDevFixtures.GiveSeatAbility(Object.FindAnyObjectByType<TabletopComposition>(), seatIndex, cardName));
+
         [MenuItem(Stage + "Put seat 1 pawn on the collapse tile")] private static void Put1() => Debug.Log(TrapFloorDevFixtures.PutSeatPawnOnCollapseTile(Object.FindFirstObjectByType<TabletopComposition>(), 0));
         [MenuItem(Stage + "Put seat 2 pawn on the collapse tile")] private static void Put2() => Debug.Log(TrapFloorDevFixtures.PutSeatPawnOnCollapseTile(Object.FindFirstObjectByType<TabletopComposition>(), 1));
         [MenuItem(Stage + "Put seat 3 pawn on the collapse tile")] private static void Put3() => Debug.Log(TrapFloorDevFixtures.PutSeatPawnOnCollapseTile(Object.FindFirstObjectByType<TabletopComposition>(), 2));

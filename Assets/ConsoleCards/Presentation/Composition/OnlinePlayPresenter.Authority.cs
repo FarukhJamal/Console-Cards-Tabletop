@@ -59,7 +59,7 @@ namespace ConsoleCards.Presentation.Composition
             {
                 dirty = false;
                 matchReplaced = false;
-                SendWholeTable();
+                SendWholeTable(WholeTableCause.TurnEnd);
             }
 
             using (MemoryStream stream = new MemoryStream(48))
@@ -103,7 +103,7 @@ namespace ConsoleCards.Presentation.Composition
                 if (verdict == TrapFloorEndTurnVerdict.NotTurnOwner && host.trapFloorTurnState != null) // TURN-CUE: name whose turn it is
                     refusal = TurnNowText(refusal, host.trapFloorTurnState);
                 SendNotice(member, refusal);
-                SendTable(member);
+                SendTable(member, WholeTableCause.CommandRefused);
                 return;
             }
 
@@ -131,7 +131,7 @@ namespace ConsoleCards.Presentation.Composition
             if (!moved) SendNotice(member, host.TrapFloorGame.lastFloorTurnRefusal ?? "The host could not end the turn yet: a step is still waiting (see the table).");
             dirty = false;
             matchReplaced = false;
-            SendWholeTable(); // everyone, the sender too, gets the host's table
+            SendWholeTable(WholeTableCause.TurnEnd); // everyone, the sender too, gets the host's table
         }
 
         // HOST-FORCE (owner, 2026-11-26): No soft-locks (timeouts, host force/skip, checkpoints). The host runs one step for
@@ -153,7 +153,7 @@ namespace ConsoleCards.Presentation.Composition
 
             dirty = false;
             matchReplaced = false;
-            SendWholeTable();
+            SendWholeTable(WholeTableCause.HostForced);
             return true;
         }
 

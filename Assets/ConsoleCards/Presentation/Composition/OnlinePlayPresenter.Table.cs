@@ -392,7 +392,7 @@ namespace ConsoleCards.Presentation.Composition
             if (host.localPlayerId.Value == myPlayer || !seatPlayers.Contains(myPlayer)) return;
             Debug.Log($"[Online] This computer showed another seat than its own ({why}): asking for the host's table to deal it again.");
             rebuildForSeat = true;
-            RequestTable("this computer's seat was wrong");
+            RequestTable("this computer's seat was wrong", WholeTableCause.SeatMismatch);
         }
 
         // ---------- every frame ----------
@@ -407,10 +407,10 @@ namespace ConsoleCards.Presentation.Composition
                 if (clientInbox.GapSince >= 0f && now - clientInbox.GapSince > GapSeconds)
                 {
                     SkipGap(clientInbox, null);
-                    RequestTable("some changes did not arrive");
+                    RequestTable("some changes did not arrive", WholeTableCause.GapSkip);
                 }
 
-                if (awaitingTable && now - lastTableRequest > TableRequestRepeatSeconds) RequestTable("still waiting for the table");
+                if (awaitingTable && now - lastTableRequest > TableRequestRepeatSeconds) RequestTable("still waiting for the table", WholeTableCause.StillWaiting);
             }
             else
             {
@@ -419,23 +419,23 @@ namespace ConsoleCards.Presentation.Composition
                     Member member = members[i];
                     if (member.IsHost || member.FromClient.GapSince < 0f || now - member.FromClient.GapSince <= GapSeconds) continue;
                     SkipGap(member.FromClient, member);
-                    SendTable(member);
+                    SendTable(member, WholeTableCause.GapSkip);
                 }
             }
 
             if (session.State != MultiplayerSessionState.InRoom) return; // getting back in: nothing goes out meanwhile
             // A change outside the command door that raised no event (a game's round step): the table is sent.
-            if (host.matchState != null && host.matchState.Revision != lastRevision) MarkDirty();
+            if (host.matchState != null && host.matchState.Revision != lastRevision) MarkDirtyFrom(NetSyncCensus.SilentRevisionKind);
             if (matchReplaced)
             {
                 matchReplaced = false;
                 dirty = false;
-                SendWholeTable();
+                SendWholeTable(WholeTableCause.MatchReplaced);
             }
             else if (dirty && now - dirtyAt >= PushDelaySeconds)
             {
                 dirty = false;
-                SendWholeTable();
+                SendWholeTable(WholeTableCause.DirtyChange);
             }
 
             if (now >= nextPoseAt)
@@ -474,7 +474,7 @@ namespace ConsoleCards.Presentation.Composition
             if (host.CommandIds.IsRunning(acceptance.CommandId.Value)) return; // a command: it is sent as one
             if (Replicated.Replaying) return; // the computer that made the change sends what follows from it
             if (!host.IsPlayerOnThisComputer(acceptance.ActorPlayerId)) return; // that seat's computer sends it
-            MarkDirty();
+            MarkDirtyFrom((int)acceptance.Kind); // N1 census: which action kind came outside the door
         }
 
         /// <summary>After each command (made here or replayed): the table's revision is where the commands left it.</summary>
@@ -484,18 +484,29 @@ namespace ConsoleCards.Presentation.Composition
         }
 
         /// <summary>A change that is not a command (a drawing, a game step): the whole table is sent a moment later.</summary>
-        internal void MarkDirty()
+        /// N1: the caller's file and line are filled in by the compiler (no allocation) for the census (spec §10).
+        internal void MarkDirty(
+            [System.Runtime.CompilerServices.CallerFilePath] string callerFile = "",
+            [System.Runtime.CompilerServices.CallerLineNumber] int callerLine = 0) =>
+            MarkDirtyFrom(NetSyncCensus.NoKind, callerFile, callerLine);
+
+        private void MarkDirtyFrom(
+            int censusKind,
+            [System.Runtime.CompilerServices.CallerFilePath] string callerFile = "",
+            [System.Runtime.CompilerServices.CallerLineNumber] int callerLine = 0)
         {
+            CensusDirty(callerFile, callerLine, censusKind); // N1 (test builds with netdiag.txt only)
             if (!sharedTable || applying || dirty) return;
             dirty = true;
             dirtyAt = Time.unscaledTime;
         }
 
-        private void SendWholeTable()
+        private void SendWholeTable(WholeTableCause cause)
         {
             if (host.matchState == null) return;
-            if (hosting) BroadcastTable(null);
-            else if (!awaitingTable) PushTableToHost();
+            census.DirtyCycleEnded(); // N1
+            if (hosting) BroadcastTable(null, cause);
+            else if (!awaitingTable) PushTableToHost(cause);
             lastRevision = host.matchState.Revision;
         }
 
@@ -534,6 +545,7 @@ namespace ConsoleCards.Presentation.Composition
                     awaitingHostDice[thrown.Context.Id] = Time.unscaledTime;
                 }
 
+                DiagCommandSent(command); // NET-DIAG
                 SendOrderedToHost(MsgCommand, payload);
             }
         }
@@ -563,7 +575,7 @@ namespace ConsoleCards.Presentation.Composition
                 {
                     for (int i = 0; i < late.Count; i++) awaitingHostDice.Remove(late[i]);
                     Debug.LogWarning("[Authority] The host's die result did not come back in time; asking for the table.");
-                    RequestTable("a die result from the host did not come back");
+                    RequestTable("a die result from the host did not come back", WholeTableCause.DieResultMissing);
                 }
 
                 return awaitingHostDice.Count > 0;
@@ -584,7 +596,7 @@ namespace ConsoleCards.Presentation.Composition
             CommandContext context = Replicated.ContextOf(command);
             if (member.Player == Guid.Empty || context.RequestedByPlayerId.Value != member.Player)
             {
-                SendTable(member); // a watcher, or a seat that is not theirs: their table is set right
+                SendTable(member, WholeTableCause.CommandRefused); // a watcher, or a seat that is not theirs: their table is set right
                 return;
             }
 
@@ -630,7 +642,7 @@ namespace ConsoleCards.Presentation.Composition
                     if (SendPieceCorrection(member, refusedHold.ObjectId)) return;
                 }
 
-                if (refusalReconciliation.SendsTable(member.Player, command, Time.unscaledTime)) SendTable(member);
+                if (refusalReconciliation.SendsTable(member.Player, command, Time.unscaledTime)) SendTable(member, WholeTableCause.CommandRefused);
                 return;
             }
 
@@ -648,7 +660,7 @@ namespace ConsoleCards.Presentation.Composition
                 catch (Exception exception)
                 {
                     Debug.LogWarning($"[Authority] The host's die result could not be sent ({exception.Message}); the throw is refused.");
-                    SendTable(member);
+                    SendTable(member, WholeTableCause.CommandRefused);
                     return;
                 }
             }
@@ -689,7 +701,7 @@ namespace ConsoleCards.Presentation.Composition
                     LogReplayRefused(command, outcome, sendTable
                         ? $"sending {member.Name} the host's whole table"
                         : "a piece settling on its own: no whole table this time (one went to them in the last few seconds)"); // PHY-5
-                    if (sendTable) SendTable(member); // it did not fit the host's table: theirs is set right
+                    if (sendTable) SendTable(member, WholeTableCause.CommandRefused); // it did not fit the host's table: theirs is set right
                     break;
                 }
             }
@@ -732,6 +744,7 @@ namespace ConsoleCards.Presentation.Composition
             writer.Write(payload);
             SendPrepared(member);
             pieceCorrectionsSent++;
+            diagPieceFixes++; // NET-DIAG
             if (pieceCorrectionsSent == 1 || pieceCorrectionsSent % 20 == 0)
                 Debug.Log($"[Online] Sent {member.Name} the host's record of a refused piece instead of the whole table ({pieceCorrectionsSent} so far).");
             return true;
@@ -744,11 +757,12 @@ namespace ConsoleCards.Presentation.Composition
             object read = TableWire.Read(message, 9, message.Length - 9, false);
             if (!(read is PieceCorrection correction) || !correction.ApplyTo(host.matchState))
             {
-                RequestTable("a piece the host set right is not loose here");
+                RequestTable("a piece the host set right is not loose here", WholeTableCause.PieceMissing);
                 return;
             }
 
             host.PresentAcceptedObject(correction.ObjectId);
+            diagPieceFixes++; // NET-DIAG
             Debug.Log($"[Online] The host set one piece right ({correction.State.Mode}); the rest of the table is unchanged.");
         }
 
@@ -827,12 +841,13 @@ namespace ConsoleCards.Presentation.Composition
             ReplayOutcome outcome = ReplayOutcome.Unknown;
             host.RunWithCardSlide(AbilityCardMovedBy(command), () => (outcome = Replicated.Replay(command)) == ReplayOutcome.Accepted);
             host.TrapFloorGame.AnnounceOutChanges(outBefore);
+            if (outcome == ReplayOutcome.AlreadyApplied) DiagCommandConfirmed(command); // NET-DIAG
             if (outcome == ReplayOutcome.AlreadyApplied && command is CommitPhysicalObjectCommand own)
                 TakeHostDieResult(own); // AUTH-DICE: our own throw came back; a rules die shows the host's result
             if (outcome == ReplayOutcome.Rejected || outcome == ReplayOutcome.Unknown)
             {
                 LogReplayRefused(command, outcome, "asking the host for the whole table");
-                RequestTable("a change from the host did not fit this table");
+                RequestTable("a change from the host did not fit this table", WholeTableCause.ReplayFailed);
             }
         }
 
@@ -841,6 +856,7 @@ namespace ConsoleCards.Presentation.Composition
         // seat it came from and the handler's own result (a status or error code). No card identity, no table contents.
         private void LogReplayRefused(object command, ReplayOutcome outcome, string next)
         {
+            diagReplayRefused++; // NET-DIAG
             CommandContext context = Replicated.ContextOf(command);
             string id = context.Id.IsEmpty ? "none" : context.Id.Value.ToString("N").Substring(0, 8);
             string reason = outcome == ReplayOutcome.Unknown
@@ -938,7 +954,7 @@ namespace ConsoleCards.Presentation.Composition
         private bool IsWatcher(Member member) =>
             sharedTable && member != null && !member.IsHost && member.Player == Guid.Empty;
 
-        private void SendTable(Member member)
+        private void SendTable(Member member, WholeTableCause cause)
         {
             if (IsWatcher(member))
             {
@@ -950,6 +966,7 @@ namespace ConsoleCards.Presentation.Composition
 
             byte[] payload = TablePayload();
             if (payload == null || !member.Connected || member.Connection < 0) return;
+            DiagTableOut(payload.Length, false, cause); // NET-DIAG
             BeginOrdered(MsgTable);
             writer.Write(payload);
             Flush();
@@ -958,11 +975,12 @@ namespace ConsoleCards.Presentation.Composition
             SendRulebookSpot(member); // BOOK-SYNC-2: and where the table's rulebook lies
         }
 
-        private void BroadcastTable(Member except)
+        private void BroadcastTable(Member except, WholeTableCause cause)
         {
             if (!AnyClientConnected(except)) return;
             byte[] payload = TablePayload();
             if (payload == null) return;
+            DiagTableOut(payload.Length, false, cause); // NET-DIAG
             BeginOrdered(MsgTable);
             writer.Write(payload);
             BroadcastPrepared(except);
@@ -983,10 +1001,12 @@ namespace ConsoleCards.Presentation.Composition
 
         private bool resetReadyAfterTable;
 
-        private void PushTableToHost()
+        private void PushTableToHost(WholeTableCause cause)
         {
             byte[] payload = TablePayload();
-            if (payload != null) SendOrderedToHost(MsgTable, payload);
+            if (payload == null) return;
+            DiagTableOut(payload.Length, true, cause); // NET-DIAG
+            SendOrderedToHost(MsgTable, payload);
         }
 
         // A joined computer's table (after a game step it made): the host takes it and sends it to the others.
@@ -996,7 +1016,7 @@ namespace ConsoleCards.Presentation.Composition
             if (member == null || member.Player == Guid.Empty)
             {
                 // AUTH-1 (authority audit, 2026-11-05): a computer that only watches never replaces the table.
-                if (member != null) SendTable(member);
+                if (member != null) SendTable(member, WholeTableCause.PushRejected);
                 return;
             }
 
@@ -1004,19 +1024,20 @@ namespace ConsoleCards.Presentation.Composition
             if (packet == null || packet.Setup == null) return;
             if (host.matchState == null || packet.Setup.MatchId != host.matchState.Id.Value)
             {
-                SendTable(member); // made on an older table
+                SendTable(member, WholeTableCause.PushRejected); // made on an older table
                 return;
             }
 
+            DiagTableIn(message.Length); // M0 NET-DIAG: a guest's push counts as a table in on the host too
             int ignored = KeepHostPieces(packet, member); // AUTH-PUSH
             if (ApplyPacket(packet))
             {
-                BroadcastTable(member);
-                if (ignored > 0) SendTable(member); // its pieces are set back to the host's
+                BroadcastTable(member, WholeTableCause.PushRelay);
+                if (ignored > 0) SendTable(member, WholeTableCause.PieceRestore); // its pieces are set back to the host's
             }
             else
             {
-                SendTable(member);
+                SendTable(member, WholeTableCause.PushRejected);
             }
         }
 
@@ -1087,6 +1108,7 @@ namespace ConsoleCards.Presentation.Composition
 
         private void ClientTable(byte[] message)
         {
+            DiagTableIn(message.Length); // NET-DIAG
             OnlineTablePacket packet = TableWire.Read(message, 9, message.Length - 9, true) as OnlineTablePacket;
             if (packet == null || packet.Setup == null) return;
             if (!HasContentFor(packet))
@@ -1123,6 +1145,7 @@ namespace ConsoleCards.Presentation.Composition
             bool ok;
             string error = null;
             TableMarkSet unsentMarks = !hosting && dirty ? host.TableMarks : null; // MARKS-SYNC
+            DiagTableApplyBegin(setup); // M0 NET-DIAG: what this computer had open before the whole table rebuilds it
             applying = true;
             applySetup = setup;
             try
@@ -1177,6 +1200,7 @@ namespace ConsoleCards.Presentation.Composition
             }
 
             Replicated.ForgetAppliedCommands();
+            DiagTableApplyEnd(ok); // M0 NET-DIAG
             awaitingHostDice.Clear(); // AUTH-DICE: the table now holds the host's results
             dirty = false;
             matchReplaced = false;
@@ -1358,11 +1382,12 @@ namespace ConsoleCards.Presentation.Composition
             }
         }
 
-        private void RequestTable(string reason)
+        private void RequestTable(string reason, WholeTableCause cause)
         {
             if (hosting || session == null) return;
             float now = Time.unscaledTime;
             if (awaitingTable && now - lastTableRequest < TableRequestRepeatSeconds) return;
+            census.NoteTableRequested(cause); // N1
             awaitingTable = true;
             lastTableRequest = now;
             Debug.Log($"[Online] Asking the host for the whole table ({reason}).");
@@ -1400,7 +1425,7 @@ namespace ConsoleCards.Presentation.Composition
                 if (++mismatches >= 2)
                 {
                     mismatches = 0;
-                    RequestTable("this computer is on another floor or table than the host");
+                    RequestTable("this computer is on another floor or table than the host", WholeTableCause.FloorMismatch);
                 }
 
                 return;
@@ -1412,10 +1437,11 @@ namespace ConsoleCards.Presentation.Composition
                 return;
             }
 
+            diagHashMismatches++; // NET-DIAG
             if (++mismatches >= 2)
             {
                 mismatches = 0;
-                RequestTable("this table differed from the host's");
+                RequestTable("this table differed from the host's", WholeTableCause.HashMismatch);
             }
         }
 
@@ -1481,6 +1507,7 @@ namespace ConsoleCards.Presentation.Composition
         {
             LocalPhysicalObjectAuthority physics = host.physicalAuthority;
             if (physics == null || !sharedTable || applying) return;
+            DiagPoses(Time.unscaledTime); // NET-DIAG
             BinaryReader reader = Reader(message);
             reader.ReadByte();
             int count = Math.Min((int)reader.ReadByte(), MaxPoses);
@@ -1511,6 +1538,7 @@ namespace ConsoleCards.Presentation.Composition
         {
             LocalPhysicalObjectAuthority physics = host.physicalAuthority;
             if (physics == null || !sharedTable || applying || host.matchState == null) return;
+            DiagPoses(Time.unscaledTime); // NET-DIAG
             PlayerId sender = member == null || member.Player == Guid.Empty ? PlayerId.Empty : new PlayerId(member.Player);
             int kept = 0;
             try
@@ -1601,7 +1629,7 @@ namespace ConsoleCards.Presentation.Composition
                     ReceiveOrdered(member.FromClient, data, member);
                     break;
                 case MsgNeedTable:
-                    if (sharedTable) SendTable(member);
+                    if (sharedTable) SendTable(member, WholeTableCause.ResyncRequest);
                     break;
                 case MsgPoses:
                     HostRelayPoses(member, data); // PHY-6: only the poses this connection's player may stream
@@ -1674,6 +1702,7 @@ namespace ConsoleCards.Presentation.Composition
         // A message that never came: carry on from the next one (the whole table follows).
         private void SkipGap(Inbox box, Member from)
         {
+            diagGapSkips++; // NET-DIAG
             box.GapSince = -1f;
             if (box.Early.Count == 0) return;
             long first = long.MaxValue;
@@ -1699,7 +1728,12 @@ namespace ConsoleCards.Presentation.Composition
                 switch (data[0])
                 {
                     case MsgCommand:
-                        if (from != null) HostCommand(from, data);
+                        if (from != null)
+                        {
+                            long diagStart = System.Diagnostics.Stopwatch.GetTimestamp(); // M0 NET-DIAG: host stage of a confirm
+                            HostCommand(from, data);
+                            DiagHostCommand(diagStart);
+                        }
                         else ClientCommand(data);
                         break;
                     case MsgTable:
@@ -1730,8 +1764,8 @@ namespace ConsoleCards.Presentation.Composition
             catch (Exception exception)
             {
                 Debug.LogWarning($"[Online] A change could not be used here: {exception.Message}");
-                if (from != null) SendTable(from);
-                else RequestTable("a change could not be used");
+                if (from != null) SendTable(from, WholeTableCause.ReadFailed);
+                else RequestTable("a change could not be used", WholeTableCause.ReadFailed);
             }
         }
 

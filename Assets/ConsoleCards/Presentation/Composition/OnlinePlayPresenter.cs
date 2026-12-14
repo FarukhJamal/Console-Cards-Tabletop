@@ -164,6 +164,7 @@ namespace ConsoleCards.Presentation.Composition
         {
             public int Connection;
             public byte[] Data;
+            public float At; // M0 NET-DIAG: when it arrived (the wait in the inbox is one stage of a confirm)
         }
 
         private sealed class Inbox
@@ -605,7 +606,7 @@ namespace ConsoleCards.Presentation.Composition
         private void OnMessageReceived(int connection, byte[] data)
         {
             if (data == null || data.Length == 0) return;
-            inbox.Enqueue(new Incoming { Connection = connection, Data = data });
+            inbox.Enqueue(new Incoming { Connection = connection, Data = data, At = Time.unscaledTime });
         }
 
         /// <summary>Every frame, from the table's Update: messages, the room's timers and the table's sync.</summary>
@@ -617,6 +618,7 @@ namespace ConsoleCards.Presentation.Composition
             while (inbox.Count > 0 && budget-- > 0 && !host.rebuildingFromUndo && !Replicated.InsideCommand)
             {
                 Incoming message = inbox.Dequeue();
+                DiagInboxWait(now - message.At); // M0 NET-DIAG
                 try
                 {
                     if (hosting) HostRead(message.Connection, message.Data);
@@ -625,7 +627,7 @@ namespace ConsoleCards.Presentation.Composition
                 catch (Exception exception)
                 {
                     Debug.LogWarning($"[Online] A message could not be read: {exception.Message}");
-                    if (!hosting && sharedTable) RequestTable("a message could not be read");
+                    if (!hosting && sharedTable) RequestTable("a message could not be read", WholeTableCause.ReadFailed);
                 }
             }
 
@@ -669,6 +671,8 @@ namespace ConsoleCards.Presentation.Composition
             TickTable(now);
             TickLink(now); // P8A
             TickPrivate(); // PRIVACY-P4 (private development session only)
+            TickNetDiagnostics(now); // NET-DIAG (test builds with netdiag.txt only)
+            TickLinks(now); // N1: link figures for the ping (timers; [NetDiag] lines only with netdiag.txt)
         }
 
         private int sentAssist = -1;
@@ -714,7 +718,11 @@ namespace ConsoleCards.Presentation.Composition
             Member member = MemberAt(connection);
             if (member == null) return; // no hello yet
             NoteHeardFrom(member, type); // audit T-3
-            if (type == MsgAlive) return;
+            if (type == MsgAlive)
+            {
+                HostAlive(member, data); // N1: echo for the application round trip
+                return;
+            }
             if (IsPrivateMessage(type))
             {
                 HostReadPrivate(member, type, data); // PRIVACY-P4
@@ -881,7 +889,7 @@ namespace ConsoleCards.Presentation.Composition
             if (privateHosting) SendPrivatePackage(member); // PRIVACY-P4: its own package (join, rejoin, late join), never the table
             if (sharedTable)
             {
-                SendTable(member);
+                SendTable(member, WholeTableCause.Join);
                 host.ShowMessage(back
                     ? $"{member.Name} is back."
                     : member.Player == Guid.Empty ? $"{member.Name} joined and is watching." : $"{member.Name} joined and plays an open seat.");
@@ -933,6 +941,12 @@ namespace ConsoleCards.Presentation.Composition
                     break;
                 case MsgNotice:
                     ReadNotice(data);
+                    break;
+                case MsgAliveEcho: // N1
+                    ReadAliveEcho(data);
+                    break;
+                case MsgLinks: // N1
+                    ReadLinks(data);
                     break;
                 case MsgRoomClosing:
                     if (hosting) break; // NO-TAKEOVER: every guest leaves when the host closes the room

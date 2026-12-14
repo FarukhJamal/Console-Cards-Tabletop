@@ -26,6 +26,9 @@ namespace ConsoleCards.Networking
             UnityEngine.Application.quitting += LeaveOnQuit;
             UnityEngine.Application.wantsToQuit -= AskToQuit;
             UnityEngine.Application.wantsToQuit += AskToQuit;
+            // NET-DIAG (doc 37 §9): test-only network diagnostics, development builds and the Editor only.
+            if (Debug.isDebugBuild && NetDiagnosticsSwitch.Load(System.IO.Path.GetDirectoryName(UnityEngine.Application.dataPath)))
+                Debug.Log($"[NetDiag] On ({NetDiagnosticsSwitch.FileName} found): {NetDiagnosticsSwitch.Describe()}.");
         }
 
         // P7 (found live, 2026-11-08): when the window closes, Fusion's own NetworkRunner.OnApplicationQuit shuts the

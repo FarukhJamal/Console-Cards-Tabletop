@@ -102,6 +102,15 @@ namespace ConsoleCards.Application.Authority
         /// <summary>This computer's connection in the room (-1 when not in one).</summary>
         int LocalConnection { get; }
 
+        /// <summary>
+        /// N1: the transport's round trip in seconds. The host asks about a guest's connection; a guest gets its own to the
+        /// host (the connection is ignored). Relayed: the link goes through the cloud relay. False when not known yet.
+        /// </summary>
+        bool TryGetRoundTrip(int connection, out float seconds, out bool relayed);
+
+        /// <summary>N1, host only: whether the room's session is valid in the cloud right now (true when not hosting).</summary>
+        bool HostSessionValid { get; }
+
         /// <summary>Raised on the main thread whenever <see cref="State"/>, <see cref="Status"/> or the room list changes.</summary>
         event Action Changed;
 

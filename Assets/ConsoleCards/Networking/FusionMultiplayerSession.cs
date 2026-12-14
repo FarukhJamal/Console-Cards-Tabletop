@@ -374,6 +374,51 @@ namespace ConsoleCards.Networking
 
         private ReliableKey NextKey() => ReliableKey.FromInts(++reliableCounter, ProtocolVersion, 0, 0);
 
+        // N1: Fusion's transport round trip (GetPlayerRtt, seconds; it includes the other computer's processing time).
+        public bool TryGetRoundTrip(int connection, out float seconds, out bool relayed)
+        {
+            seconds = 0f;
+            relayed = false;
+            NetworkRunner current = runner;
+            if (current == null || !current.IsRunning || state != MultiplayerSessionState.InRoom) return false;
+            try
+            {
+                double rtt;
+                if (current.IsServer)
+                {
+                    PlayerRef player = PlayerRef.FromEncoded(connection);
+                    if (player == current.LocalPlayer) return false;
+                    rtt = current.GetPlayerRtt(player);
+                    relayed = current.GetPlayerConnectionType(player) == ConnectionType.Relayed;
+                }
+                else
+                {
+                    if (!current.IsConnectedToServer) return false;
+                    rtt = current.GetPlayerRtt(current.LocalPlayer);
+                    relayed = current.CurrentConnectionType == ConnectionType.Relayed;
+                }
+
+                if (rtt <= 0d) return false;
+                seconds = (float)rtt;
+                return true;
+            }
+            catch (Exception)
+            {
+                return false; // a player that just left: no figure this time
+            }
+        }
+
+        // N1: the host's room session as Fusion reports it (an UNVERIFIED room-loss signal, doc 37 H-E1).
+        public bool HostSessionValid
+        {
+            get
+            {
+                NetworkRunner current = runner;
+                if (current == null || !current.IsRunning || !current.IsServer) return true;
+                return current.SessionInfo != null && current.SessionInfo.IsValid;
+            }
+        }
+
         // ---------- leaving ----------
 
         public void Disconnect()
@@ -401,6 +446,7 @@ namespace ConsoleCards.Networking
             NetworkRunner created = holder.AddComponent<NetworkRunner>();
             created.ProvideInput = false;
             created.AddCallbacks(this);
+            if (NetDiagnosticsSwitch.Enabled) holder.AddComponent<NetDiagnosticsProbe>().Watch(created); // NET-DIAG
             runner = created;
             return created;
         }
@@ -477,7 +523,7 @@ namespace ConsoleCards.Networking
 
         private static NetworkProjectConfig RoomConfig()
         {
-            if (roomConfig != null) return roomConfig;
+            if (roomConfig != null) return NetDiagnosticsProbe.ApplyConditions(roomConfig); // NET-DIAG: test builds only
             try
             {
                 NetworkProjectConfig copy = NetworkProjectConfig.Deserialize(NetworkProjectConfig.Serialize(NetworkProjectConfig.Global));
@@ -489,7 +535,7 @@ namespace ConsoleCards.Networking
                 Debug.LogWarning("[Online] The room's network settings could not be prepared; the defaults are used: " + exception.Message);
             }
 
-            return roomConfig;
+            return NetDiagnosticsProbe.ApplyConditions(roomConfig); // NET-DIAG: test builds only
         }
 
         private static FusionAppSettings Settings(string fixedRegion)
@@ -743,12 +789,14 @@ namespace ConsoleCards.Networking
         void INetworkRunnerCallbacks.OnPlayerJoined(NetworkRunner sender, PlayerRef player)
         {
             if (sender != runner || !sender.IsServer || player == sender.LocalPlayer) return;
+            if (NetDiagnosticsSwitch.Enabled) Debug.Log($"[NetDiag] session: connection {player.RawEncoded} joined (tick {NetDiagnosticsSwitch.Tick})."); // M0
             Raise(ConnectionJoined, player.RawEncoded);
         }
 
         void INetworkRunnerCallbacks.OnPlayerLeft(NetworkRunner sender, PlayerRef player)
         {
             if (sender != runner || !sender.IsServer || player == sender.LocalPlayer) return;
+            if (NetDiagnosticsSwitch.Enabled) Debug.Log($"[NetDiag] session: connection {player.RawEncoded} left (tick {NetDiagnosticsSwitch.Tick})."); // M0
             Raise(ConnectionLeft, player.RawEncoded);
         }
 
@@ -784,7 +832,10 @@ namespace ConsoleCards.Networking
         void INetworkRunnerCallbacks.OnReliableDataProgress(NetworkRunner sender, PlayerRef player, ReliableKey key, float progress) { }
         void INetworkRunnerCallbacks.OnInput(NetworkRunner sender, NetworkInput input) { }
         void INetworkRunnerCallbacks.OnInputMissing(NetworkRunner sender, PlayerRef player, NetworkInput input) { }
-        void INetworkRunnerCallbacks.OnConnectedToServer(NetworkRunner sender) { }
+        void INetworkRunnerCallbacks.OnConnectedToServer(NetworkRunner sender)
+        {
+            if (NetDiagnosticsSwitch.Enabled) Debug.Log($"[NetDiag] session: connected to the host ({sender.CurrentConnectionType})."); // M0
+        }
         void INetworkRunnerCallbacks.OnCustomAuthenticationResponse(NetworkRunner sender, Dictionary<string, object> data) { }
         void INetworkRunnerCallbacks.OnHostMigration(NetworkRunner sender, HostMigrationToken hostMigrationToken) { }
         void INetworkRunnerCallbacks.OnSceneLoadDone(NetworkRunner sender) { }

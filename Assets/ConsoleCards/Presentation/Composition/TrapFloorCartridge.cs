@@ -490,18 +490,27 @@ namespace ConsoleCards.Presentation.Composition
                 || !host.trapFloorTemplate.GameDefinition.TryGetCard(
                     host.pendingPurchaseDefinitionStableId,
                     out CardDefinitionData purchasedDefinition))
-                return false;
+                return DiagPaymentNotReady(selectedCardIds, "no card is being bought here any more (the pick was cleared)");
 
             TrapFloorPlayerSetupDefinition player = GetAssistedTrapFloorPlayerSetup();
             if (!host.matchState.Containers.TryGetValue(player.HandContainerId, out ContainerState hand))
-                return false;
+                return DiagPaymentNotReady(selectedCardIds, "the buyer's hand was not found");
             for (int i = 0; i < selectedCardIds.Count; i++)
-                if (!hand.Contains(selectedCardIds[i])) return false;
-            return new ControllerInputCostEvaluator().EvaluateExact(
+                if (!hand.Contains(selectedCardIds[i])) return DiagPaymentNotReady(selectedCardIds, "a chosen card is not in that hand any more");
+            bool canPay = new ControllerInputCostEvaluator().EvaluateExact(
                 host.matchState,
                 selectedCardIds,
                 purchasedDefinition.InputCost,
                 host.trapFloorTemplate.GameDefinition).CanPay;
+            return canPay || DiagPaymentNotReady(selectedCardIds, "the chosen cards do not pay that cost exactly");
+        }
+
+        // M0 NET-DIAG (doc 37 §11 C): why the payment button stays off, once a full selection is made. Always false.
+        private static bool DiagPaymentNotReady(IReadOnlyList<TabletopObjectId> selectedCardIds, string why)
+        {
+            if (ConsoleCards.Application.Authority.NetDiagnosticsSwitch.Enabled && selectedCardIds != null && selectedCardIds.Count > 0)
+                Debug.Log($"[NetDiag] payment not ready with {selectedCardIds.Count} card(s) chosen: {why}.");
+            return false;
         }
 
         internal void ConfirmFocusedPurchasePayment(

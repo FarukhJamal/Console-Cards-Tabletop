@@ -77,6 +77,9 @@ namespace ConsoleCards.Presentation.Composition
         /// <summary>True when online play has been opened in this run (the presenter exists).</summary>
         internal bool HasOnline => online != null;
 
+        /// <summary>N1: each player's link figures for a ping view (null until online play is opened).</summary>
+        public INetworkLinkStatusSource NetworkLinks => online?.Links;
+
         /// <summary>True while this table is shared with other computers.</summary>
         internal bool IsOnlineTable => online != null && online.TableShared;
 

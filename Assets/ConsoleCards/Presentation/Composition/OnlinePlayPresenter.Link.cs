@@ -72,7 +72,7 @@ namespace ConsoleCards.Presentation.Composition
             link.BackInRoom();
             LogLink("back in the room: waiting for the host's table");
             ShowLinkState();
-            RequestTable("back in the room after a lost connection");
+            RequestTable("back in the room after a lost connection", WholeTableCause.Reconnected);
         }
 
         private void LinkTableArrived()

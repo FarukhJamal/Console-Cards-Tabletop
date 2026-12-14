@@ -760,7 +760,7 @@ namespace ConsoleCards.Presentation.Composition
                 host.ShowNotice("The host's cards are here.");
                 rebuildForSeat = true;
                 awaitingTable = false;
-                RequestTable("the host's cards arrived");
+                RequestTable("the host's cards arrived", ConsoleCards.Application.Authority.WholeTableCause.ContentArrived);
             }
 
             if (waitingForContent != null && waitingForContent.Setup != null && waitingForContent.Setup.ContentHash == roomContentHash)

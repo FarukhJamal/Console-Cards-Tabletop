@@ -533,6 +533,8 @@ namespace ConsoleCards.Presentation.Interaction
             bool sampleDeliberateRotation = held && stateHeld && deliberateRotationPending;
             bool preserveHeldAnchor = held && hasPointerAnchor;
             Vector3 heldAnchorWorld = preserveHeldAnchor ? GrabAnchorWorld() : Vector3.zero;
+            if (!stateHeld && !held) NoteRemoteSnap(state); // NET-DIAG (doc 37 R1), before the jump below
+            int diagFaceBefore = DiagDieFaceBeforeRest(state); // M0 NET-DIAG: -1 unless a die comes to rest here (diagnostics on)
             applied = state;
             if (gliding && body != null) body.detectCollisions = glideRestoreCollisions; // P7 (s158): see GlideFrom
             gliding = false; // a newly accepted pose wins over a running glide
@@ -556,6 +558,7 @@ namespace ConsoleCards.Presentation.Interaction
                 heldBaseRotation = body.rotation;
             }
             transform.SetPositionAndRotation(body.position, body.rotation);
+            if (diagFaceBefore >= 0) NoteDieRest(state, diagFaceBefore); // M0 NET-DIAG
             held = stateHeld;
 
             // TTS-FEEL: held bodies stay DYNAMIC (gravity off). Only user-locked objects are kinematic.
@@ -588,6 +591,87 @@ namespace ConsoleCards.Presentation.Interaction
             dynamicFrames = 0;
             restTimer = 0f;
             RecordAcceptedPose(state);
+        }
+
+        // NET-DIAG (doc 37 R1, test-only use): how far a piece that was moving here under another computer's control jumps
+        // when that computer's accepted state lands, and whether a die resting here showed another face than the one its
+        // controller reported. Counted only at those events; read and cleared by the [NetDiag] table line.
+        private static int remoteSnaps;
+        private static float remoteSnapSum;
+        private static float remoteSnapLargest;
+        private static int remoteFaceChanges;
+
+        private void NoteRemoteSnap(PhysicalObjectState state)
+        {
+            if (body == null || authority == null || applied == null || applied.Mode != PhysicalObjectMode.Dynamic
+                || authority.ControlsHere(state))
+            {
+                return;
+            }
+
+            float jump = Vector3.Distance(body.position, Vector(state.Position));
+            if (jump >= ConsoleCards.Application.Authority.NetDiagnosticsSwitch.LargeCorrectionUnits
+                && ConsoleCards.Application.Authority.NetDiagnosticsSwitch.Enabled)
+            {
+                // M0 (doc 37 §11 D): one line per large correction, with the piece as it was here and as it was accepted.
+                Debug.Log($"[NetDiag] large correction: {view.GetType().Name.Replace("View", string.Empty)} {DiagShortId()} jumped {jump:0.00} units, "
+                    + $"tick {ConsoleCards.Application.Authority.NetDiagnosticsSwitch.Tick}, frame {Time.frameCount}; "
+                    + $"here {applied.Mode} at {body.position} v {body.linearVelocity} w {body.angularVelocity} "
+                    + $"(kinematic {body.isKinematic}, gravity {body.useGravity}, sleeping {body.IsSleeping()}, {body.interpolation}, parent '{(transform.parent != null ? transform.parent.name : "none")}'); "
+                    + $"accepted {state.Mode} at {Vector(state.Position)} v {Vector(state.Velocity)} w {Vector(state.AngularVelocity)}, "
+                    + $"revision {view.BoundState.PhysicalRevision}, controller here {(authority.ControlsHere(state) ? "yes" : "no")}.");
+            }
+
+            remoteSnaps++;
+            remoteSnapSum += jump;
+            if (jump > remoteSnapLargest) remoteSnapLargest = jump;
+            if (state.Mode == PhysicalObjectMode.Sleeping && view is DieView die && die.DieState != null
+                && die.TryResolvePhysicalValue(out int shownHere) && shownHere != die.DieState.CurrentValue)
+            {
+                remoteFaceChanges++;
+            }
+        }
+
+        // M0 NET-DIAG (doc 37 §11 A): a die's face as this computer's own physics shows it, just before a resting state
+        // lands here; -1 when diagnostics are off, this is not a die, or the die was already at rest.
+        private int DiagDieFaceBeforeRest(PhysicalObjectState state)
+        {
+            if (!ConsoleCards.Application.Authority.NetDiagnosticsSwitch.Enabled || !(view is DieView die) || die.DieState == null
+                || (state.Mode != PhysicalObjectMode.Sleeping && state.Mode != PhysicalObjectMode.SleepingUnresolved)
+                || (applied != null && (applied.Mode == PhysicalObjectMode.Sleeping || applied.Mode == PhysicalObjectMode.SleepingUnresolved)))
+            {
+                return -1;
+            }
+
+            return die.TryResolvePhysicalValue(out int face) ? face : 0;
+        }
+
+        // One line per die coming to rest, on every computer: the value the table holds, the face this computer's physics
+        // showed before the accepted pose, the face the accepted pose shows, and who controls it. Compare by id + revision.
+        private void NoteDieRest(PhysicalObjectState state, int faceBefore)
+        {
+            if (!(view is DieView die) || die.DieState == null) return;
+            int faceAfter = die.TryResolvePhysicalValue(out int shown) ? shown : 0;
+            int value = die.DieState.CurrentValue;
+            bool local = authority != null && authority.ControlsHere(state);
+            Debug.Log($"[NetDiag] die {DiagShortId()} (d{die.DieState.SideCount}) at rest ({state.Mode}): table value {value}, "
+                + $"face here before {(faceBefore > 0 ? faceBefore.ToString() : "?")}, face shown {(faceAfter > 0 ? faceAfter.ToString() : "?")}, "
+                + $"thrown {(local ? "here" : "on another computer")}, revision {view.BoundState.PhysicalRevision}, "
+                + $"tick {ConsoleCards.Application.Authority.NetDiagnosticsSwitch.Tick}"
+                + (faceAfter > 0 && faceAfter != value ? " — FACE DIFFERS FROM VALUE" : string.Empty) + ".");
+        }
+
+        private string DiagShortId() => view != null && view.IsBound ? view.ObjectId.Value.ToString("N").Substring(24) : "?";
+
+        internal static void TakeRemoteSnapStats(out int snaps, out float average, out float largest, out int faceChanges)
+        {
+            snaps = remoteSnaps;
+            average = remoteSnaps > 0 ? remoteSnapSum / remoteSnaps : 0f;
+            largest = remoteSnapLargest;
+            faceChanges = remoteFaceChanges;
+            remoteSnaps = 0;
+            remoteSnapSum = remoteSnapLargest = 0f;
+            remoteFaceChanges = 0;
         }
 
         public void DisableForContainer()

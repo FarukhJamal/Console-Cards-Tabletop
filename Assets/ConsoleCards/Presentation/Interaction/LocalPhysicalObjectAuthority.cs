@@ -145,6 +145,10 @@ namespace ConsoleCards.Presentation.Interaction
             if (value.HasValue && RulesDieResult != null) command = RulesDieResult(command) ?? command; // FAIR-DICE
             CommandResult result = tableAuthority.Submit<CommitPhysicalObjectCommand, CommandResult>(command);
             if (!result.Succeeded) NoteRefused(view, state, "the table refused it (" + ReplicatedTableAuthority.DescribeRefusal(result) + ")"); // PHY-4
+            if (value.HasValue && NetDiagnosticsSwitch.Enabled) // M0 NET-DIAG (doc 37 §11 A): the thrower's own result, as sent
+                Debug.Log($"[NetDiag] die {view.ObjectId.Value.ToString("N").Substring(24)} committed here: value {value.Value}"
+                    + $"{(command.SettledDieValue != value ? $" (rules result {command.SettledDieValue})" : string.Empty)}, {state.Mode}, "
+                    + $"{(result.Succeeded ? "accepted here" : "refused here")}, revision {view.BoundState.PhysicalRevision}, tick {NetDiagnosticsSwitch.Tick}.");
             return result.Succeeded;
         }
 

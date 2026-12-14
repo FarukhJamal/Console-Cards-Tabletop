@@ -23,7 +23,7 @@ namespace ConsoleCards.Presentation.Composition
     /// </summary>
     internal sealed partial class OnlinePlayPresenter
     {
-        private const byte MsgAlive = 26; // guest → host, unordered, no payload
+        private const byte MsgAlive = 26; // guest → host, unordered; N1: [ushort number][ushort app RTT ms][ushort jitter ms] (older builds: none)
         private const float AliveSeconds = 2f;
         private const float AliveTimeoutSeconds = 12f;
         private const float JoinRequestSeconds = 60f;
@@ -47,6 +47,7 @@ namespace ConsoleCards.Presentation.Composition
             if (hosting || !welcomed || !InRoom || now < nextAliveAt) return;
             nextAliveAt = now + AliveSeconds;
             BeginMessage(MsgAlive);
+            WriteAlivePayload(); // N1: a number for the host to echo, and this computer's latest round trip
             SendToHost();
         }
 

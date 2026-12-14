@@ -319,7 +319,10 @@ namespace ConsoleCards.Presentation.Composition
         /// </summary>
         public static string GiveSeatAbility(TabletopComposition host, int seatIndex, string cardName)
         {
-            if (host == null || (host.HasOnline && host.Online.InRoom && !host.Online.IsPrivateHost)) return "[Scenario] FAIL setup: host only.";
+            // M0 (owner, 2026-12-08, doc 37 §12.8 D2b): the host of a normal online room may run it too, as with
+            // LayFloorDeckOnEmptySpaces below. A joined computer is refused.
+            if (host == null || (host.HasOnline && host.Online.InRoom && !host.Online.IsHosting && !host.Online.IsPrivateHost))
+                return "[Scenario] FAIL setup: host only.";
             TrapFloorTemplateDefinition template = host.trapFloorTemplate;
             if (template == null || host.matchState == null || seatIndex < 0 || seatIndex >= template.Players.Count)
                 return "[Scenario] FAIL setup: no such seat on this Trap Floor table.";
@@ -345,6 +348,9 @@ namespace ConsoleCards.Presentation.Composition
                 if (!moved.Succeeded) return $"[Scenario] FAIL setup: the move was refused ({moved.Error}).";
                 // Owned like a bought card (TrapFloorShop sets the owner); an unowned card is an unbought draw.
                 card.BaseState.SetOwner(seat.OccupantPlayerId);
+                // The owner is set outside a command, so in a normal online room the whole table goes out once to carry
+                // it; otherwise a joined computer would see an unbought draw in that hand.
+                if (host.HasOnline && host.Online.IsHosting && !host.Online.IsPrivateHost) host.Online.MarkDirty();
                 host.ViewSync.SyncContainer(deck.Id);
                 host.ViewSync.SyncContainer(setup.HandContainerId);
                 host.RefreshAcceptedCardFaces();
