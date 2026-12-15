@@ -60,6 +60,8 @@ namespace ConsoleCards.Presentation.UI
             public GameObject root;
             public Text label;
             public Image dot;
+            [Tooltip("Optional: this seat's ping (Console Cards > Network > Add Ping To Rosters).")]
+            public NetworkPingIndicator ping;
         }
 
         [Header("Status strip")]
@@ -633,6 +635,7 @@ namespace ConsoleCards.Presentation.UI
                 if (i >= count) continue;
                 row.label.text = players[i].Name;
                 row.dot.color = players[i].Color;
+                if (row.ping != null) row.ping.BindTableSeat(players[i].Player);
             }
         }
 

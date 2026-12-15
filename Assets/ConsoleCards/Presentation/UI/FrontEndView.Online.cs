@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using ConsoleCards.Core.Identifiers;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -78,6 +79,9 @@ namespace ConsoleCards.Presentation.UI
         public string SeatLabel = string.Empty;
         public bool IsHost;
         public string State = string.Empty;
+
+        /// <summary>The table seat this player plays (for the row's ping); empty before a game is dealt or while watching.</summary>
+        public PlayerId Player;
     }
 
     /// <summary>

@@ -12,6 +12,8 @@ namespace ConsoleCards.Presentation.UI
     /// <list type="bullet">
     /// <item><see cref="BindLocal"/>: this computer's own link (a guest's to the host; the host's room state);</item>
     /// <item><see cref="BindSeat"/>: one seat's link, for a roster row;</item>
+    /// <item><see cref="BindTableSeat"/>: one seat's link from the table's own figures, for a roster row that knows only
+    /// its player;</item>
     /// <item><see cref="Show"/>: draw a given status directly (no source), for custom bindings.</item>
     /// </list>
     /// With "Find Table Source" on and nothing bound, it binds itself to the table's local link once online play exists.
@@ -44,6 +46,8 @@ namespace ConsoleCards.Presentation.UI
         [Header("Texts")]
         [SerializeField] private string hostText = "Host";
         [SerializeField] private string noFigureText = "-- ms";
+        [Tooltip("Detail line of a seat in the room with no figure (yet): never shown as 0 ms.")]
+        [SerializeField] private string unavailableDetailText = "not measured yet";
         [SerializeField] private string unresponsiveText = "No reply";
         [SerializeField] private string disconnectedText = "Disconnected";
         [SerializeField] private string reconnectingText = "Reconnecting";
@@ -59,12 +63,14 @@ namespace ConsoleCards.Presentation.UI
         private PlayerId seat;
         private bool bySeat;
         private bool bound;
+        private bool seatFromTable;
         private int shownVersion = int.MinValue;
         private float nextFindAt;
 
         /// <summary>Shows this computer's own link.</summary>
         public void BindLocal(INetworkLinkStatusSource linkSource)
         {
+            seatFromTable = false;
             source = linkSource;
             bySeat = false;
             bound = linkSource != null;
@@ -74,6 +80,7 @@ namespace ConsoleCards.Presentation.UI
         /// <summary>Shows one seat's link (a roster row).</summary>
         public void BindSeat(INetworkLinkStatusSource linkSource, PlayerId player)
         {
+            seatFromTable = false;
             source = linkSource;
             seat = player;
             bySeat = true;
@@ -81,8 +88,26 @@ namespace ConsoleCards.Presentation.UI
             shownVersion = int.MinValue;
         }
 
+        /// <summary>
+        /// Shows one seat's link from the table's own figures (found as "Find Table Source" does), for a roster row. Call
+        /// it on every refresh: the same player again keeps what is drawn; a row given another player (seats changed, a
+        /// player left) redraws for that player. An empty player in a room shows "unavailable", never 0 ms.
+        /// </summary>
+        public void BindTableSeat(PlayerId player)
+        {
+            if (seatFromTable && seat == player) return;
+            seatFromTable = true;
+            seat = player;
+            bySeat = true;
+            source = null;
+            bound = false;
+            shownVersion = int.MinValue;
+            nextFindAt = 0f;
+        }
+
         public void Unbind()
         {
+            seatFromTable = false;
             source = null;
             bound = false;
             shownVersion = int.MinValue;
@@ -93,12 +118,18 @@ namespace ConsoleCards.Presentation.UI
 
         private void Update()
         {
-            if (!bound && findTableSource && Time.unscaledTime >= nextFindAt)
+            if (!bound && (findTableSource || seatFromTable) && Time.unscaledTime >= nextFindAt)
             {
                 nextFindAt = Time.unscaledTime + FindSeconds;
                 TabletopComposition table = FindAnyObjectByType<TabletopComposition>();
                 INetworkLinkStatusSource tableLinks = table != null ? table.NetworkLinks : null;
-                if (tableLinks != null) BindLocal(tableLinks);
+                if (tableLinks != null && seatFromTable)
+                {
+                    source = tableLinks;
+                    bound = true;
+                    shownVersion = int.MinValue;
+                }
+                else if (tableLinks != null) BindLocal(tableLinks);
             }
 
             if (source == null)
@@ -116,6 +147,7 @@ namespace ConsoleCards.Presentation.UI
             shownVersion = source.Version;
             bool has = bySeat ? source.TryGetLink(seat, out NetworkLinkStatus status) : source.TryGetLocalLink(out status);
             if (has) Show(status);
+            else if (bySeat && source.TryGetLocalLink(out _)) ShowUnavailable(); // in a room, no figure for this seat
             else ShowNone();
         }
 
@@ -127,6 +159,15 @@ namespace ConsoleCards.Presentation.UI
             if (detailLabel != null) detailLabel.text = DetailText(status);
             if (qualityMark != null) qualityMark.color = ColourOf(status);
             if (staleMark != null && staleMark.activeSelf != status.IsStale) staleMark.SetActive(status.IsStale);
+        }
+
+        private void ShowUnavailable()
+        {
+            SetVisible(true);
+            if (label != null) label.text = noFigureText;
+            if (detailLabel != null) detailLabel.text = unavailableDetailText;
+            if (qualityMark != null) qualityMark.color = unknownColour;
+            if (staleMark != null && staleMark.activeSelf) staleMark.SetActive(false);
         }
 
         private void ShowNone()

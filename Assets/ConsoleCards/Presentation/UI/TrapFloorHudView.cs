@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using ConsoleCards.Core.Identifiers;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -413,12 +414,16 @@ namespace ConsoleCards.Presentation.UI
     /// <summary>A player on the round bar: colour name, seat colour, and whether it is their turn.</summary>
     public readonly struct TrapFloorHudPlayer
     {
-        public TrapFloorHudPlayer(string name, Color color, bool active)
+        public TrapFloorHudPlayer(string name, Color color, bool active, PlayerId player = default)
         {
             Name = name ?? string.Empty;
             Color = color;
             Active = active;
+            Player = player;
         }
+
+        /// <summary>The seat's player (for its ping); empty when not known (a private view's copy).</summary>
+        public PlayerId Player { get; }
 
         public string Name { get; }
 

@@ -6414,7 +6414,7 @@ namespace ConsoleCards.Presentation.Composition
                 bool gone = host.trapFloorTurnState.GetPlayerState(playerId) == TrapFloorCurrentFloorPlayerState.EliminatedForCurrentRound
                     || (host.trapFloorObjectiveState != null && host.trapFloorObjectiveState.IsPlayerEscaped(playerId));
                 if (gone) color.a = 0.35f;
-                players.Add(new TrapFloorHudPlayer(name, color, playerId == turnPlayerId));
+                players.Add(new TrapFloorHudPlayer(name, color, playerId == turnPlayerId, playerId));
             }
 
             return players;

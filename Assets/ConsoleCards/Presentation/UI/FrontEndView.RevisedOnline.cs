@@ -276,8 +276,13 @@ namespace ConsoleCards.Presentation.UI
                 SetActive(row + "/Name", taken);
                 SetActive(row + "/State", taken);
                 SetActive(row + "/Host", taken && online.Members[i].IsHost);
+                SetActive(row + "/Ping", taken);
                 if (!taken) continue;
                 OnlineMemberRow member = online.Members[i];
+                // N1: the seat's link (optional: Console Cards > Network > Add Ping To Rosters). Bound by the player each
+                // refresh, so it follows seat changes, a player leaving and a reconnect.
+                if (Find(row + "/Ping") is Transform ping && ping.TryGetComponent(out NetworkPingIndicator seatPing))
+                    seatPing.BindTableSeat(member.Player);
                 TintImage(row + "/Dot", member.Colour);
                 SetText(row + "/Name", member.Name + (member.IsYou ? " (You)" : string.Empty));
                 SetText(row + "/State", LobbyTitleCase(member.State));

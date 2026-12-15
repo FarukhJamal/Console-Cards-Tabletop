@@ -1367,6 +1367,7 @@ namespace ConsoleCards.Presentation.Composition
                     Colour = TabletopComposition.ColourByIndex(member.Colour),
                     Tags = tags,
                     IsYou = member == me,
+                    Player = member.Player == Guid.Empty ? default : new PlayerId(member.Player),
                 });
             }
 
