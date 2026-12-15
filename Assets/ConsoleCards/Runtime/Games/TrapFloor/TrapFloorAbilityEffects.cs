@@ -534,6 +534,28 @@ namespace ConsoleCards.Games.TrapFloor
 
         internal void MarkSpentSaveCard(TabletopObjectId cardId) => spentSaveCards.Add(cardId);
 
+        /// <summary>
+        /// The spent Insurance for the rules-state check (AUTH-5, owner 2026-12-15): the same number on every computer
+        /// whose spent cards agree, in any order; 0 when none is spent.
+        /// </summary>
+        public ulong SpentSaveCardsHash()
+        {
+            unchecked
+            {
+                ulong sum = 0UL;
+                foreach (TabletopObjectId card in spentSaveCards)
+                {
+                    byte[] bytes = card.Value.ToByteArray();
+                    ulong id = BitConverter.ToUInt64(bytes, 0) ^ (BitConverter.ToUInt64(bytes, 8) * 31UL);
+                    id ^= id >> 33;
+                    id *= 0xFF51AFD7ED558CCDUL;
+                    sum += id ^ (id >> 33);
+                }
+
+                return sum;
+            }
+        }
+
         /// <summary>A Trap tile disarmed by Arm and Disarm or the Clairvoyant's Safe Search: harmless, never rearmed.</summary>
         public bool IsDisarmed(TabletopObjectId floorCardId) => disarmedFloors.Contains(floorCardId);
 

@@ -441,5 +441,30 @@ namespace ConsoleCards.Tests
             Assert.IsTrue(r.Service.SaveFromCollapse(r.T.Match, r.T.Context(player), player, r.Tile(3, 3), lasso, holder));
             Assert.IsFalse(r.Ability.IsSpentSaveCard(lasso));
         }
+        [Test]
+        public void SpentInsurance_IsInTheRulesStateCheck_TheSameOnEveryTableThatAgrees()
+        {
+            Rules r = Rules.Create(2);
+            PlayerId player = r.T.Players[0];
+            TabletopObjectId cardA = r.Tile(1, 1), cardB = r.Tile(2, 1);
+            Assert.AreEqual(0UL, r.Ability.SpentSaveCardsHash(), "nothing spent");
+
+            r.Hole(3, 3);
+            Assert.IsTrue(r.Service.SaveFromCollapse(r.T.Match, r.T.Context(player), player, r.Tile(3, 3), cardA));
+            ulong oneSpent = r.Ability.SpentSaveCardsHash();
+            Assert.AreNotEqual(0UL, oneSpent, "a table that missed the save differs");
+
+            TrapFloorSessionStateSnapshot sent = TrapFloorSessionStateSnapshot.Capture(
+                r.T.Feed, new TrapFloorObjectiveState(r.T.Match.Id, 1), r.Collapse, r.T.Turn, r.Ability);
+            Assert.AreEqual(oneSpent, sent.Restore().AbilityResolution.SpentSaveCardsHash(), "a table given the rules state agrees");
+
+            r.Ability.MarkSpentSaveCard(cardB);
+            TrapFloorAbilityResolutionState otherOrder = sent.Restore().AbilityResolution;
+            otherOrder.MarkSpentSaveCard(cardB);
+            Assert.AreEqual(r.Ability.SpentSaveCardsHash(), otherOrder.SpentSaveCardsHash(), "the same cards in another order");
+
+            r.Ability.NoteCardBought(cardA);
+            Assert.AreNotEqual(otherOrder.SpentSaveCardsHash(), r.Ability.SpentSaveCardsHash(), "a table that missed the purchase differs");
+        }
     }
 }

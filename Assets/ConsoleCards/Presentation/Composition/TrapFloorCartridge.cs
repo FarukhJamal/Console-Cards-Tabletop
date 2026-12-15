@@ -1060,6 +1060,11 @@ namespace ConsoleCards.Presentation.Composition
                     hash = Mix(hash, (ulong)host.trapFloorObjectiveState.CollectedKeyCount);
                 }
 
+                // Owner, 2026-12-15: spent Insurance. It changes only in commands every computer replays and in the turn
+                // outcomes' rules state, so the tables that agree on the rest agree on it too.
+                if (host.trapFloorAbilityResolutionState != null)
+                    hash = Mix(hash, host.trapFloorAbilityResolutionState.SpentSaveCardsHash());
+
                 return hash;
             }
         }
