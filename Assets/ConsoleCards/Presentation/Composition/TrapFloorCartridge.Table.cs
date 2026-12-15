@@ -219,7 +219,14 @@ namespace ConsoleCards.Presentation.Composition
             authority.Register<TrapFloorCollectPrizeCommand, TrapFloorTakePrizeResult>( // PRIZE-2
                 command => host.trapFloorTakePrizeUseCase.CollectTakenPrize(host.matchState, command), result => result.Succeeded);
             authority.Register<TrapFloorBuyFromShopCommand, TrapFloorBuyFromShopResult>(
-                command => host.trapFloorShopUseCase.Execute(host.matchState, command), result => result.Succeeded);
+                command =>
+                {
+                    TrapFloorBuyFromShopResult bought = host.trapFloorShopUseCase.Execute(host.matchState, command);
+                    // Owner, 2026-12-15: a spent Insurance bought again (after the discard pile and the deck) is usable again.
+                    if (bought.Succeeded) host.trapFloorAbilityResolutionState?.NoteCardBought(command.SourceCardId);
+                    return bought;
+                },
+                result => result.Succeeded);
 
             // AUTH-EFFECTS (owner, 2026-11-06): the Trap and Ability steps a player's own computer used to run on its copy
             // of the rules state and push. Each is a command now: it runs here at once, and the host replays it against

@@ -400,5 +400,46 @@ namespace ConsoleCards.Tests
             Assert.AreEqual(used, card);
             Assert.IsFalse(discards.TryTake(r.T.Match.Id, 0, r.Ability, out _), "queued twice, discarded once");
         }
+        // ---------- Spent Insurance (owner, 2026-12-15) ----------
+
+        [Test]
+        public void SpentInsurance_SavesNoOneAgainInALaterRound_UntilThatCardIsBoughtAgain()
+        {
+            Rules r = Rules.Create();
+            PlayerId player = r.T.Players[0];
+            Func<ObjectDefinitionId, CardDefinitionData> definitionOf = r.GiveInsurance(player, out _);
+            int round = r.T.Turn.CurrentRound;
+            TabletopObjectId card = TrapFloorAbilityRules.FindSaveCard(r.T.Match, r.T.Template, r.Ability, definitionOf, player, round);
+            Assert.IsFalse(card.IsEmpty);
+            TrapFloorSessionStateSnapshot before = TrapFloorSessionStateSnapshot.Capture(
+                r.T.Feed, new TrapFloorObjectiveState(r.T.Match.Id, 1), r.Collapse, r.T.Turn, r.Ability);
+
+            r.Hole(3, 3);
+            Assert.IsTrue(r.Service.SaveFromCollapse(r.T.Match, r.T.Context(player), player, r.Tile(3, 3), card));
+            Assert.IsTrue(r.Ability.IsSpentSaveCard(card));
+            Assert.AreNotEqual(card, TrapFloorAbilityRules.FindSaveCard(r.T.Match, r.T.Template, r.Ability, definitionOf, player, round + 1),
+                "still in the hand next round: spent, it saves no one");
+
+            TrapFloorSessionStateSnapshot after = TrapFloorSessionStateSnapshot.Capture(
+                r.T.Feed, new TrapFloorObjectiveState(r.T.Match.Id, 1), r.Collapse, r.T.Turn, r.Ability);
+            Assert.IsTrue(after.Restore().AbilityResolution.IsSpentSaveCard(card), "the mark goes with the rules state (sync, rejoin)");
+            Assert.IsFalse(before.Restore().AbilityResolution.IsSpentSaveCard(card), "Undo of the save takes the mark back");
+
+            r.Ability.NoteCardBought(card);
+            Assert.IsFalse(r.Ability.IsSpentSaveCard(card));
+            Assert.AreEqual(card, TrapFloorAbilityRules.FindSaveCard(r.T.Match, r.T.Template, r.Ability, definitionOf, player, round + 1),
+                "bought again: usable again");
+        }
+
+        [Test]
+        public void LassoSaveFromACollapse_DoesNotMarkTheLassoAsASpentInsurance()
+        {
+            Rules r = Rules.Create(2);
+            PlayerId player = r.T.Players[0], holder = r.T.Players[1];
+            TabletopObjectId lasso = r.Tile(1, 1);
+            r.Hole(3, 3);
+            Assert.IsTrue(r.Service.SaveFromCollapse(r.T.Match, r.T.Context(player), player, r.Tile(3, 3), lasso, holder));
+            Assert.IsFalse(r.Ability.IsSpentSaveCard(lasso));
+        }
     }
 }

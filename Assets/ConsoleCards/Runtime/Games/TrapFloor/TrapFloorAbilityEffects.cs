@@ -424,7 +424,7 @@ namespace ConsoleCards.Games.TrapFloor
                 {
                     TabletopObjectId cardId = container.GetObjectAt(i);
                     if (!match.Cards.TryGetValue(cardId, out CardInstanceState card)) continue;
-                    if (state != null && state.HasAbilityActivatedThisTurn(cardId, player, round)) continue;
+                    if (state != null && (state.HasAbilityActivatedThisTurn(cardId, player, round) || state.IsSpentSaveCard(cardId))) continue;
                     CardDefinitionData definition = definitionOf(card.BaseState.DefinitionId);
                     if (definition == null) continue;
                     TrapFloorAbilityEffect effect = TrapFloorAbilityResolutionService.ResolveEffect(definition.EffectMetadata);
@@ -437,7 +437,7 @@ namespace ConsoleCards.Games.TrapFloor
             foreach (KeyValuePair<TabletopObjectId, CardInstanceState> pair in match.Cards)
             {
                 if (!IsLooseAbilityOf(match, template, player, pair.Key, pair.Value)) continue;
-                if (state != null && state.HasAbilityActivatedThisTurn(pair.Key, player, round)) continue;
+                if (state != null && (state.HasAbilityActivatedThisTurn(pair.Key, player, round) || state.IsSpentSaveCard(pair.Key))) continue;
                 CardDefinitionData definition = definitionOf(pair.Value.BaseState.DefinitionId);
                 if (definition == null) continue;
                 TrapFloorAbilityEffect effect = TrapFloorAbilityResolutionService.ResolveEffect(definition.EffectMetadata);
@@ -518,6 +518,21 @@ namespace ConsoleCards.Games.TrapFloor
         private readonly HashSet<TabletopObjectId> disarmedFloors = new HashSet<TabletopObjectId>();
         private readonly HashSet<TabletopObjectId> rearmedFloors = new HashSet<TabletopObjectId>();
         private readonly List<TrapFloorSavedFromFall> savedFromFalls = new List<TrapFloorSavedFromFall>();
+        private readonly HashSet<TabletopObjectId> spentSaveCards = new HashSet<TabletopObjectId>();
+
+        /// <summary>
+        /// Owner, 2026-12-15: an Insurance that has saved someone is spent: it saves no one again while it stays in a hand or
+        /// Console (Reminders and Free leave the discard to the players). Buying that card again makes it usable again.
+        /// </summary>
+        public bool IsSpentSaveCard(TabletopObjectId cardId) => spentSaveCards.Contains(cardId);
+
+        /// <summary>The card was bought (a purchase every table replays): a spent Insurance is a fresh card again.</summary>
+        public void NoteCardBought(TabletopObjectId cardId)
+        {
+            if (!cardId.IsEmpty) spentSaveCards.Remove(cardId);
+        }
+
+        internal void MarkSpentSaveCard(TabletopObjectId cardId) => spentSaveCards.Add(cardId);
 
         /// <summary>A Trap tile disarmed by Arm and Disarm or the Clairvoyant's Safe Search: harmless, never rearmed.</summary>
         public bool IsDisarmed(TabletopObjectId floorCardId) => disarmedFloors.Contains(floorCardId);
@@ -571,14 +586,24 @@ namespace ConsoleCards.Games.TrapFloor
 
         internal TrapFloorSavedFromFall[] CopySavedFromFalls() => savedFromFalls.ToArray();
 
+        internal TabletopObjectId[] CopySpentSaveCards()
+        {
+            TabletopObjectId[] copy = new TabletopObjectId[spentSaveCards.Count];
+            spentSaveCards.CopyTo(copy);
+            return copy;
+        }
+
         internal void RestoreArming(
             IEnumerable<TabletopObjectId> disarmed,
             IEnumerable<TabletopObjectId> rearmed,
-            IEnumerable<TrapFloorSavedFromFall> saved)
+            IEnumerable<TrapFloorSavedFromFall> saved,
+            IEnumerable<TabletopObjectId> spent = null)
         {
             disarmedFloors.Clear();
             rearmedFloors.Clear();
             savedFromFalls.Clear();
+            spentSaveCards.Clear();
+            if (spent != null) foreach (TabletopObjectId id in spent) spentSaveCards.Add(id);
             if (disarmed != null) foreach (TabletopObjectId id in disarmed) disarmedFloors.Add(id);
             if (rearmed != null) foreach (TabletopObjectId id in rearmed) rearmedFloors.Add(id);
             if (saved != null) savedFromFalls.AddRange(saved);
@@ -902,6 +927,7 @@ namespace ConsoleCards.Games.TrapFloor
         {
             trap.SetDisposition(TrapFloorTrapResolutionDisposition.Shielded);
             state.RecordAbilityActivation(card, trap.AffectedPlayerId, turnState.CurrentRound);
+            state.MarkSpentSaveCard(card); // Insurance is spent
             long revision = matchState.AdvanceRevision(
                 context.Id,
                 context.RequestedByPlayerId,
@@ -924,6 +950,7 @@ namespace ConsoleCards.Games.TrapFloor
             TabletopObjectId card,
             PlayerId user = default)
         {
+            bool insurance = user.IsEmpty || user == player; // else a teammate's Lasso
             if (user.IsEmpty) user = player;
             if (matchState == null
                 || template == null
@@ -941,6 +968,7 @@ namespace ConsoleCards.Games.TrapFloor
             }
 
             state.RecordAbilityActivation(card, user, turnState.CurrentRound);
+            if (insurance) state.MarkSpentSaveCard(card);
             state.MarkSavedOnHole(player, holeFloorCardId);
             long revision = matchState.AdvanceRevision(
                 context.Id,

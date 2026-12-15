@@ -46,6 +46,7 @@ namespace ConsoleCards.Games.TrapFloor
         private readonly TabletopObjectId[] disarmedFloors; // step 5
         private readonly TabletopObjectId[] rearmedFloors;
         private readonly TrapFloorSavedFromFall[] savedFromFalls;
+        private readonly TabletopObjectId[] spentSaveCards; // owner, 2026-12-15: spent Insurance (null in an older table)
 
         private TrapFloorSessionStateSnapshot(
             TrapFloorActivityFeedState activity,
@@ -93,6 +94,7 @@ namespace ConsoleCards.Games.TrapFloor
             disarmedFloors = abilityResolution.CopyDisarmed();
             rearmedFloors = abilityResolution.CopyRearmed();
             savedFromFalls = abilityResolution.CopySavedFromFalls();
+            spentSaveCards = abilityResolution.CopySpentSaveCards();
         }
 
         public MatchId MatchId { get; }
@@ -166,7 +168,7 @@ namespace ConsoleCards.Games.TrapFloor
                 blindStatuses,
                 slowStatuses,
                 stickyStatuses);
-            abilityResolution.RestoreArming(disarmedFloors, rearmedFloors, savedFromFalls);
+            abilityResolution.RestoreArming(disarmedFloors, rearmedFloors, savedFromFalls, spentSaveCards);
             return new TrapFloorSessionState(
                 activity,
                 objective,
@@ -231,7 +233,7 @@ namespace ConsoleCards.Games.TrapFloor
                 blindStatuses,
                 slowStatuses,
                 stickyStatuses);
-            abilityResolution.RestoreArming(disarmedFloors, rearmedFloors, savedFromFalls);
+            abilityResolution.RestoreArming(disarmedFloors, rearmedFloors, savedFromFalls, spentSaveCards);
             return null;
         }
 
