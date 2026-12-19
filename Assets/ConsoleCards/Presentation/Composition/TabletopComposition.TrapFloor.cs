@@ -359,6 +359,31 @@ namespace ConsoleCards.Presentation.Composition
             if (trapFloorTurnState.IsCurrentFloorFailed || trapFloorTurnState.IsBuyPhase) return; // Buy Phase: no turn yet
             RulesCardPanel.RaiseHint(HintTriggers.TurnStart, trapFloorTurnState.Phase == TrapFloorTurnPhase.PlayerTurn ? "player" : "floor");
             // Owner, 2026-10-24: no big turn banner in the middle; the round bar shows whose turn it is.
+            // To-do 21 (playtest 2026-12-07, owner 2026-12-19): players kept asking whose turn it was, so a turn change is
+            // announced on every computer: YOUR TURN where that player plays, the player's turn elsewhere.
+            if (trapFloorTurnState.Phase == TrapFloorTurnPhase.PlayerTurn)
+            {
+                PlayerId active = trapFloorTurnState.ActivePlayerId;
+                if (active.IsEmpty) return;
+                bool here = IsPlayerOnThisComputer(active);
+                string name = FormatPlayerName(active);
+                string team = TrapFloorGame.WinMode == TrapFloorWinMode.TeamPlay ? $" ({TrapFloorGame.TeamWithPartner(active)})" : string.Empty;
+                runtimeUi.ShowFeedbackBanner(new FeedbackBannerModel(
+                    FeedbackEventKind.TurnStart,
+                    here ? "YOUR TURN" : $"{name.ToUpperInvariant()}'S TURN",
+                    here
+                        ? $"{name}{team}: move, or use an Action ability."
+                        : $"Round {trapFloorTurnState.CurrentRound}: wait for {name}{team}.",
+                    FeedbackColour(active)));
+            }
+            else if (trapFloorTurnState.Phase == TrapFloorTurnPhase.FloorTurn)
+            {
+                runtimeUi.ShowFeedbackBanner(new FeedbackBannerModel(
+                    FeedbackEventKind.Collapse,
+                    "FLOOR TURN",
+                    "Roll the 2 floor dice: a tile collapses.",
+                    new Color(1f, 0.42f, 0.1f, 1f)));
+            }
         }
 
         // Owner, 2026-10-26 (V5 reference "Blue found a Key.", "Red is Overcharged: +1 move next turn."): what happened,
@@ -578,12 +603,33 @@ namespace ConsoleCards.Presentation.Composition
         internal void RefreshTrapFloorBoardFeedback()
         {
             if (!playerFeedback
-                || PlayAssist.IsFree // owner, 2026-11-05: the default mode shows no markers or highlights
                 || trapFloorTemplate == null
                 || trapFloorTurnState == null
                 || matchState == null)
             {
                 boardFeedback?.HideAll();
+                return;
+            }
+
+            // Owner, 2026-12-19: the tiles a Safe Search or Arm and Disarm pick may choose are Targets at every level (the
+            // player asked for the pick; the old tint sat on a hidden plate, so nothing showed).
+            IReadOnlyList<TabletopObjectId> pickTargets = TrapFloorGame.CurrentTilePickTargets;
+            if (PlayAssist.IsFree) // owner, 2026-11-05: the default mode shows no markers or highlights (a pick's tiles aside)
+            {
+                if (pickTargets == null || pickTargets.Count == 0 || !EnsureBoardFeedback())
+                {
+                    boardFeedback?.HideAll();
+                    return;
+                }
+
+                boardFeedbackTraps.Clear();
+                boardFeedbackNeutralized.Clear();
+                boardFeedbackTargets.Clear();
+                AddFloorPositions(pickTargets, boardFeedbackTargets);
+                boardFeedback.ShowTurnPiece(false, Vector3.zero, Color.clear);
+                boardFeedback.ShowDanger(boardFeedbackTraps);
+                boardFeedback.ShowDisabled(boardFeedbackNeutralized, NeutralizedTrapColour);
+                boardFeedback.ShowTargets(boardFeedbackTargets, FeedbackColour(trapFloorTurnState.ActivePlayerId), false, Vector3.zero);
                 return;
             }
 
@@ -646,6 +692,14 @@ namespace ConsoleCards.Presentation.Composition
                 }
             }
 
+            // Step 5 (owner, 2026-12-19): a Trap disarmed by Arm and Disarm or the Clairvoyant is Disabled too.
+            if (trapFloorAbilityResolutionState != null)
+            {
+                boardFeedbackDisarmedIds.Clear();
+                trapFloorAbilityResolutionState.AddDisarmedFloorsTo(boardFeedbackDisarmedIds);
+                AddFloorPositions(boardFeedbackDisarmedIds, boardFeedbackNeutralized);
+            }
+
             boardFeedback.ShowDisabled(boardFeedbackNeutralized, NeutralizedTrapColour); // a disarmed trap is Disabled
             boardFeedbackTargets.Clear();
             IReadOnlyList<TabletopObjectId> targetIds = trapFloorAbilityResolutionState?.ActiveRushAssistance?.TargetFloorCardIds
@@ -659,7 +713,28 @@ namespace ConsoleCards.Presentation.Composition
                 }
             }
 
+            if (pickTargets != null && pickTargets.Count > 0)
+            {
+                // A pick in progress: its tiles are the Targets (no path: the player chooses one).
+                boardFeedbackTargets.Clear();
+                AddFloorPositions(pickTargets, boardFeedbackTargets);
+                boardFeedback.ShowTargets(boardFeedbackTargets, colour, false, pawnPosition);
+                return;
+            }
+
             boardFeedback.ShowTargets(boardFeedbackTargets, colour, pawnFound, pawnPosition); // Rush and Dodge tiles are Targets
+        }
+
+        // The table positions of these floor tiles (each frame: no allocation).
+        private readonly List<TabletopObjectId> boardFeedbackDisarmedIds = new List<TabletopObjectId>(8);
+
+        private void AddFloorPositions(IReadOnlyList<TabletopObjectId> floorCardIds, List<Vector3> into)
+        {
+            for (int i = 0; i < floorCardIds.Count; i++)
+            {
+                if (Registry.TryGetCardView(floorCardIds[i], out CardView view) && !into.Contains(view.transform.position))
+                    into.Add(view.transform.position);
+            }
         }
 
         // ---------- board card backs and floor colours (moved from TabletopComposition.CardArt.cs) ----------

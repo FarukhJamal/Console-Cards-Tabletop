@@ -16,7 +16,7 @@ namespace ConsoleCards.Presentation.Composition
     /// <summary>
     /// The game mode (owner, 2026-11-04, TRAP CARDS rules), chosen at New table… apart from the difficulty:
     /// Free for all (default): everyone works toward the exit; a player may hold one Key and needs it for the Grand
-    /// Exit. Team Play (2v2, competitive): a Key belongs to the player who took it and one player may carry them all;
+    /// Exit. Team Play (2v2, competitive): a Key belongs to the player who took it, one Key each (owner, 2026-12-19);
     /// a team needs a Key for the Grand Exit. Survival: 6×6, 5×5, 4×4, 4 Keys, Grand Exit only, one Key each and a
     /// player needs their own for the Grand Exit (owner, 2026-11-15), and a tile collapses after every player's turn
     /// (never the Grand Exit). In every mode a Key used at the Secret Exit is gone, and the
@@ -100,7 +100,7 @@ namespace ConsoleCards.Presentation.Composition
         {
             switch (mode)
             {
-                case TrapFloorWinMode.TeamPlay: return "Team Play: 2 v 2. Take the Keys before the other team; your team needs a Key to exit.";
+                case TrapFloorWinMode.TeamPlay: return "Team Play: 2 v 2. One Key each; your team needs a Key to exit.";
                 case TrapFloorWinMode.Survival: return "Survival: 6×6, 5×5, 4×4. A tile collapses after every turn; one Key each, no Key, no Grand Exit.";
                 default: return "Free for all: everyone heads for the exit. One Key each; no Key, no Grand Exit.";
             }
@@ -252,7 +252,8 @@ namespace ConsoleCards.Presentation.Composition
         {
             if (objective == null) return;
             objective.KeysAreExclusive = true;
-            objective.OneKeyPerPlayer = WinMode == TrapFloorWinMode.FreeForAll || WinMode == TrapFloorWinMode.Survival;
+            // Owner, 2026-12-19: one Key each in every mode (Team Play too; it used to let one player carry them all).
+            objective.OneKeyPerPlayer = true;
         }
 
         internal bool IsImpossibleMode =>
@@ -291,6 +292,24 @@ namespace ConsoleCards.Presentation.Composition
             TryGetTrapFloorPlayerSetup(player, out TrapFloorPlayerSetupDefinition setup) ? setup.LayoutSeatIndex % 2 : -1;
 
         internal static string TeamName(int team) => team == 0 ? "Team 1" : "Team 2";
+
+        // To-do 22 (playtest 2026-12-07, owner 2026-12-19): the team and the teammate, by seat colour ("Team 1 · with Green").
+        internal string TeamWithPartner(PlayerId player)
+        {
+            int team = TeamOf(player);
+            string label = TeamName(team);
+            if (host.trapFloorTurnState == null) return label;
+            IReadOnlyList<PlayerId> order = host.trapFloorTurnState.PlayerOrder;
+            for (int i = 0; i < order.Count; i++)
+            {
+                if (order[i] == player || TeamOf(order[i]) != team) continue;
+                return host.TryGetSeatIndex(order[i], out int seat)
+                    ? $"{label} · with {TabletopComposition.PlayerColorName(seat)}"
+                    : label;
+            }
+
+            return label;
+        }
 
         // Team Play: the player's team holds a Key (a teammate who escaped through the Grand Exit keeps theirs).
         private bool TeamHasKey(PlayerId player)

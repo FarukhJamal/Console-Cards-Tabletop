@@ -15,7 +15,7 @@ MonoBehaviour:
   stableId: 54460015-4f4f-4000-8000-001500000020
   displayName: Shield
   category: Ability
-  description: 'Reaction. Stop a triggered Trap.'
+  description: 'Reaction. Stop a triggered Trap. Strategist: it also saves you when your own tile collapses.'
   frontArtwork: {fileID: 2800000, guid: 823a7288d4a9fec438d36643553afa8b, type: 3}
   frontArtworkReference: trap-floor/fronts/shield.png
   backArtwork: {fileID: 0}
@@ -23,25 +23,20 @@ MonoBehaviour:
   quantity: 1
   inputCost:
     requirements:
+    - input: 1
+      alsoAccepts: []
+      count: 1
     - input: 2
-      alsoAccepts:
-      - 3
-      count: 1
-    - input: 0
-      alsoAccepts:
-      - 1
-      count: 1
-    - input: 5
-      alsoAccepts:
-      - 7
+      alsoAccepts: []
       count: 1
     - input: 4
-      alsoAccepts:
-      - 6
+      alsoAccepts: []
       count: 1
-    - input: 2
-      alsoAccepts:
-      - 3
+    - input: 5
+      alsoAccepts: []
+      count: 1
+    - input: 7
+      alsoAccepts: []
       count: 1
   orientation: 0
   preferredConsolePlacement: Side

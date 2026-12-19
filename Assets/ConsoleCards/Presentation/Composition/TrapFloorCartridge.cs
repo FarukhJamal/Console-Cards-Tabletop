@@ -1313,6 +1313,7 @@ namespace ConsoleCards.Presentation.Composition
             RecordFloorTurnCollapse(); // COLLAPSE-ONCE
             ApplyCollapsedFloorPresentation(result.CollapsedFloor.FloorCardId);
             if (!PlayAssist.IsFree) KnockOutPawnsOnCollapsedTile(result.Roll.Coordinate); // FALL-1; decision C: not in Free
+            else RemindPawnsOnCollapsedTile(result.Roll.Coordinate); // Free: says who fell, the players act by hand
             ReviewFloorStanding($"collapse {result.Roll.Coordinate}"); // P7: Grand Exit invariant; no-escape (after falls)
             host.selectionState?.ClearAll();
             host.selectionPresenter?.Refresh();
@@ -1323,6 +1324,30 @@ namespace ConsoleCards.Presentation.Composition
                 + "(it sets the tile aside otherwise)."
                 + (result.BoardExhausted ? " The Board is exhausted." : string.Empty),
                 FeedbackSeverity.Info);
+        }
+
+        // Owner, 2026-12-20 ("a tile collapsed under the player, but he was not eliminated"): Free never puts a player out
+        // by itself (decision C), and said nothing, so a pawn on the collapsed tile seemed to survive. It now says who
+        // stood there; the players take the pawn off by hand (or a card saves them). Event-time only, no state change.
+        private void RemindPawnsOnCollapsedTile(TrapFloorCoordinate collapsedTile)
+        {
+            if (host.trapFloorTemplate == null || host.matchState == null) return;
+            for (int i = 0; i < host.trapFloorTemplate.Players.Count; i++)
+            {
+                TrapFloorPlayerSetupDefinition setup = host.trapFloorTemplate.Players[i];
+                if (!host.matchState.Seats.TryGetValue(setup.SeatId, out var seat)
+                    || seat.OccupantPlayerId.IsEmpty
+                    || !TryReadPawnTile(setup.PawnId, out TrapFloorCoordinate tile)
+                    || tile != collapsedTile)
+                {
+                    continue;
+                }
+
+                host.FeedbackLine(
+                    $"Free: {FormatPlayerName(seat.OccupantPlayerId).ToUpperInvariant()} stood on the collapsed tile at {collapsedTile}. "
+                        + "By the rules they fall and are out for this floor, unless a card saves them: do it by hand.",
+                    FeedbackSeverity.Warning);
+            }
         }
 
         // FALL-1 (owner, 2026-10-22: "if a floor tile under a player collapses the player gets eliminated"): every
@@ -3023,19 +3048,16 @@ namespace ConsoleCards.Presentation.Composition
                     && host.trapFloorTurnState != null
                     && !host.trapFloorObjectiveState.HasPlayerClaimedKey(targetCardId, host.trapFloorTurnState.ActivePlayerId)) // KEYS-3
                 {
-                    // Full: as the host checks a joined computer's claim (AUTH-TILE), only from the Key's own tile, so a Key
-                    // Safe Search turned over is claimed by moving onto it on a later turn (card text).
-                    bool onKey = !AssistRules.Enforces(AssistRule.EscapeChecks)
-                        || (TryGetActivePawnUnclaimedKey(out TrapFloorFloorCardState underPawn) && underPawn.ObjectId == targetCardId);
+                    // Owner, 2026-12-19, every level: only from the Key's own tile (a Key Safe Search turned over is taken by
+                    // moving onto it on a later turn) and one Key each; a claim that may not happen says why (KeyClaimProblem).
                     actions.Add(new PopupActionOption(
                         "Claim Key",
-                        !host.trapFloorObjectiveState.IsWon && onKey,
+                        !host.trapFloorObjectiveState.IsWon,
                         () => ClaimTrapFloorKey(targetCardId)));
                 }
                 // Owner, 2026-10-21: exits are taken by landing on them (no Attempt Escape button).
             }
 
-            AddTilePickActions(targetCardId, actions); // step 5: Arm and Disarm, Safe Search
             AddLassoActions(targetCardId, actions); // step 5: a teammate pulls the turn player off this Trap
 
             // Owner, 2026-11-05: a floor card flips like any card (menu Flip or F).
@@ -3043,6 +3065,9 @@ namespace ConsoleCards.Presentation.Composition
             {
                 actions.Insert(0, new PopupActionOption("Flip", true, () => FlipFloorTileByHand(targetCardId)));
             }
+
+            // Step 5: Arm and Disarm, Safe Search. Added after Flip so the pick's entry is first (owner, 2026-12-19).
+            AddTilePickActions(targetCardId, actions);
 
             actions.Add(new PopupActionOption(
                 "Inspect",
@@ -3622,11 +3647,21 @@ namespace ConsoleCards.Presentation.Composition
                 && usableReactions == 0
                 && CanResolveTrapFloorTrap(trapId)
                 && !IsCraneRollAsked;
-            string body = $"{floor.Content.DisplayText}\n\n{TrapTimingText(floor.Content)}"
-                + (autoCrane ? "\n\nThe two floor dice are rolled for you now." : string.Empty)
-                + (usableReactions > 0
-                    ? $"\n\nYou hold {usableReactions} Reaction{(usableReactions == 1 ? string.Empty : "s")} that can stop it."
-                    : string.Empty);
+            // To-do 20 (playtest 2026-12-07, owner 2026-12-19): players pressed Apply while holding a Shield. With a Reaction
+            // that can stop the Trap, using it is the main button and comes first in the text; Apply stays beside it.
+            bool offerReaction = usableReactions > 0;
+            string body = (offerReaction
+                    ? $"You hold {usableReactions} Reaction{(usableReactions == 1 ? string.Empty : "s")} that can stop this Trap: "
+                        + "USE A REACTION first, or it happens to you.\n\n"
+                    : string.Empty)
+                + $"{floor.Content.DisplayText}\n\n{TrapTimingText(floor.Content)}"
+                + (autoCrane ? "\n\nThe two floor dice are rolled for you now." : string.Empty);
+            string applyLabel = autoCrane ? "OK" : NeedsCraneRoll(trapId, floor.Content) ? "Roll the dice" : "Apply";
+            Action apply = () =>
+            {
+                CloseFocusedSearchReveal();
+                if (!autoCrane) ResolveTrapFloorTrap(trapId);
+            };
             ShowRevealFor(host.trapFloorTurnState != null ? host.trapFloorTurnState.ActivePlayerId : PlayerId.Empty, new FocusedCardRevealModel(
                 trapId,
                 backArtwork,
@@ -3636,14 +3671,10 @@ namespace ConsoleCards.Presentation.Composition
                 floor.Content.DisplayName,
                 floor.Content.DisplayText,
                 body,
-                autoCrane ? "OK" : NeedsCraneRoll(trapId, floor.Content) ? "Roll the dice" : "Apply",
-                () =>
-                {
-                    CloseFocusedSearchReveal();
-                    if (!autoCrane) ResolveTrapFloorTrap(trapId);
-                },
-                usableReactions > 0 ? "Use a Reaction…" : null,
-                usableReactions > 0 ? (Action)(() => ShowReactionOffer(active)) : null));
+                offerReaction ? "USE A REACTION" : applyLabel,
+                offerReaction ? (Action)(() => ShowReactionOffer(active)) : apply,
+                offerReaction ? $"{applyLabel} (no Reaction)" : null,
+                offerReaction ? apply : null));
             HintLasso(trapId); // step 5: a teammate on this computer may pull them off it
             // P8A batch 4 (owner: "Full: Crane must automatically roll"): with no Reaction to offer first, the dice are
             // thrown at once for the turn player (on their own computer; the host decides the faces).
@@ -3859,6 +3890,8 @@ namespace ConsoleCards.Presentation.Composition
                 ? host.FrontArt(keyDefinition)
                 : null;
             TabletopObjectId keyId = floorCard.ObjectId;
+            // Owner, 2026-12-19: one Key each in every mode; a player who holds one is told so and leaves this Key.
+            bool holdsKey = HoldsKeyAlready(host.trapFloorTurnState != null ? host.trapFloorTurnState.ActivePlayerId : PlayerId.Empty);
             ShowRevealFor(host.trapFloorTurnState != null ? host.trapFloorTurnState.ActivePlayerId : PlayerId.Empty, new FocusedCardRevealModel(
                 keyId,
                 host.CurrentBoardCardBack(),
@@ -3867,13 +3900,34 @@ namespace ConsoleCards.Presentation.Composition
                 "KEY • REVEALED",
                 floorCard.Content.DisplayName,
                 floorCard.Content.DisplayText,
-                $"{floorCard.Content.DisplayText}\n\nTake the Key: it is yours to carry to an Exit.",
-                "Take Key",
+                holdsKey
+                    ? $"{floorCard.Content.DisplayText}\n\nYou already hold a Key (one Key each): this one stays for another player."
+                    : $"{floorCard.Content.DisplayText}\n\nTake the Key: it is yours to carry to an Exit.",
+                holdsKey ? "OK" : "Take Key",
                 () =>
                 {
                     CloseFocusedSearchReveal();
-                    ClaimTrapFloorKey(keyId);
+                    if (!holdsKey) ClaimTrapFloorKey(keyId);
                 }));
+        }
+
+        // Owner, 2026-12-19: a player holds one Key at most, in every mode.
+        private bool HoldsKeyAlready(PlayerId player) =>
+            !player.IsEmpty
+            && host.trapFloorObjectiveState != null
+            && host.trapFloorObjectiveUseCase != null
+            && host.trapFloorObjectiveState.OneKeyPerPlayer
+            && host.trapFloorObjectiveUseCase.HasClaimedKey(player);
+
+        // Owner, 2026-12-19, every level: a Key is taken by the turn player whose pawn stands on it ("the pawn sits on the
+        // Key and takes it"; Safe Search only turns it over), one Key each. Why this claim may not happen, or null.
+        private string KeyClaimProblem(TabletopObjectId floorCardId)
+        {
+            PlayerId player = host.trapFloorTurnState != null ? host.trapFloorTurnState.ActivePlayerId : PlayerId.Empty;
+            if (HoldsKeyAlready(player)) return "You already hold a Key: one Key each. This one stays for another player.";
+            if (!TryGetActivePawnUnclaimedKey(out TrapFloorFloorCardState underPawn) || underPawn.ObjectId != floorCardId)
+                return "Stand on the Key to take it: move your pawn onto that tile.";
+            return null;
         }
 
         // P7 (s158) UNDO-KEY root cause (live run s157/s158: a guest's Undo after a Key claim put its pawn back on the Key
@@ -3896,15 +3950,22 @@ namespace ConsoleCards.Presentation.Composition
                 return;
             }
 
+            string problem = KeyClaimProblem(floorCardId);
+            if (problem != null)
+            {
+                host.FeedbackLine(problem, FeedbackSeverity.Warning);
+                return;
+            }
+
             TrapFloorObjectiveResult result = host.TableAuthority.Submit<TrapFloorClaimKeyCommand, TrapFloorObjectiveResult>(
                 new TrapFloorClaimKeyCommand(ClaimContext(), floorCardId));
             if (!result.Succeeded)
             {
-                host.ShowMessage(result.Error == TrapFloorObjectiveError.PlayerAlreadyHoldsKey
-                    ? "Free for all: you already hold a Key (one each)."
+                host.FeedbackLine(result.Error == TrapFloorObjectiveError.PlayerAlreadyHoldsKey
+                    ? "You already hold a Key: one Key each."
                     : result.Error == TrapFloorObjectiveError.KeyAlreadyClaimed
                         ? "Another player already has this Key."
-                        : $"Claim Key rejected: {result.Error}.");
+                        : $"Claim Key rejected: {result.Error}.", FeedbackSeverity.Warning);
                 return;
             }
 
@@ -5187,7 +5248,8 @@ namespace ConsoleCards.Presentation.Composition
                     rearmChoices));
             if (!result.Succeeded)
             {
-                host.ShowMessage(TrapFloorAbilityRejectionMessage(effect, result.Error));
+                // Owner, 2026-12-19: a refused use says why (most of these texts were hidden as plain messages).
+                host.FeedbackLine(TrapFloorAbilityRejectionMessage(effect, result.Error), FeedbackSeverity.Warning);
                 return;
             }
 
@@ -5236,7 +5298,7 @@ namespace ConsoleCards.Presentation.Composition
                 ShowAbilityTileChanges(result.Tiles);
                 RefreshMovementAssistancePresentation();
                 RefreshNeutralizedTrapPresentation();
-                host.ShowMessage(TileChangesText(user, effect, result.Tiles));
+                ShowPickLine(TileChangesText(user, effect, result.Tiles));
             }
             else if (effect == TrapFloorAbilityEffect.Check)
             {
@@ -6443,7 +6505,7 @@ namespace ConsoleCards.Presentation.Composition
 
             // Owner, 2026-11-15: Survival is one Key each too, so it shows the player's own Keys like Free for all.
             string keys = host.trapFloorObjectiveState != null
-                ? $"{KeysHeldBy(playerId)}{(WinMode == TrapFloorWinMode.TeamPlay ? $" · {TeamName(TeamOf(playerId))}" : string.Empty)}"
+                ? $"{KeysHeldBy(playerId)}{(WinMode == TrapFloorWinMode.TeamPlay ? $" · {TeamWithPartner(playerId)}" : string.Empty)}"
                 : "—";
             string floor = host.trapFloorTemplate != null
                 ? (host.TrapFloorStageCount > 1 ? $"Stage {host.trapFloorStageIndex + 1} · " : string.Empty) // STAGES-1
@@ -6648,7 +6710,9 @@ namespace ConsoleCards.Presentation.Composition
                 // from the Ability deck themselves, as the rules card (tf-turn-draw) says.
                 // FIX-3 (owner, 2026-10-22: "other player can take an already revealed key… it's not working"): a Key under
                 // the turn player's pawn can always be taken from the turn panel too.
-                if (!purchasePending && TryGetActivePawnUnclaimedKey(out TrapFloorFloorCardState keyTile))
+                if (!purchasePending
+                    && TryGetActivePawnUnclaimedKey(out TrapFloorFloorCardState keyTile)
+                    && !HoldsKeyAlready(host.trapFloorTurnState.ActivePlayerId)) // one Key each (owner, 2026-12-19)
                 {
                     TabletopObjectId keyId = keyTile.ObjectId;
                     actions.Add(new PopupActionOption(
@@ -7191,7 +7255,10 @@ namespace ConsoleCards.Presentation.Composition
                 return roll != null && roll.RequiredReroll
                     ? roll.FloorCardId.IsEmpty
                         ? $"FLOORFALL {roll.XAxisResult}/{roll.YAxisResult}: BEYOND THE FLOOR — ROLL AGAIN"
-                        : $"FLOORFALL {roll.XAxisResult}/{roll.YAxisResult}: ALREADY A HOLE — ROLL AGAIN"
+                        : host.trapFloorCollapseState.IsCollapsed(roll.FloorCardId)
+                            ? $"FLOORFALL {roll.XAxisResult}/{roll.YAxisResult}: ALREADY A HOLE — ROLL AGAIN"
+                            // To-do 05 (2026-12-19): the protected tile is not a hole (it is not named, as the warning line).
+                            : $"FLOORFALL {roll.XAxisResult}/{roll.YAxisResult}: THAT TILE CANNOT COLLAPSE — ROLL AGAIN"
                     : "FLOORFALL: ROLL THE 2 FLOOR DICE";
             }
 
@@ -7698,6 +7765,8 @@ namespace ConsoleCards.Presentation.Composition
             TickOutPawnsOffBoard(); // OUT-PAWN-OFF
             DiscardUsedAbility();
             TickBuyPhase(); // rules v1.151126: the deal of each Buy Phase (offline, or the host)
+            TickBlindBuyer(); // to-do 26: a Blind buyer's Done Buying (Full), or a reminder
+            TickTilePickClick(); // Safe Search, Arm and Disarm: a click on a lit tile picks it
             GiveChosenAvatarsTheirAbilities(); // D2/D3
             TickAvatarDraft(); // P8A: Full, each player picks an Avatar from a popup
             DealArrangedBoardIfPlaced();

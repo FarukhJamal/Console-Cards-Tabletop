@@ -15,9 +15,9 @@ MonoBehaviour:
   stableId: 54460015-4f4f-4000-8000-001500000029
   displayName: Overcharged
   category: Friend
-  description: '+1 movement on your next turn.'
-  frontArtwork: {fileID: 0}
-  frontArtworkReference: 
+  description: 'When flipped, the player who flipped it gets +1 movement on their next turn.'
+  frontArtwork: {fileID: 2800000, guid: f755e13b30e712c458d401f042e984be, type: 3}
+  frontArtworkReference: trap-floor/fronts/overcharged.png
   backArtwork: {fileID: 0}
   backArtworkReference: 
   quantity: 1

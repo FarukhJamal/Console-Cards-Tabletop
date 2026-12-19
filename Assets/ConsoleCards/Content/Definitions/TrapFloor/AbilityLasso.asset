@@ -24,24 +24,19 @@ MonoBehaviour:
   inputCost:
     requirements:
     - input: 0
-      alsoAccepts:
-      - 1
+      alsoAccepts: []
+      count: 1
+    - input: 1
+      alsoAccepts: []
+      count: 1
+    - input: 3
+      alsoAccepts: []
       count: 1
     - input: 4
-      alsoAccepts:
-      - 7
+      alsoAccepts: []
       count: 1
-    - input: 5
-      alsoAccepts:
-      - 6
-      count: 1
-    - input: 2
-      alsoAccepts:
-      - 3
-      count: 1
-    - input: 0
-      alsoAccepts:
-      - 1
+    - input: 7
+      alsoAccepts: []
       count: 1
   orientation: 0
   defaultFace: 0

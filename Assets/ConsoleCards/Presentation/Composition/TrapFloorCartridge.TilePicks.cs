@@ -24,8 +24,9 @@ namespace ConsoleCards.Presentation.Composition
     /// Rules v1.151126, step 5 (owner, 2026-11-17): the Abilities that act on a tile the player picks. Arm and Disarm
     /// (any tile on the floor; the Engineer: 1 or 2 next to each other) and Safe Search (a face-down tile next to the
     /// pawn; the Clairvoyant looks at up to 3 and keeps 1 face up). The tiles that can be picked light up; the player
-    /// right-clicks one and chooses it in the tile's menu. A tie for the Trap to rearm, and the Clairvoyant's choice of
-    /// the tile to keep, are asked in a popup. The use goes to the table as one command with the picked tiles; every
+    /// right-clicks one and chooses it in the tile's menu. Arm and Disarm then lights the triggered Traps next to the
+    /// picked tile and the player clicks the one to rearm (owner, 2026-12-20); the Clairvoyant's choice of the tile to
+    /// keep is asked in a popup. The use goes to the table as one command with the picked tiles; every
     /// table works out the result for itself and turns the same tiles. Event-time only.
     /// </summary>
     internal sealed partial class TrapFloorCartridge
@@ -40,10 +41,29 @@ namespace ConsoleCards.Presentation.Composition
             public TrapFloorAvatarSpecial Special;
             public int MaxPicks;
             public readonly List<TabletopObjectId> Picks = new List<TabletopObjectId>(3);
+            // Arm and Disarm (owner, 2026-12-20): after the tiles, the triggered Traps the player clicks to rearm.
+            public bool Rearming;
+            public int MaxRearm;
+            public readonly List<TabletopObjectId> Rearms = new List<TabletopObjectId>(2);
         }
 
         private TilePick tilePick;
         private readonly List<TabletopObjectId> tilePickCandidates = new List<TabletopObjectId>(48);
+
+        /// <summary>
+        /// The tiles the pick in progress may choose; null when no pick is in progress. Owner, 2026-12-19: they are shown
+        /// with the board's target markers at every level (the tint below sits on face plates the card model hides).
+        /// </summary>
+        internal IReadOnlyList<TabletopObjectId> CurrentTilePickTargets =>
+            tilePick != null && IsTilePickCurrent() ? tilePickCandidates : null;
+
+        // Owner, 2026-12-19: what a pick asks for, and what it did, is shown (in the Log only, a pick looked like nothing
+        // happened). It goes to the Log as before and to the message stack.
+        private void ShowPickLine(string line)
+        {
+            host.FeedbackLine(line, FeedbackSeverity.Info);
+            host.runtimeUi?.ShowFeedbackMessage(line, FeedbackSeverity.Info);
+        }
 
         private static bool NeedsTilePick(TrapFloorAbilityEffect effect) =>
             effect == TrapFloorAbilityEffect.Disarm || effect == TrapFloorAbilityEffect.SafeSearch;
@@ -91,7 +111,7 @@ namespace ConsoleCards.Presentation.Composition
             if (tilePickCandidates.Count == 0)
             {
                 tilePick = null;
-                host.ShowMessage(effect == TrapFloorAbilityEffect.SafeSearch
+                ShowPickLine(effect == TrapFloorAbilityEffect.SafeSearch
                     ? "Safe Search: no face-down tile next to your pawn. Nothing was used."
                     : "Arm and Disarm: no floor tile to pick. Nothing was used.");
                 return;
@@ -108,25 +128,33 @@ namespace ConsoleCards.Presentation.Composition
             }
 
             ShowTilePickTargets();
-            host.FeedbackLine(TilePickInstruction(), FeedbackSeverity.Info); // an instruction: always shown
+            ShowPickLine(TilePickInstruction()); // an instruction: always shown
         }
 
         private string TilePickInstruction()
         {
+            // Owner, 2026-12-19: a click on a lit tile picks it (the tile's right-click menu still offers it too).
             if (tilePick.Effect == TrapFloorAbilityEffect.SafeSearch)
             {
                 return tilePick.Special == TrapFloorAvatarSpecial.Clairvoyant
-                    ? $"SAFE SEARCH (Clairvoyant) — right-click a lit tile › Search this tile ({tilePick.Picks.Count} of 3 picked). "
+                    ? $"SAFE SEARCH (Clairvoyant) — click a lit tile to search it ({tilePick.Picks.Count} of 3 picked). "
                         + "You see them, then keep 1 face up."
-                    : "SAFE SEARCH — right-click a lit tile next to you › Search this tile. A Trap there does not affect you.";
+                    : "SAFE SEARCH — click a lit tile next to you to search it. A Trap there does not affect you.";
             }
 
+            if (tilePick.Rearming)
+                return tilePick.MaxRearm > 1
+                    ? $"ARM AND DISARM — now click a lit triggered Trap next to your tiles to rearm it ({tilePick.Rearms.Count} of "
+                        + $"{tilePick.MaxRearm}). It turns back face down. Only a Trap you disarmed lets you rearm one; a tile that "
+                        + "is not a Trap does nothing."
+                    : "ARM AND DISARM — now click the lit triggered Trap next to your tile to rearm it (it turns back face down). "
+                        + "If your tile is not a Trap, nothing happens and the turn is used.";
             if (tilePick.Picks.Count == 1)
-                return "ARM AND DISARM (Engineer) — right-click a lit tile next to the first › Disarm this tile, "
-                    + "or the first tile › Disarm just this tile.";
+                return "ARM AND DISARM (Engineer) — click a lit tile next to the first to disarm it too, "
+                    + "or click the first tile again to disarm just that one.";
             return tilePick.Special == TrapFloorAvatarSpecial.Engineer
-                ? "ARM AND DISARM (Engineer) — right-click any floor tile › Disarm this tile (then a 2nd one next to it, if you like)."
-                : "ARM AND DISARM — right-click any floor tile › Disarm this tile. Disarming a Trap rearms the nearest triggered one.";
+                ? "ARM AND DISARM (Engineer) — click a lit tile to disarm it (then a 2nd one next to it, if you like)."
+                : "ARM AND DISARM — click a lit tile to disarm it. Then you rearm a triggered Trap next to it.";
         }
 
         private void CollectTilePickCandidates(List<TabletopObjectId> into)
@@ -134,6 +162,12 @@ namespace ConsoleCards.Presentation.Composition
             into.Clear();
             if (tilePick == null || host.trapFloorTemplate == null || host.matchState == null) return;
             TrapFloorTemplateDefinition template = host.trapFloorTemplate;
+            if (tilePick.Rearming)
+            {
+                CollectRearmCandidates(into);
+                return;
+            }
+
             if (tilePick.Effect == TrapFloorAbilityEffect.SafeSearch)
             {
                 if (!TryGetTrapFloorPlayerSetup(tilePick.Player, out TrapFloorPlayerSetupDefinition setup)
@@ -195,6 +229,55 @@ namespace ConsoleCards.Presentation.Composition
             return true;
         }
 
+        // Owner, 2026-12-19 ("it highlighted the two tiles, but I was unable to click it and reveal it"): a plain left click
+        // on a lit tile picks it, as the tile menu's entry does; the Engineer's click on the first tile again keeps just
+        // that one. A drag, or a click over the UI, does nothing here. Each frame: a few checks, no allocation.
+        private bool tilePickPressed;
+        private UnityEngine.Vector2 tilePickPressAt;
+
+        internal void TickTilePickClick()
+        {
+            if (tilePick == null)
+            {
+                tilePickPressed = false;
+                return;
+            }
+
+            UnityEngine.InputSystem.Mouse mouse = UnityEngine.InputSystem.Mouse.current;
+            if (mouse == null || host.hitResolver == null) return;
+            UnityEngine.EventSystems.EventSystem events = UnityEngine.EventSystems.EventSystem.current;
+            bool overUi = events != null && events.IsPointerOverGameObject();
+            if (mouse.leftButton.wasPressedThisFrame)
+            {
+                tilePickPressed = !overUi;
+                tilePickPressAt = mouse.position.ReadValue();
+                return;
+            }
+
+            if (!mouse.leftButton.wasReleasedThisFrame || !tilePickPressed) return;
+            tilePickPressed = false;
+            UnityEngine.Vector2 at = mouse.position.ReadValue();
+            if (overUi || (at - tilePickPressAt).sqrMagnitude > 64f) return; // released over the UI, or a drag
+            if (!IsTilePickCurrent()
+                || !host.hitResolver.TryResolve(at, out TabletopObjectView resolved)
+                || !(resolved is CardView card)
+                || !card.IsBound)
+            {
+                return;
+            }
+
+            if (tilePick.Effect == TrapFloorAbilityEffect.Disarm && !tilePick.Rearming
+                && tilePick.Picks.Count == 1 && tilePick.Picks[0] == card.ObjectId)
+            {
+                host.ContextMenus.CloseContextMenu();
+                FinishTilePick(); // the Engineer keeps just the first tile
+                return;
+            }
+
+            CollectTilePickCandidates(tilePickCandidates);
+            if (tilePickCandidates.Contains(card.ObjectId)) PickTile(card.ObjectId);
+        }
+
         // The floor tile's menu while a pick is in progress.
         private void AddTilePickActions(TabletopObjectId tileId, List<PopupActionOption> actions)
         {
@@ -206,10 +289,13 @@ namespace ConsoleCards.Presentation.Composition
             }
 
             CollectTilePickCandidates(tilePickCandidates);
-            string verb = tilePick.Effect == TrapFloorAbilityEffect.SafeSearch ? "Search this tile" : "Disarm this tile";
+            string verb = tilePick.Effect == TrapFloorAbilityEffect.SafeSearch
+                ? "Search this tile"
+                : tilePick.Rearming ? "Rearm this Trap" : "Disarm this tile";
             if (tilePickCandidates.Contains(tileId))
                 actions.Insert(0, new PopupActionOption(verb, true, () => PickTile(tileId)));
-            if (tilePick.Effect == TrapFloorAbilityEffect.Disarm && tilePick.Picks.Count == 1 && tilePick.Picks[0] == tileId)
+            if (tilePick.Effect == TrapFloorAbilityEffect.Disarm && !tilePick.Rearming
+                && tilePick.Picks.Count == 1 && tilePick.Picks[0] == tileId)
                 actions.Insert(0, new PopupActionOption("Disarm just this tile", true, () =>
                 {
                     host.ContextMenus.CloseContextMenu();
@@ -225,7 +311,7 @@ namespace ConsoleCards.Presentation.Composition
             string name = tilePick.Definition.DisplayName;
             tilePick = null;
             RefreshMovementAssistancePresentation();
-            host.ShowMessage($"{name} stays in your Console; nothing was used.");
+            ShowPickLine($"{name} stays in your Console; nothing was used.");
         }
 
         private void PickTile(TabletopObjectId tileId)
@@ -238,6 +324,21 @@ namespace ConsoleCards.Presentation.Composition
                 return;
             }
 
+            if (tilePick.Rearming)
+            {
+                tilePick.Rearms.Add(tileId);
+                CollectTilePickCandidates(tilePickCandidates);
+                if (tilePick.Rearms.Count >= tilePick.MaxRearm || tilePickCandidates.Count == 0)
+                {
+                    FinishTilePick();
+                    return;
+                }
+
+                ShowTilePickTargets();
+                ShowPickLine(TilePickInstruction());
+                return;
+            }
+
             tilePick.Picks.Add(tileId);
             CollectTilePickCandidates(tilePickCandidates);
             if (tilePick.Picks.Count >= tilePick.MaxPicks || tilePickCandidates.Count == 0)
@@ -247,7 +348,7 @@ namespace ConsoleCards.Presentation.Composition
             }
 
             ShowTilePickTargets();
-            host.FeedbackLine(TilePickInstruction(), FeedbackSeverity.Info);
+            ShowPickLine(TilePickInstruction());
         }
 
         // Every pick is made: ask what is still to choose, then use the Ability.
@@ -267,85 +368,49 @@ namespace ConsoleCards.Presentation.Composition
                 return;
             }
 
-            // Arm and Disarm: Traps at the same distance to rearm are the player's choice.
-            List<TabletopObjectId> tied = RearmTieFor(pick, out int chooseCount);
-            if (tied.Count == 0)
+            // Owner, 2026-12-20 (the automatic rearm confused players): the player rearms by hand. The triggered Traps next
+            // to the picked tile light up and the player clicks the one to turn back face down; it happens only if the
+            // picked tile is a Trap (the table checks). None next to it: a line says so and the Ability is used at once.
+            if (!pick.Rearming)
             {
-                SubmitTilePick(pick, pick.Picks.ToArray(), null);
+                pick.Rearming = true;
+                pick.MaxRearm = TrapFloorAbilityRules.RearmCount(pick.Picks.Count, pick.Special == TrapFloorAvatarSpecial.Engineer);
+                CollectTilePickCandidates(tilePickCandidates);
+                if (tilePickCandidates.Count == 0)
+                {
+                    ShowPickLine(pick.Picks.Count == 1
+                        ? "ARM AND DISARM — no triggered (face-up) Trap is next to that tile, so there is nothing to rearm."
+                        : "ARM AND DISARM — no triggered (face-up) Trap is next to those tiles, so there is nothing to rearm.");
+                    SubmitTilePick(pick, pick.Picks.ToArray(), null);
+                    return;
+                }
+
+                ShowTilePickTargets();
+                ShowPickLine(TilePickInstruction());
                 return;
             }
 
-            List<FocusedCardOptionModel> options = new List<FocusedCardOptionModel>(tied.Count);
-            for (int i = 0; i < tied.Count; i++)
-            {
-                if (!host.trapFloorTemplate.TryGetFloorCardState(host.matchState, tied[i], out TrapFloorFloorCardState floor)) continue;
-                host.trapFloorTemplate.TryGetFloorCoordinate(tied[i], out TrapFloorCoordinate at);
-                options.Add(new FocusedCardOptionModel(
-                    tied[i],
-                    floor.Content.DisplayName,
-                    $"Floor {at}",
-                    FloorArt(tied[i]),
-                    true));
-            }
-
-            ShowSelectionFor(pick.Player, new FocusedCardSelectionModel(
-                "REARM WHICH TRAP?",
-                chooseCount == 1
-                    ? "These triggered Traps are equally near you. Pick the one to turn back face down."
-                    : $"These triggered Traps are equally near you. Pick {chooseCount} to turn back face down.",
-                "A rearmed Trap triggers again when a pawn lands on it.",
-                "Rearm",
-                options,
-                chooseCount,
-                selected => selected.Count == chooseCount,
-                selected =>
-                {
-                    host.runtimeUi?.CloseFocusedCardSelection();
-                    SubmitTilePick(pick, pick.Picks.ToArray(), new List<TabletopObjectId>(selected).ToArray());
-                },
-                () =>
-                {
-                    host.runtimeUi?.CloseFocusedCardSelection();
-                    SubmitTilePick(pick, pick.Picks.ToArray(), null); // the grid order decides
-                },
-                "Any"));
+            SubmitTilePick(pick, pick.Picks.ToArray(), pick.Rearms.ToArray());
         }
 
-        // The Traps a use would rearm that tie at the edge distance (empty: none, or nothing to choose).
-        private List<TabletopObjectId> RearmTieFor(TilePick pick, out int chooseCount)
+        // The triggered Traps the pick may rearm: next to a picked tile (owner, 2026-12-20), not yet clicked.
+        private readonly List<TrapFloorCoordinate> rearmPawnTiles = new List<TrapFloorCoordinate>(4);
+
+        private void CollectRearmCandidates(List<TabletopObjectId> into)
         {
-            chooseCount = 0;
-            TrapFloorTemplateDefinition template = host.trapFloorTemplate;
-            TrapFloorAbilityResolutionState state = host.trapFloorAbilityResolutionState;
-            int disarms = 0; // owner, 2026-12-15: one rearm for each Trap disarmed
-            for (int i = 0; i < pick.Picks.Count; i++)
+            rearmPawnTiles.Clear();
+            for (int i = 0; i < host.trapFloorTemplate.Players.Count; i++)
             {
-                if (template.TryGetFloorCardState(host.matchState, pick.Picks[i], out TrapFloorFloorCardState floor)
-                    && floor.Content.Category == TrapFloorFloorContentCategory.Trap
-                    && (state == null || !state.IsDisarmed(pick.Picks[i])))
-                    disarms++;
+                if (TryReadPawnTile(host.trapFloorTemplate.Players[i].PawnId, out TrapFloorCoordinate tile)) rearmPawnTiles.Add(tile);
             }
 
-            if (disarms == 0) return new List<TabletopObjectId>();
-            bool engineer = pick.Special == TrapFloorAvatarSpecial.Engineer;
-            TrapFloorCoordinate from;
-            if (!TryGetTrapFloorPlayerSetup(pick.Player, out TrapFloorPlayerSetupDefinition setup)
-                || !TryReadPawnTile(setup.PawnId, out from))
+            TrapFloorAbilityRules.RearmCandidatesNextTo(
+                host.matchState, host.trapFloorTemplate, host.trapFloorCollapseState, host.trapFloorAbilityResolutionState,
+                tilePick.Picks, tilePick.Picks, rearmPawnTiles, into);
+            for (int i = into.Count - 1; i >= 0; i--)
             {
-                template.TryGetFloorCoordinate(pick.Picks[0], out from);
+                if (tilePick.Rearms.Contains(into[i])) into.RemoveAt(i);
             }
-
-            List<TrapFloorCoordinate> pawnTiles = new List<TrapFloorCoordinate>(template.Players.Count);
-            for (int i = 0; i < template.Players.Count; i++)
-            {
-                if (TryReadPawnTile(template.Players[i].PawnId, out TrapFloorCoordinate tile)) pawnTiles.Add(tile);
-            }
-
-            List<TabletopObjectId> candidates = new List<TabletopObjectId>(8);
-            TrapFloorAbilityRules.RearmCandidates(
-                host.matchState, template, host.trapFloorCollapseState, state, from, engineer ? 2 : 0, pick.Picks, pawnTiles, candidates);
-            return TrapFloorAbilityRules.RearmTie(
-                template, from, candidates, TrapFloorAbilityRules.RearmCount(disarms, engineer), out chooseCount);
         }
 
         // The Clairvoyant sees the tiles they searched (only on their own screen) and keeps 1 face up; the others are
@@ -382,7 +447,7 @@ namespace ConsoleCards.Presentation.Composition
                     host.runtimeUi?.CloseFocusedCardSelection();
                     if (tilePick == pick) tilePick = null;
                     RefreshMovementAssistancePresentation();
-                    host.ShowMessage($"{pick.Definition.DisplayName} stays in your Console; nothing was used.");
+                    ShowPickLine($"{pick.Definition.DisplayName} stays in your Console; nothing was used.");
                 },
                 "Cancel"));
         }
@@ -399,7 +464,7 @@ namespace ConsoleCards.Presentation.Composition
             if (!IsCurrentFor(pick))
             {
                 RefreshMovementAssistancePresentation();
-                host.ShowMessage($"{pick.Definition.DisplayName} could not be used: the turn has changed.");
+                ShowPickLine($"{pick.Definition.DisplayName} could not be used: the turn has changed.");
                 return;
             }
 
@@ -464,7 +529,7 @@ namespace ConsoleCards.Presentation.Composition
             string text = $"{who} used Arm and Disarm: {tiles.Disarmed.Count} Trap{(tiles.Disarmed.Count == 1 ? string.Empty : "s")} disarmed";
             if (tiles.NotTrap.Count > 0) text += $" ({tiles.NotTrap.Count} picked tile was not a Trap)";
             text += tiles.Rearmed.Count == 0
-                ? "; no triggered Trap to rearm."
+                ? "; no triggered Trap was rearmed."
                 : $"; {tiles.Rearmed.Count} triggered Trap{(tiles.Rearmed.Count == 1 ? " was" : "s were")} rearmed (face down).";
             return text;
         }
@@ -737,7 +802,11 @@ namespace ConsoleCards.Presentation.Composition
                 && host.TryGetAuthoredCardDefinition(state.BaseState.DefinitionId, out CardDefinition definition)
                     ? definition.DisplayName
                     : "An Ability";
-            host.FeedbackLine($"{name.ToUpperInvariant()} saves {FormatPlayerName(player).ToUpperInvariant()}: {why}.", FeedbackSeverity.Gain);
+            string line = $"{name.ToUpperInvariant()} saves {FormatPlayerName(player).ToUpperInvariant()}: {why}.";
+            host.FeedbackLine(line, FeedbackSeverity.Gain);
+            // Owner, 2026-12-20 ("a tile collapsed under the player, but he was not eliminated"): a save is automatic, so it
+            // pops up; a Gain line alone only reaches the Log, and the player seemed to survive for no reason.
+            host.runtimeUi?.ShowFeedbackMessage(line, FeedbackSeverity.Gain);
             if (PlayAssist.Level == PlayAssistLevel.Full) QueueUsedAbilityDiscard(card);
             else if (PlayAssist.Level == PlayAssistLevel.Reminders)
                 host.FeedbackLine($"Reminder: {name} is used now: put it on the ABILITY DISCARD pile.", FeedbackSeverity.Info);
@@ -748,7 +817,9 @@ namespace ConsoleCards.Presentation.Composition
         private void OnFallSaved(TrapFloorSaveFromFallCommand command, TrapFloorEffectResult result)
         {
             if (!result.Succeeded || !host.ViewSync.Ready || !host.Replicated.Replaying) return;
-            host.FeedbackLine($"{FormatPlayerName(command.PlayerId).ToUpperInvariant()} is saved from the fall.", FeedbackSeverity.Gain);
+            string line = $"{FormatPlayerName(command.PlayerId).ToUpperInvariant()} is saved from the fall.";
+            host.FeedbackLine(line, FeedbackSeverity.Gain);
+            host.runtimeUi?.ShowFeedbackMessage(line, FeedbackSeverity.Gain); // seen on every computer (2026-12-20)
             if (command.IsLasso) PullToLassoTile(command.PlayerId, command.TargetFloorCardId);
             RefreshTrapFloorStatusUi();
         }
@@ -761,7 +832,7 @@ namespace ConsoleCards.Presentation.Composition
             ShowAbilityTileChanges(result.Tiles);
             RefreshNeutralizedTrapPresentation();
             if (NeedsTilePick(result.Effect))
-                host.FeedbackLine(TileChangesText(command.Context.RequestedByPlayerId, result.Effect, result.Tiles), FeedbackSeverity.Info);
+                ShowPickLine(TileChangesText(command.Context.RequestedByPlayerId, result.Effect, result.Tiles));
         }
     }
 }

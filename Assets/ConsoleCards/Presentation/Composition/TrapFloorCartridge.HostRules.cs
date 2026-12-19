@@ -220,7 +220,8 @@ namespace ConsoleCards.Presentation.Composition
         // ---------- AUTH-TILE ----------
 
         // Full: a landing reveal, a Key claim and an escape are made by the player whose pawn stands on that tile on the
-        // host's table (as a prize already is, AUTH-PRIZE). Free / Reminders: tabletop freedom.
+        // host's table (as a prize already is, AUTH-PRIZE). Free / Reminders: tabletop freedom, except a Key claim, which
+        // is made from the Key's own tile at every level (owner, 2026-12-19).
         private bool HostAllowsTileCommand(object command, PlayerId sender)
         {
             if (host.trapFloorTemplate == null || host.matchState == null || host.trapFloorTurnState == null) return true;
@@ -236,17 +237,19 @@ namespace ConsoleCards.Presentation.Composition
                 return false;
             }
 
-            if (!AssistRules.Enforces(AssistRule.EscapeChecks)) return true;
             TabletopObjectId floorCardId;
             string what;
+            bool everyLevel = false;
             switch (command)
             {
                 case TrapFloorRevealFloorCommand reveal: floorCardId = reveal.FloorCardId; what = "turn that tile over"; break;
-                case TrapFloorClaimKeyCommand key: floorCardId = key.FloorCardId; what = "take that Key"; break;
+                // Owner, 2026-12-19: a Key is taken from its own tile at every level.
+                case TrapFloorClaimKeyCommand key: floorCardId = key.FloorCardId; what = "take that Key"; everyLevel = true; break;
                 case TrapFloorAttemptEscapeCommand escape: floorCardId = escape.FloorCardId; what = "use that exit"; break;
                 default: return true;
             }
 
+            if (!everyLevel && !AssistRules.Enforces(AssistRule.EscapeChecks)) return true;
             if (HostSeesPawnOnTile(sender, floorCardId)) return true;
             hostRefusal = $"The host refused that: on the host's table your pawn is not on that tile, so you cannot {what}.";
             Debug.Log($"[Authority] {command.GetType().Name} refused (Full, the pawn is not on that tile).");

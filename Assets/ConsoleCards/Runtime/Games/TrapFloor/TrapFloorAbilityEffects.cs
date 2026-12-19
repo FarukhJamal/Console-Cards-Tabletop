@@ -24,7 +24,7 @@ namespace ConsoleCards.Games.TrapFloor
         Athlete = 2,
         /// <summary>Arm and Disarm: disarms 2 adjacent tiles; rearms up to the 2 nearest triggered traps within 2 tiles.</summary>
         Engineer = 3,
-        /// <summary>SHIELD-ALL (owner, 2026-11-26): no longer saves from a collapse; the Strategist has no special effect left.</summary>
+        /// <summary>Shield also saves them when their own tile collapses (owner, 2026-12-19; SHIELD-ALL had removed it).</summary>
         Strategist = 4,
     }
 
@@ -362,6 +362,50 @@ namespace ConsoleCards.Games.TrapFloor
 
         public static int Distance(TrapFloorCoordinate a, TrapFloorCoordinate b) => Math.Abs(a.X - b.X) + Math.Abs(a.Y - b.Y);
 
+        /// <summary>
+        /// Arm and Disarm (owner, 2026-12-20: the player rearms by hand): the triggered Traps the player may turn back face
+        /// down, on the tiles next to (up, down, left or right of) any of <paramref name="nextTo"/>: face up, a Trap, not
+        /// collapsed, not disarmed, not one of <paramref name="excluded"/>, and with no pawn on it. Grid order.
+        /// </summary>
+        public static void RearmCandidatesNextTo(
+            MatchState match,
+            TrapFloorTemplateDefinition template,
+            TrapFloorCollapseState collapse,
+            TrapFloorAbilityResolutionState state,
+            IReadOnlyList<TabletopObjectId> nextTo,
+            IReadOnlyList<TabletopObjectId> excluded,
+            ICollection<TrapFloorCoordinate> pawnTiles,
+            List<TabletopObjectId> candidates)
+        {
+            candidates.Clear();
+            if (match == null || template == null || nextTo == null || nextTo.Count == 0) return;
+            for (int y = TrapFloorCoordinate.MinimumAxisValue; y <= template.GridRows; y++)
+            {
+                for (int x = TrapFloorCoordinate.MinimumAxisValue; x <= template.GridColumns; x++)
+                {
+                    if (!IsStandable(match, template, collapse, x, y)) continue;
+                    TrapFloorCoordinate at = new TrapFloorCoordinate(x, y);
+                    TabletopObjectId id = IdAt(template, x, y);
+                    if (!template.TryGetFloorCardState(match, id, out TrapFloorFloorCardState floor)
+                        || !floor.IsRevealed
+                        || floor.Content.Category != TrapFloorFloorContentCategory.Trap
+                        || (state != null && state.IsDisarmed(id))
+                        || Contains(excluded, id)
+                        || (pawnTiles != null && pawnTiles.Contains(at)))
+                    {
+                        continue;
+                    }
+
+                    for (int i = 0; i < nextTo.Count; i++)
+                    {
+                        if (!template.TryGetFloorCoordinate(nextTo[i], out TrapFloorCoordinate tile) || Distance(tile, at) != 1) continue;
+                        candidates.Add(id);
+                        break;
+                    }
+                }
+            }
+        }
+
         private static int DistanceOf(TrapFloorTemplateDefinition template, TrapFloorCoordinate from, TabletopObjectId id) =>
             template.TryGetFloorCoordinate(id, out TrapFloorCoordinate tile) ? Distance(from, tile) : int.MaxValue;
 
@@ -393,10 +437,11 @@ namespace ConsoleCards.Games.TrapFloor
         }
 
         /// <summary>
-        /// The card that saves this player from falling (owner, 2026-11-17): Insurance (their tile collapses, or a Trap
-        /// drops them onto a hole). SHIELD-ALL (owner, 2026-11-26): Shield saves no one from a collapse, the Strategist
-        /// included. The card must lie in the player's hand, their Ability area or their Console, or loose beside it
-        /// (theirs), and not be used yet this round. Empty: nothing saves them.
+        /// The card that saves this player from falling (owner, 2026-11-17): Insurance first (their tile collapses, or a
+        /// Trap drops them onto a hole), then Shield when the player is the Strategist, only when their tile collapses
+        /// (<paramref name="collapse"/>; owner, 2026-12-19, as before SHIELD-ALL; Shield saves no other Avatar). The card
+        /// must lie in the player's hand, their Ability area or their Console, or loose beside it (theirs), and not be
+        /// used yet this round. Empty: nothing saves them.
         /// </summary>
         public static TabletopObjectId FindSaveCard(
             MatchState match,
@@ -417,6 +462,8 @@ namespace ConsoleCards.Games.TrapFloor
                 setup.MainSlotContainerId,
             };
             for (int i = 0; i < setup.SideSlotContainerIds.Count; i++) places.Add(setup.SideSlotContainerIds[i]);
+            bool strategist = collapse && SpecialOf(match, template, player) == TrapFloorAvatarSpecial.Strategist;
+            TabletopObjectId shield = TabletopObjectId.Empty;
             for (int p = 0; p < places.Count; p++)
             {
                 if (places[p].IsEmpty || !match.Containers.TryGetValue(places[p], out ContainerState container)) continue;
@@ -429,11 +476,13 @@ namespace ConsoleCards.Games.TrapFloor
                     if (definition == null) continue;
                     TrapFloorAbilityEffect effect = TrapFloorAbilityResolutionService.ResolveEffect(definition.EffectMetadata);
                     if (effect == TrapFloorAbilityEffect.Insurance) return cardId;
+                    if (strategist && effect == TrapFloorAbilityEffect.Shield && shield.IsEmpty) shield = cardId;
                 }
             }
 
             // The player's own Abilities lying beside their Console (bought, taken or starting ones), in a fixed order.
             TabletopObjectId looseInsurance = TabletopObjectId.Empty;
+            TabletopObjectId looseShield = TabletopObjectId.Empty;
             foreach (KeyValuePair<TabletopObjectId, CardInstanceState> pair in match.Cards)
             {
                 if (!IsLooseAbilityOf(match, template, player, pair.Key, pair.Value)) continue;
@@ -443,9 +492,12 @@ namespace ConsoleCards.Games.TrapFloor
                 TrapFloorAbilityEffect effect = TrapFloorAbilityResolutionService.ResolveEffect(definition.EffectMetadata);
                 if (effect == TrapFloorAbilityEffect.Insurance && (looseInsurance.IsEmpty || pair.Key.Value.CompareTo(looseInsurance.Value) < 0))
                     looseInsurance = pair.Key;
+                if (strategist && effect == TrapFloorAbilityEffect.Shield && (looseShield.IsEmpty || pair.Key.Value.CompareTo(looseShield.Value) < 0))
+                    looseShield = pair.Key;
             }
 
-            return looseInsurance;
+            if (!looseInsurance.IsEmpty) return looseInsurance;
+            return shield.IsEmpty ? looseShield : shield;
         }
 
         /// <summary>
@@ -561,6 +613,12 @@ namespace ConsoleCards.Games.TrapFloor
 
         /// <summary>Every disarmed Trap tile (shown as harmless).</summary>
         public IReadOnlyCollection<TabletopObjectId> DisarmedFloors => disarmedFloors;
+
+        /// <summary>Adds every disarmed Trap tile to <paramref name="into"/> without allocating (the board markers, each frame).</summary>
+        public void AddDisarmedFloorsTo(List<TabletopObjectId> into)
+        {
+            foreach (TabletopObjectId floorCardId in disarmedFloors) into.Add(floorCardId);
+        }
 
         /// <summary>A Trap tile turned back face down by Arm and Disarm: it triggers again when a pawn lands on it.</summary>
         public bool IsRearmed(TabletopObjectId floorCardId) => rearmedFloors.Contains(floorCardId);
@@ -849,22 +907,23 @@ namespace ConsoleCards.Games.TrapFloor
                     }
                 }
 
-                // Owner, 2026-11-17: Arm and Disarm work together: disarming a Trap rearms the nearest triggered one.
-                if (tiles.Disarmed.Count > 0)
+                // Owner, 2026-11-17: Arm and Disarm work together: disarming a Trap rearms a triggered one. Owner, 2026-12-20:
+                // the player rearms by hand: only the triggered Traps they clicked, next to a disarmed tile, one for each
+                // Trap disarmed (the Engineer: at most 2). No click, or a picked tile that was not a Trap: nothing is rearmed.
+                if (tiles.Disarmed.Count > 0 && choice.RearmChoices.Count > 0)
                 {
-                    TrapFloorCoordinate from = origin;
-                    if (!onFloor) template.TryGetFloorCoordinate(choice.Tiles[0], out from);
                     List<TrapFloorCoordinate> pawnTiles = PawnTiles(matchState);
                     List<TabletopObjectId> candidates = new List<TabletopObjectId>(8);
-                    TrapFloorAbilityRules.RearmCandidates(
-                        matchState, template, collapseState, state, from, engineer ? 2 : 0, choice.Tiles, pawnTiles, candidates);
-                    List<TabletopObjectId> rearm = TrapFloorAbilityRules.PickRearm(
-                        template, from, candidates, TrapFloorAbilityRules.RearmCount(tiles.Disarmed.Count, engineer), choice.RearmChoices);
-                    for (int i = 0; i < rearm.Count; i++)
+                    TrapFloorAbilityRules.RearmCandidatesNextTo(
+                        matchState, template, collapseState, state, tiles.Disarmed, choice.Tiles, pawnTiles, candidates);
+                    int allowed = TrapFloorAbilityRules.RearmCount(tiles.Disarmed.Count, engineer);
+                    for (int i = 0; i < choice.RearmChoices.Count && tiles.Rearmed.Count < allowed; i++)
                     {
-                        matchState.Cards[rearm[i]].SetFace(CardFace.FaceDown);
-                        state.MarkRearmed(rearm[i]);
-                        tiles.Rearmed.Add(rearm[i]);
+                        TabletopObjectId rearm = choice.RearmChoices[i];
+                        if (!candidates.Contains(rearm) || tiles.Rearmed.Contains(rearm)) continue;
+                        matchState.Cards[rearm].SetFace(CardFace.FaceDown);
+                        state.MarkRearmed(rearm);
+                        tiles.Rearmed.Add(rearm);
                     }
                 }
 

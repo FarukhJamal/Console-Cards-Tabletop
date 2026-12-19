@@ -597,9 +597,42 @@ namespace ConsoleCards.Presentation.Composition
             PrivateMemberGone(member, false); // P7: the connection dropped: its staged payment waits for it a while
             // P8A (owner, 2026-11-13: "no automatic turn skipping, impersonation or host takeover of the guest seat"): the
             // seat waits; nothing on this computer plays it meanwhile.
-            if (sharedTable) host.ShowMessage($"{member.Name} lost the connection. Their seat, pieces and turn wait for them; the game goes on once they are back.");
+            if (sharedTable || privateHosting)
+                TellHostGuestGone($"{member.Name} lost the connection. Their seat, pieces and turn wait for them; the game goes on once they are back.");
             BroadcastRoster();
             RefreshFrontEnd();
+        }
+
+        // Owner, 2026-12-19 ("when a client leaves, there's no notification for the host"): ShowMessage is an Info line, hidden
+        // unless Show Action Messages is on, so a guest leaving is a notice that pops up. When no guest is left in a game, the
+        // host's table says so with the same kind of chip a guest's table shows when the host leaves.
+        private bool guestsGoneChipShown;
+
+        private void TellHostGuestGone(string line)
+        {
+            host.ShowNotice(line);
+            if (!hosting || (!sharedTable && !privateHosting) || host.runtimeUi == null) return;
+            for (int i = 0; i < members.Count; i++)
+            {
+                if (!members[i].IsHost && members[i].Connected) return;
+            }
+
+            guestsGoneChipShown = true;
+            Chip("ROOM EMPTY", TableNoticeTone.Caution, "Every guest has left",
+                "Their seats, pieces and turns wait for them, and the room stays open so they can rejoin. "
+                    + "Keep the table open to wait, or return to the main menu (that closes the room).",
+                "Keep Waiting", CloseGuestsGoneChip, "Main Menu", () =>
+                {
+                    guestsGoneChipShown = false;
+                    ReturnToMainMenu();
+                });
+        }
+
+        private void CloseGuestsGoneChip()
+        {
+            if (!guestsGoneChipShown) return;
+            guestsGoneChipShown = false;
+            CloseChip();
         }
 
         // Messages are read in the table's Update (never in the middle of a move or a rebuild).
@@ -769,7 +802,7 @@ namespace ConsoleCards.Presentation.Composition
                         member.Ready = false;
                         member.LeftAt = Time.unscaledTime;
                         PrivateMemberGone(member, true); // P7: it said goodbye: a confirmed departure
-                        host.ShowMessage(privateHosting
+                        TellHostGuestGone(privateHosting
                             ? $"{member.Name} left the room; their seat waits for them."
                             : $"{member.Name} left the room; their seat waits for them (you play it meanwhile).");
                     }
@@ -841,6 +874,7 @@ namespace ConsoleCards.Presentation.Composition
 
             if (decision != RejoinDecision.NewMember) Debug.Log($"[Online] {member.Name}: {decision}.");
             bool back = member != null;
+            bool returned = back && !member.Connected; // it had left or lost the connection (not a second window)
             if (member != null && member.KeyIsPublic)
             {
                 member.Key = key; // SEC-1: the secret key proved itself; keep it from now on
@@ -889,12 +923,19 @@ namespace ConsoleCards.Presentation.Composition
             if (!roomStarted || hostContentBundle == null) RefreshHostContent();
             SendContent(member);
             if (privateHosting) SendPrivatePackage(member); // PRIVACY-P4: its own package (join, rejoin, late join), never the table
+            if (returned)
+            {
+                CloseGuestsGoneChip(); // a guest is back: the room is no longer empty
+                host.ShowNotice($"{member.Name} is back.");
+            }
+
             if (sharedTable)
             {
                 SendTable(member, WholeTableCause.Join);
-                host.ShowMessage(back
-                    ? $"{member.Name} is back."
-                    : member.Player == Guid.Empty ? $"{member.Name} joined and is watching." : $"{member.Name} joined and plays an open seat.");
+                if (!back)
+                    host.ShowMessage(member.Player == Guid.Empty
+                        ? $"{member.Name} joined and is watching."
+                        : $"{member.Name} joined and plays an open seat.");
             }
 
             RefreshFrontEnd();

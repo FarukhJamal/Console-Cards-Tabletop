@@ -278,60 +278,60 @@ MonoBehaviour:
       text: 'Jump (Action): {value}'
       settingKind: 4
       settingKey: card.cost.54460015-4f4f-4000-8000-0015000000a3
-      value: 'Up/Down + Left/Right + A/B + X/Y'
+      value: 'Up + Right + A + X'
       displayValue: ''
       modeStableIds: []
     - stableId: tf-cost-rush
       text: 'Run (Action): {value}'
       settingKind: 4
       settingKey: card.cost.54460015-4f4f-4000-8000-001500000021
-      value: 'Left/Right + Up/Down + A/X + B/Y'
+      value: 'Down + Right + B + Y'
       displayValue: ''
       modeStableIds: []
     - stableId: tf-cost-disarm
       text: 'Arm and Disarm (Action): {value}'
       settingKind: 4
       settingKey: card.cost.54460015-4f4f-4000-8000-001500000023
-      value: 'A/B + X/Y + Left/Right + Up/Down'
+      value: 'Up + Left + A + B'
       displayValue: ''
       modeStableIds: []
     - stableId: tf-cost-safe-search
       text: 'Safe Search (Action): {value}'
       settingKind: 4
       settingKey: card.cost.54460015-4f4f-4000-8000-0015000000a4
-      value: 'Left/A + Down/B + X/Up + Y/Right'
+      value: 'Left + Down + X + Y'
       displayValue: ''
       modeStableIds: []
     - stableId: tf-cost-dodge
       text: 'Dodge (Reaction): {value}'
       settingKind: 4
       settingKey: card.cost.54460015-4f4f-4000-8000-00150000001f
-      value: 'Up/Down + Left/Right + A/B + X/Y + A/X'
+      value: 'Up + Right + A + X + Y'
       displayValue: ''
       modeStableIds: []
     - stableId: tf-cost-shield
       text: 'Shield (Reaction): {value}'
       settingKind: 4
       settingKey: card.cost.54460015-4f4f-4000-8000-001500000020
-      value: 'Left/Right + Up/Down + B/Y + A/X + Left/Right'
+      value: 'Down + Left + A + B + Y'
       displayValue: ''
       modeStableIds: []
     - stableId: tf-cost-insurance
       text: 'Insurance (Reaction, Team Play only): {value}'
       settingKind: 4
       settingKey: card.cost.54460015-4f4f-4000-8000-0015000000a1
-      value: 'A/B + X/Y + Up/Down + Left/Right + X/B'
+      value: 'Up + Down + Left + B + X'
       displayValue: ''
       modeStableIds: []
     - stableId: tf-cost-lasso
       text: 'Lasso (Reaction, Team Play only): {value}'
       settingKind: 4
       settingKey: card.cost.54460015-4f4f-4000-8000-0015000000a2
-      value: 'Up/Down + A/Y + B/X + Left/Right + Up/Down'
+      value: 'Up + Down + Right + A + Y'
       displayValue: ''
       modeStableIds: []
     - stableId: tf-cost-notation
-      text: 'Each part of a cost is paid with its own Console Card; a slash means any one of those cards, so Up/Down + A/B is an Up or Down card and an A or B card. Actions cost 4 cards, Reactions 5. Insurance and Lasso are used in Team Play only: they are not on the floor or in the Ability deck in Free for all or Survival.'
+      text: 'Each part of a cost is paid with its own Console Card, the one printed on the card (a house rule may write a slash: Up/Down means an Up or a Down card). Actions cost 4 cards, Reactions 5. Insurance and Lasso are used in Team Play only: they are not on the floor or in the Ability deck in Free for all or Survival.'
       settingKind: 0
       settingKey: 
       value: ''
@@ -440,7 +440,7 @@ MonoBehaviour:
       hintHelper: 
       modeStableIds: []
     - stableId: tf-goal-secret-exit
-      text: 'Exits are taken by landing on them, one player at a time; the floor ends when everyone still in has escaped. A Key used at the Secret Exit is gone, and the Secret Exit can collapse. The Grand Exit never collapses: a Floorfall roll on it is rolled again. Free for all: one Key each; you need your own Key for the Grand Exit (every floor has 4 Keys, one of them the Copper Key; 6×6 and 5×5: Grand and Secret Exit; 4×4: Grand). Team Play (2 v 2): a Key belongs to whoever took it and one player may carry them all; your team needs a Key for the Grand Exit (6×6: 3 Keys, Grand and Secret; 5×5 and 4×4: 2 Keys, Grand). With no Key and none left to take, you are out. Taking a Key, an Ability or a Friend sends your pawn back to the tile its move began on (not to your starting tile, unless the move began there). If every way to the Grand Exit is cut off by holes, the floor is lost. Free for all: the floor is won when the last player still in wins it, or when every player escapes. Win the 4×4 to win the game. Team Play: a team wins when any of its players escapes the 4×4; a tie goes to the team with more players out.'
+      text: 'Exits are taken by landing on them, one player at a time; the floor ends when everyone still in has escaped. A Key used at the Secret Exit is gone, and the Secret Exit can collapse. The Grand Exit never collapses: a Floorfall roll on it is rolled again. Free for all: one Key each; you need your own Key for the Grand Exit (every floor has 4 Keys, one of them the Copper Key; 6×6 and 5×5: Grand and Secret Exit; 4×4: Grand). Team Play (2 v 2): one Key each too; your team needs a Key for the Grand Exit (6×6: 3 Keys, Grand and Secret; 5×5 and 4×4: 2 Keys, Grand). A Key is taken by the player whose pawn stands on it (Safe Search only turns it over). With no Key and none left to take, you are out. Taking a Key, an Ability or a Friend sends your pawn back to the tile its move began on (not to your starting tile, unless the move began there). If every way to the Grand Exit is cut off by holes, the floor is lost. Free for all: the floor is won when the last player still in wins it, or when every player escapes. Win the 4×4 to win the game. Team Play: a team wins when any of its players escapes the 4×4; a tie goes to the team with more players out.'
       settingKind: 0
       settingKey: 
       value: ''

@@ -427,6 +427,84 @@ namespace ConsoleCards.Presentation.Composition
             q.Enqueue(face);
         }
 
+        // ---------- Test Bench (owner, 2026-12-19: "a debug where I can get all the Ability cards to test them") ----------
+        // Read by the Editor window Console Cards › Debug › Trap Floor Test Bench. Names only; shown in that window on this
+        // Editor, never logged or sent. Giving and shuffling go through the normal commands (GiveSeatAbility, ShuffleDeck).
+
+        /// <summary>How many seats the Trap Floor table in play has (0: none).</summary>
+        public static int SeatCount(TabletopComposition host) =>
+            host != null && host.trapFloorTemplate != null && host.matchState != null ? host.trapFloorTemplate.Players.Count : 0;
+
+        /// <summary>The Abilities in the Ability deck now, by name (sorted), with how many copies of each.</summary>
+        public static List<KeyValuePair<string, int>> AbilityDeckCounts(TabletopComposition host)
+        {
+            Dictionary<string, int> counts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            List<string> order = AbilityDeckOrder(host, int.MaxValue);
+            for (int i = 0; i < order.Count; i++) counts[order[i]] = counts.TryGetValue(order[i], out int n) ? n + 1 : 1;
+            List<KeyValuePair<string, int>> list = new List<KeyValuePair<string, int>>(counts);
+            list.Sort((a, b) => string.Compare(a.Key, b.Key, StringComparison.OrdinalIgnoreCase));
+            return list;
+        }
+
+        /// <summary>The Ability deck's cards by name, top first (at most <paramref name="max"/>).</summary>
+        public static List<string> AbilityDeckOrder(TabletopComposition host, int max)
+        {
+            List<string> names = new List<string>();
+            if (host == null || host.trapFloorTemplate == null || host.matchState == null
+                || !host.matchState.Containers.TryGetValue(host.trapFloorTemplate.AbilityDeckId, out ConsoleCards.Core.Domain.Containers.ContainerState deck))
+            {
+                return names;
+            }
+
+            for (int i = deck.Count - 1; i >= 0 && names.Count < max; i--)
+            {
+                names.Add(host.matchState.Cards.TryGetValue(deck.GetObjectAt(i), out CardInstanceState card)
+                    && host.TryGetAuthoredCardDefinition(card.BaseState.DefinitionId, out ConsoleCards.Definitions.CardDefinition definition)
+                        ? definition.DisplayName
+                        : "(unknown card)");
+            }
+
+            return names;
+        }
+
+        /// <summary>One of every Ability the Ability deck holds, into seat <paramref name="seatIndex"/>'s hand.</summary>
+        public static string GiveSeatEveryAbility(TabletopComposition host, int seatIndex)
+        {
+            List<KeyValuePair<string, int>> kinds = AbilityDeckCounts(host);
+            if (kinds.Count == 0) return "[Scenario] FAIL setup: the Ability deck is empty or there is no Trap Floor table.";
+            StringBuilder text = new StringBuilder($"[Scenario] SETUP (host-only): one of every Ability for seat {seatIndex + 1}:");
+            for (int i = 0; i < kinds.Count; i++) text.Append("\n  ").Append(GiveSeatAbility(host, seatIndex, kinds[i].Key));
+            return text.ToString();
+        }
+
+        /// <summary>The names on the floor's tiles that have not collapsed (sorted, each once), to stage a pawn next to.</summary>
+        public static List<string> FloorTileNames(TabletopComposition host)
+        {
+            List<string> names = new List<string>();
+            TrapFloorTemplateDefinition template = host != null ? host.trapFloorTemplate : null;
+            if (template == null) return names;
+            foreach (KeyValuePair<TrapFloorCoordinate, TabletopObjectId> cell in template.FloorCardIds)
+            {
+                if (host.trapFloorCollapseState != null && host.trapFloorCollapseState.IsCollapsed(cell.Value)) continue;
+                if (template.CardLabels.TryGetValue(cell.Value, out string label) && !string.IsNullOrEmpty(label) && !names.Contains(label))
+                    names.Add(label);
+            }
+
+            names.Sort(StringComparer.OrdinalIgnoreCase);
+            return names;
+        }
+
+        /// <summary>Shuffles the Ability deck through the normal shuffle command (host or offline only).</summary>
+        public static string ShuffleAbilityDeck(TabletopComposition host)
+        {
+            if (host == null || (host.HasOnline && host.Online.InRoom && !host.Online.IsHosting && !host.Online.IsPrivateHost))
+                return "[Scenario] FAIL: host only.";
+            if (host.trapFloorTemplate == null || host.trapFloorTemplate.AbilityDeckId.IsEmpty)
+                return "[Scenario] FAIL: no Ability deck.";
+            ConsoleCards.Application.Results.ShuffleDeckResult result = host.ShuffleDeck(host.trapFloorTemplate.AbilityDeckId);
+            return result.Succeeded ? "[Scenario] The Ability deck was shuffled." : $"[Scenario] FAIL: the shuffle was refused ({result.Error}).";
+        }
+
         public static string Report(TabletopComposition host)
         {
             if (host == null || host.trapFloorTemplate == null || host.trapFloorTurnState == null) return "[Scenario] REPORT: no Trap Floor table in play.";

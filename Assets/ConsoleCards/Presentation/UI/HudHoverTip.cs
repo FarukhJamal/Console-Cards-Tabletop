@@ -41,7 +41,10 @@ namespace ConsoleCards.Presentation.UI
 
         private void OnDisable()
         {
-            HideTip();
+            // 2026-12-19 (to-do 08): only hide it here. The view may be being turned off, and a tip may not change parent
+            // then ("Cannot set the parent ... while activating or deactivating the parent"). A lifted tip stays lifted
+            // and goes back under its button the next time it is hidden from a hover.
+            if (tip != null) tip.SetActive(false);
         }
 
         private void HideTip()

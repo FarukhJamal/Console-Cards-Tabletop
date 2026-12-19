@@ -35,6 +35,42 @@
         {
             "key": "trap-floor/cover",
             "file": "trap-floor__cover.png"
+        },
+        {
+            "key": "trap-floor/player/54460015-4f4f-4000-8000-001500000005/front",
+            "file": "trap-floor__player__54460015-4f4f-4000-8000-001500000005__front.png"
+        },
+        {
+            "key": "trap-floor/player/54460015-4f4f-4000-8000-0015000000a5/front",
+            "file": "trap-floor__player__54460015-4f4f-4000-8000-0015000000a5__front.png"
+        },
+        {
+            "key": "trap-floor/player/54460015-4f4f-4000-8000-0015000000a3/front",
+            "file": "trap-floor__player__54460015-4f4f-4000-8000-0015000000a3__front.png"
+        },
+        {
+            "key": "trap-floor/player/54460015-4f4f-4000-8000-0015000000a4/front",
+            "file": "trap-floor__player__54460015-4f4f-4000-8000-0015000000a4__front.png"
+        },
+        {
+            "key": "trap-floor/player/54460015-4f4f-4000-8000-001500000021/front",
+            "file": "trap-floor__player__54460015-4f4f-4000-8000-001500000021__front.png"
+        },
+        {
+            "key": "trap-floor/player/54460015-4f4f-4000-8000-00150000001f/front",
+            "file": "trap-floor__player__54460015-4f4f-4000-8000-00150000001f__front.png"
+        },
+        {
+            "key": "trap-floor/player/54460015-4f4f-4000-8000-001500000020/front",
+            "file": "trap-floor__player__54460015-4f4f-4000-8000-001500000020__front.png"
+        },
+        {
+            "key": "trap-floor/player/54460015-4f4f-4000-8000-0015000000a1/front",
+            "file": "trap-floor__player__54460015-4f4f-4000-8000-0015000000a1__front.png"
+        },
+        {
+            "key": "trap-floor/player/54460015-4f4f-4000-8000-0015000000a2/front",
+            "file": "trap-floor__player__54460015-4f4f-4000-8000-0015000000a2__front.png"
         }
     ]
 }

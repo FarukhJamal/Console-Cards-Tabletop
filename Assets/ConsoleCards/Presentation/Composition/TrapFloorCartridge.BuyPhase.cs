@@ -204,6 +204,54 @@ namespace ConsoleCards.Presentation.Composition
             RefreshTrapFloorStatusUi();
         }
 
+        // To-do 26 (owner, 2026-12-19): a Blind player cannot buy this round. Full: once the Buy Phase is dealt, the
+        // computer that plays them presses their own Done Buying for them, and says why. Reminders says so once; Free
+        // leaves it to the players. Each frame: a few field checks, no allocation.
+        private PlayerId blindBuyerHandled;
+        private int blindBuyerHandledRound = -1;
+        private MatchId blindBuyerHandledMatch;
+
+        internal void TickBlindBuyer()
+        {
+            TrapFloorTurnState turn = host.trapFloorTurnState;
+            if (turn == null
+                || host.matchState == null
+                || PlayAssist.IsFree
+                || !turn.IsBuyPhase
+                || !turn.IsBuyPhaseDealt
+                || host.trapFloorAbilityResolutionState == null
+                || host.undoTransactionInProgress
+                || host.rebuildingFromUndo
+                || (host.ReplicatedIfMade != null && host.ReplicatedIfMade.Replaying))
+            {
+                return;
+            }
+
+            PlayerId buyer = BuyerId;
+            if (buyer.IsEmpty
+                || (buyer == blindBuyerHandled
+                    && turn.CurrentRound == blindBuyerHandledRound
+                    && host.matchState.Id.Equals(blindBuyerHandledMatch))
+                || !host.trapFloorAbilityResolutionState.TryGetBlindStatus(buyer, turn.CurrentRound, out _)
+                || AvatarChoicePending()
+                || IsPaymentBlocking())
+            {
+                return;
+            }
+
+            blindBuyerHandled = buyer;
+            blindBuyerHandledRound = turn.CurrentRound;
+            blindBuyerHandledMatch = host.matchState.Id;
+            if (PlayAssist.Level == PlayAssistLevel.Full)
+            {
+                host.FeedbackLine($"BLIND — {FormatPlayerName(buyer)} cannot buy this round: Done Buying is pressed for them.", FeedbackSeverity.Warning);
+                FinishBuying();
+                return;
+            }
+
+            host.FeedbackLine($"Reminder: BLIND — {FormatPlayerName(buyer)} cannot buy this round. Press Done Buying.", FeedbackSeverity.Warning);
+        }
+
         // Every computer: what the last Done Buying means for the table (the next buyer here, or the turn that begins).
         private void ShowBuyPhaseProgress(PlayerId finished)
         {

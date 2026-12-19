@@ -512,6 +512,15 @@ namespace ConsoleCards.Presentation.UI
             RefreshSelectionState();
         }
 
+        // To-do 18 (owner, 2026-12-19): while a payment cannot be confirmed, say what is missing.
+        private string PaymentHint()
+        {
+            if (confirmButton.interactable) return model.Status;
+            int missing = model.MaximumSelectionCount - selectedCardIds.Count;
+            if (missing > 0) return $"choose {missing} more {(missing == 1 ? "card" : "cards")} · {model.Status}";
+            return "these cards do not match the cost: each part of the cost needs its own matching card";
+        }
+
         private void RefreshSelectionState()
         {
             for (int i = 0; i < optionViews.Count; i++)
@@ -520,12 +529,12 @@ namespace ConsoleCards.Presentation.UI
             if (UsesPurchasePanel)
             {
                 purchaseConfirm.interactable = confirmButton.interactable;
-                purchaseStatus.text = $"{selectedCardIds.Count} of {model.MaximumSelectionCount} selected · {model.Status}";
+                purchaseStatus.text = $"{selectedCardIds.Count} of {model.MaximumSelectionCount} selected · {PaymentHint()}";
             }
             else if (model?.Purchase != null && purchaseSummary != null)
             {
                 int needed = model.MaximumSelectionCount;
-                statusLabel.text = $"{selectedCardIds.Count} of {needed} selected · {model.Status}";
+                statusLabel.text = $"{selectedCardIds.Count} of {needed} selected · {PaymentHint()}";
                 confirmButtonLabel.text = "Confirm cards";
             }
         }

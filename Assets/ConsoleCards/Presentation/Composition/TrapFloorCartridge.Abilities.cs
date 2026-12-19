@@ -114,10 +114,10 @@ namespace ConsoleCards.Presentation.Composition
                 bool engineer = TrapFloorAbilityRules.SpecialOf(host.matchState, host.trapFloorTemplate, player)
                     == TrapFloorAvatarSpecial.Engineer;
                 what = engineer
-                    ? "Pick 1 or 2 floor tiles next to each other to disarm. Each Trap disarmed rearms a triggered Trap within 2 "
-                        + "tiles of you (up to 2). A tile that is not a Trap: no effect, and the turn is used."
-                    : "Pick any floor tile to disarm. Disarming a Trap rearms the nearest triggered Trap (it turns back face "
-                        + "down). A tile that is not a Trap: no effect, and the turn is used.";
+                    ? "Pick 1 or 2 floor tiles next to each other to disarm. Then click a triggered (face-up) Trap next to them "
+                        + "to rearm it (up to 2, one for each Trap disarmed). A tile that is not a Trap: no effect, and the turn is used."
+                    : "Pick any floor tile to disarm. Then click a triggered (face-up) Trap next to it to rearm it (it turns "
+                        + "back face down). A tile that is not a Trap: no effect, and the turn is used.";
                 return true;
             }
 

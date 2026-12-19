@@ -26,7 +26,9 @@ namespace ConsoleCards.Presentation.Feedback
     public sealed class BoardFeedbackPresenter
     {
         private const int TrapWarningPool = 8;
-        private const int MoveTargetPool = 16;
+        // QA 2026-12-20: Arm and Disarm lights every standable tile (up to 36 on a 6×6 floor); with 16 markers only the
+        // first 16 tiles in grid order lit, the others could still be picked but looked unavailable. One per cell.
+        private const int MoveTargetPool = 36;
         private const int FlashPool = 6;
         private const int BurstPool = 3;
         private const int ReachPool = 16;

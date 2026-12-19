@@ -59,6 +59,9 @@ namespace ConsoleCards.Presentation.UI
         private Action<string> purchase;
         private Action<int> buyDrawn;
         private int selectedDraw = -1;
+        private static readonly Color UnaffordableTint = new Color(0.45f, 0.45f, 0.45f, 1f);
+        private Color drawTitleColour = Color.white;
+        private bool drawTitleColourKept;
         private Color? previousScrim;
         private Action dismiss;
 
@@ -154,6 +157,11 @@ namespace ConsoleCards.Presentation.UI
             }
             if (drawn.Count > drawSlots.Length)
                 throw new InvalidOperationException("The drawn ability picker needs an authored slot for every card.");
+            if (!drawTitleColourKept && drawSlots.Length > 0)
+            {
+                drawTitleColour = drawSlots[0].title.color; // the authored colour, restored for cards that can be paid
+                drawTitleColourKept = true;
+            }
 
             Unbind();
             options = drawn;
@@ -189,6 +197,9 @@ namespace ConsoleCards.Presentation.UI
                 slot.artwork.texture = option.Artwork;
                 slot.artwork.enabled = option.Artwork != null;
                 slot.title.text = option.DisplayName.ToUpperInvariant();
+                // To-do 19 (owner, 2026-12-19): a card the hand cannot pay for is greyed (it can still be looked at).
+                slot.artwork.color = option.CanAfford ? Color.white : UnaffordableTint;
+                slot.title.color = option.CanAfford ? drawTitleColour : UnaffordableTint;
                 BindButton(slot.button, () => SelectDrawnCard(index));
             }
 
