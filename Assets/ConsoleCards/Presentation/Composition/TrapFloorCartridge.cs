@@ -3654,6 +3654,7 @@ namespace ConsoleCards.Presentation.Composition
                     ? $"You hold {usableReactions} Reaction{(usableReactions == 1 ? string.Empty : "s")} that can stop this Trap: "
                         + "USE A REACTION first, or it happens to you.\n\n"
                     : string.Empty)
+                + TeammateLassoText(active) // QA 2026-12-20: a teammate's Lasso is said here too
                 + $"{floor.Content.DisplayText}\n\n{TrapTimingText(floor.Content)}"
                 + (autoCrane ? "\n\nThe two floor dice are rolled for you now." : string.Empty);
             string applyLabel = autoCrane ? "OK" : NeedsCraneRoll(trapId, floor.Content) ? "Roll the dice" : "Apply";
@@ -5228,6 +5229,34 @@ namespace ConsoleCards.Presentation.Composition
                 return;
             }
 
+            // Friends (owner, 2026-12-20): The Bargain asks which collapsed tile comes back; Call-A-Friend asks who and which
+            // cards. The answer comes back here through ActivateFriendWithChoice.
+            if (effect == TrapFloorAbilityEffect.Bargain && tiles == null)
+            {
+                AskBargainTile(insertion, definition);
+                return;
+            }
+
+            if (effect == TrapFloorAbilityEffect.CallAFriend && tiles == null)
+            {
+                AskCallAFriendPlayer(insertion, definition);
+                return;
+            }
+
+            SubmitAbilityUse(insertion, definition, effect, tiles, rearmChoices, PlayerId.Empty, null);
+        }
+
+        // The use itself (after any picks): one command; every table works the result out for itself.
+        private void SubmitAbilityUse(
+            ConsoleCardInserted insertion,
+            CardDefinition definition,
+            TrapFloorAbilityEffect effect,
+            TabletopObjectId[] tiles,
+            TabletopObjectId[] rearmChoices,
+            PlayerId targetPlayer,
+            TabletopObjectId[] giveCards)
+        {
+
             IConsoleCardInteraction interaction = insertion;
             // Step 5: a Lasso is used by its holder, a teammate of the turn player.
             PlayerId user = effect == TrapFloorAbilityEffect.Lasso && !insertion.ConsoleOwnerPlayerId.IsEmpty
@@ -5245,7 +5274,9 @@ namespace ConsoleCards.Presentation.Composition
                     insertion.CardInstanceId,
                     insertion.SlotContainerId,
                     tiles,
-                    rearmChoices));
+                    rearmChoices,
+                    targetPlayer,
+                    giveCards));
             if (!result.Succeeded)
             {
                 // Owner, 2026-12-19: a refused use says why (most of these texts were hidden as plain messages).
@@ -5284,6 +5315,10 @@ namespace ConsoleCards.Presentation.Composition
             {
                 RefreshMovementAssistancePresentation();
                 host.FeedbackLine("JUMP — jump over the hole to a lit tile.", FeedbackSeverity.Info); // always shown
+            }
+            else if (TrapFloorAbilityResolutionService.IsFriendEffect(effect))
+            {
+                ShowFriendResult(user, effect, result.Tiles, targetPlayer, true);
             }
             else if (effect == TrapFloorAbilityEffect.Lasso)
             {
@@ -5452,11 +5487,19 @@ namespace ConsoleCards.Presentation.Composition
                 case TrapFloorAbilityActivationError.NoValidDodgeDestination:
                     return "Dodge unavailable — no adjacent Floor.";
                 case TrapFloorAbilityActivationError.NoValidRushDestination:
-                    return "Run unavailable — no straight line of 3 tiles without a hole.";
+                    return effect == TrapFloorAbilityEffect.BuddyBoots
+                        ? "Buddy Boots — no other player stands on a tile you can go to."
+                        : "Run unavailable — no straight line of 3 tiles without a hole.";
+                case TrapFloorAbilityActivationError.NothingToDraw:
+                    return "Mystery Box — the Console Card deck is empty.";
                 case TrapFloorAbilityActivationError.NoJumpDestination:
                     return "Jump unavailable — no hole next to you with a tile to land on behind it.";
                 case TrapFloorAbilityActivationError.NoTargetChosen:
-                    return $"{effect} — that tile cannot be picked.";
+                    return effect == TrapFloorAbilityEffect.CallAFriend
+                        ? "Call-A-Friend — pick another player and 1 to 3 of your Console Cards."
+                        : effect == TrapFloorAbilityEffect.Bargain
+                            ? "The Bargain — pick a tile that collapsed."
+                            : $"{effect} — that tile cannot be picked.";
                 case TrapFloorAbilityActivationError.LassoNotAllowed:
                     return "Lasso — only a teammate who played no Action Ability this round can pull the turn player.";
                 case TrapFloorAbilityActivationError.UsedOnlyWhenFalling:
@@ -7054,6 +7097,18 @@ namespace ConsoleCards.Presentation.Composition
                         break;
                     case TrapFloorActivityKind.UsedArmAndDisarm:
                         line = $"{FormatPlayerShortName(entry.ActorPlayerId)} used Arm and Disarm";
+                        break;
+                    case TrapFloorActivityKind.UsedMysteryBox: // Friends (owner, 2026-12-20)
+                        line = $"{FormatPlayerShortName(entry.ActorPlayerId)} used Mystery Box";
+                        break;
+                    case TrapFloorActivityKind.UsedCallAFriend:
+                        line = $"{FormatPlayerShortName(entry.ActorPlayerId)} used Call-A-Friend";
+                        break;
+                    case TrapFloorActivityKind.UsedBargain:
+                        line = $"{FormatPlayerShortName(entry.ActorPlayerId)} used The Bargain";
+                        break;
+                    case TrapFloorActivityKind.UsedBuddyBoots:
+                        line = $"{FormatPlayerShortName(entry.ActorPlayerId)} used Buddy Boots";
                         break;
                     case TrapFloorActivityKind.UsedLasso:
                         line = $"{FormatPlayerShortName(entry.ActorPlayerId)} used Lasso";

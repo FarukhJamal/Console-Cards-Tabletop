@@ -189,6 +189,16 @@ namespace ConsoleCards.Games.TrapFloor
             return collapsed;
         }
 
+        /// <summary>The Bargain (owner, 2026-12-20): a collapsed tile (not a taken prize) comes back. False if it was not one.</summary>
+        internal bool RemoveCollapse(TabletopObjectId floorCardId)
+        {
+            if (!collapsedById.TryGetValue(floorCardId, out TrapFloorCollapsedFloorState collapsed) || collapsed.IsTakenPrize)
+                return false;
+            collapsedById.Remove(floorCardId);
+            collapsedFloors.Remove(collapsed);
+            return true;
+        }
+
         internal void RemoveTakenPrize(TabletopObjectId floorCardId)
         {
             if (collapsedById.TryGetValue(floorCardId, out TrapFloorCollapsedFloorState collapsed)

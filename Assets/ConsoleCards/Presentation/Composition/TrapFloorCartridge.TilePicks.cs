@@ -632,7 +632,10 @@ namespace ConsoleCards.Presentation.Composition
         // ---------- Lasso (Team Play) ----------
 
         // The Lasso cards the players on this computer (not the turn player) could use now on the turn player's Trap.
-        private void CollectUsableLassos(List<PlayerId> users, List<TabletopObjectId> cards, List<CardDefinition> definitions)
+        // includeOtherComputers (2026-12-20): also a teammate on another computer, from a Lasso lying face up beside
+        // their Console only (their hand is secret here).
+        private void CollectUsableLassos(
+            List<PlayerId> users, List<TabletopObjectId> cards, List<CardDefinition> definitions, bool includeOtherComputers = false)
         {
             if (host.trapFloorTemplate == null || host.trapFloorTurnState == null || host.matchState == null) return;
             PlayerId active = host.trapFloorTurnState.ActivePlayerId;
@@ -642,10 +645,11 @@ namespace ConsoleCards.Presentation.Composition
             {
                 if (!host.matchState.Seats.TryGetValue(host.trapFloorTemplate.Players[i].SeatId, out var seat)) continue;
                 PlayerId player = seat.OccupantPlayerId;
-                if (player.IsEmpty || player == active || !host.IsPlayerOnThisComputer(player)) continue;
+                bool local = host.IsPlayerOnThisComputer(player);
+                if (player.IsEmpty || player == active || (!local && !includeOtherComputers)) continue;
                 held.Clear();
                 heldDefinitions.Clear();
-                CollectHeldAbilities(player, false, held, heldDefinitions);
+                if (local) CollectHeldAbilities(player, false, held, heldDefinitions);
                 // A bought Lasso lies beside the player's Console, out of any pile.
                 foreach (KeyValuePair<TabletopObjectId, CardInstanceState> pair in host.matchState.Cards)
                 {
@@ -717,10 +721,24 @@ namespace ConsoleCards.Presentation.Composition
                 return;
             }
 
-            host.FeedbackLine(
-                $"{FormatPlayerShortName(users[0])} can LASSO {FormatPlayerShortName(trap.AffectedPlayerId)} off this Trap: "
-                + "right-click the Trap tile › Lasso.",
-                FeedbackSeverity.Info);
+            // QA 2026-12-20 (owner: "proper messaging and notification"): it went to the Log only, so nobody saw it.
+            string line = $"LASSO — {FormatPlayerShortName(users[0])} can pull {FormatPlayerShortName(trap.AffectedPlayerId)} off "
+                + $"this Trap to their own tile: right-click the Trap tile › Lasso ({FormatPlayerShortName(users[0])}).";
+            host.FeedbackLine(line, FeedbackSeverity.Info);
+            host.runtimeUi?.ShowFeedbackMessage(line, FeedbackSeverity.Warning);
+        }
+
+        // The turn player's Trap popup (QA 2026-12-20): a teammate who can Lasso them, so they wait before pressing Apply.
+        private string TeammateLassoText(PlayerId active)
+        {
+            if (host.trapFloorTurnState == null || host.trapFloorTurnState.ActivePlayerId != active) return string.Empty;
+            List<PlayerId> users = new List<PlayerId>(2);
+            List<TabletopObjectId> cards = new List<TabletopObjectId>(2);
+            List<CardDefinition> definitions = new List<CardDefinition>(2);
+            CollectUsableLassos(users, cards, definitions, true);
+            if (users.Count == 0) return string.Empty;
+            return $"Your teammate {FormatPlayerShortName(users[0])} holds a LASSO and can pull you off this Trap to their tile. "
+                + "Give them a moment before you Apply.\n\n";
         }
 
         // The player who holds this card (hand, beside the Console, or a Console slot); empty: nobody.
@@ -829,6 +847,12 @@ namespace ConsoleCards.Presentation.Composition
         {
             OnEffectAccepted();
             if (!result.Succeeded || !host.ViewSync.Ready || !host.Replicated.Replaying) return;
+            if (TrapFloorAbilityResolutionService.IsFriendEffect(result.Effect)) // Friends (2026-12-20), on the other computers
+            {
+                ShowFriendResult(command.Context.RequestedByPlayerId, result.Effect, result.Tiles, command.TargetPlayerId, false);
+                return;
+            }
+
             ShowAbilityTileChanges(result.Tiles);
             RefreshNeutralizedTrapPresentation();
             if (NeedsTilePick(result.Effect))

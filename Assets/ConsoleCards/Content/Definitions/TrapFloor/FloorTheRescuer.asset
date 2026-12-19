@@ -24,5 +24,7 @@ MonoBehaviour:
   inputCost:
     requirements: []
   orientation: 0
-  preferredConsolePlacement: 
+  preferredConsolePlacement: Side
+  consoleBehavior: 1
   tags: [trap-floor, floor-content, friend]
+  effectMetadata: trap-floor-friend-call-a-friend

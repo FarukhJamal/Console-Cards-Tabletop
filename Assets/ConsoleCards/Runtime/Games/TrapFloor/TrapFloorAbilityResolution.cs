@@ -31,6 +31,14 @@ namespace ConsoleCards.Games.TrapFloor
         Insurance = 8,
         /// <summary>Rules v1.151126, Team Play: when a teammate triggers a Trap, pull them to your tile.</summary>
         Lasso = 9,
+        /// <summary>Friend (owner, 2026-12-20): draw 3 Console Cards now, past the 10-card hand.</summary>
+        MysteryBox = 10,
+        /// <summary>Friend (owner, 2026-12-20): give up to 3 Console Cards from your hand to another player.</summary>
+        CallAFriend = 11,
+        /// <summary>Friend (owner, 2026-12-20): one collapsed tile comes back, face down.</summary>
+        Bargain = 12,
+        /// <summary>Friend (owner, 2026-12-20): an Action: move to another player's tile (they light up).</summary>
+        BuddyBoots = 13,
     }
 
     public enum TrapFloorTrapResolutionDisposition
@@ -970,6 +978,8 @@ namespace ConsoleCards.Games.TrapFloor
         LassoNotAllowed = 14,
         /// <summary>Step 5: Insurance is used by itself when the player falls, never from a Console.</summary>
         UsedOnlyWhenFalling = 15,
+        /// <summary>Friend (2026-12-20): Mystery Box: the Console Card deck is empty.</summary>
+        NothingToDraw = 16,
     }
 
     public readonly struct TrapFloorAbilityActivationResult
@@ -1148,6 +1158,18 @@ namespace ConsoleCards.Games.TrapFloor
         public const string SafeSearchEffectMetadata = "trap-floor-ability-safe-search";
         public const string InsuranceEffectMetadata = "trap-floor-ability-insurance";
         public const string LassoEffectMetadata = "trap-floor-ability-lasso";
+        // Friends (owner, 2026-12-20): played from the Console like an Ability (the card asset's effect metadata).
+        public const string MysteryBoxEffectMetadata = "trap-floor-friend-mystery-box";
+        public const string CallAFriendEffectMetadata = "trap-floor-friend-call-a-friend";
+        public const string BargainEffectMetadata = "trap-floor-friend-bargain";
+        public const string BuddyBootsEffectMetadata = "trap-floor-friend-buddy-boots";
+
+        /// <summary>A Friend played from the Console (Overcharged works when it is flipped, so it is not one).</summary>
+        public static bool IsFriendEffect(TrapFloorAbilityEffect effect) =>
+            effect == TrapFloorAbilityEffect.MysteryBox
+            || effect == TrapFloorAbilityEffect.CallAFriend
+            || effect == TrapFloorAbilityEffect.Bargain
+            || effect == TrapFloorAbilityEffect.BuddyBoots;
 
         private readonly TrapFloorAbilityResolutionState state;
         private readonly TrapFloorTurnState turnState;
@@ -1210,7 +1232,8 @@ namespace ConsoleCards.Games.TrapFloor
                 && effect != TrapFloorAbilityEffect.Shield
                 && effect != TrapFloorAbilityEffect.Dodge
                 && effect != TrapFloorAbilityEffect.Rush
-                && effect != TrapFloorAbilityEffect.Check)
+                && effect != TrapFloorAbilityEffect.Check
+                && !IsFriendEffect(effect))
                 return TrapFloorAbilityActivationResult.Failure(
                     TrapFloorAbilityActivationError.UnsupportedAbility,
                     effect);
@@ -1253,6 +1276,7 @@ namespace ConsoleCards.Games.TrapFloor
                 || effect == TrapFloorAbilityEffect.SafeSearch
                 || effect == TrapFloorAbilityEffect.Jump)
                 return ActivateOnFloor(matchState, insertion, effect, choice);
+            if (IsFriendEffect(effect)) return ActivateFriend(matchState, insertion, effect, choice); // owner, 2026-12-20
 
             bool rush = effect == TrapFloorAbilityEffect.Rush;
             TrapFloorTrapResolutionRecord trap = null;
@@ -1979,6 +2003,14 @@ namespace ConsoleCards.Games.TrapFloor
                 return TrapFloorAbilityEffect.Insurance;
             if (string.Equals(effectMetadata, LassoEffectMetadata, StringComparison.OrdinalIgnoreCase))
                 return TrapFloorAbilityEffect.Lasso;
+            if (string.Equals(effectMetadata, MysteryBoxEffectMetadata, StringComparison.OrdinalIgnoreCase))
+                return TrapFloorAbilityEffect.MysteryBox;
+            if (string.Equals(effectMetadata, CallAFriendEffectMetadata, StringComparison.OrdinalIgnoreCase))
+                return TrapFloorAbilityEffect.CallAFriend;
+            if (string.Equals(effectMetadata, BargainEffectMetadata, StringComparison.OrdinalIgnoreCase))
+                return TrapFloorAbilityEffect.Bargain;
+            if (string.Equals(effectMetadata, BuddyBootsEffectMetadata, StringComparison.OrdinalIgnoreCase))
+                return TrapFloorAbilityEffect.BuddyBoots;
             return TrapFloorAbilityEffect.None;
         }
     }

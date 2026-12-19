@@ -84,12 +84,28 @@ namespace ConsoleCards.Games.TrapFloor
             ContainerId slotContainerId,
             TabletopObjectId[] tiles,
             TabletopObjectId[] rearmChoices)
+            : this(context, cardInstanceId, slotContainerId, tiles, rearmChoices, PlayerId.Empty, null)
+        {
+        }
+
+        /// <param name="targetPlayerId">Friends (2026-12-20): Call-A-Friend: the player who gets the cards.</param>
+        /// <param name="giveCards">Friends (2026-12-20): Call-A-Friend: the Console Cards given (up to 3).</param>
+        public TrapFloorUseAbilityCommand(
+            CommandContext context,
+            TabletopObjectId cardInstanceId,
+            ContainerId slotContainerId,
+            TabletopObjectId[] tiles,
+            TabletopObjectId[] rearmChoices,
+            PlayerId targetPlayerId,
+            TabletopObjectId[] giveCards)
         {
             Context = context;
             CardInstanceId = cardInstanceId;
             SlotContainerId = slotContainerId;
             Tiles = tiles ?? Array.Empty<TabletopObjectId>();
             RearmChoices = rearmChoices ?? Array.Empty<TabletopObjectId>();
+            TargetPlayerId = targetPlayerId;
+            GiveCards = giveCards ?? Array.Empty<TabletopObjectId>();
         }
 
         public CommandContext Context { get; }
@@ -97,6 +113,8 @@ namespace ConsoleCards.Games.TrapFloor
         public ContainerId SlotContainerId { get; }
         public TabletopObjectId[] Tiles { get; }
         public TabletopObjectId[] RearmChoices { get; }
+        public PlayerId TargetPlayerId { get; }
+        public TabletopObjectId[] GiveCards { get; }
     }
 
     /// <summary>
@@ -524,7 +542,7 @@ namespace ConsoleCards.Games.TrapFloor
                 match,
                 insertion,
                 definition,
-                new TrapFloorAbilityChoice(command.Tiles, command.RearmChoices));
+                new TrapFloorAbilityChoice(command.Tiles, command.RearmChoices, command.TargetPlayerId, command.GiveCards));
             if (result.Succeeded)
             {
                 // One step with the card's way into the Console (it amends that Undo step, as before).

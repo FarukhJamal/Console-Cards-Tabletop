@@ -47,7 +47,8 @@ namespace ConsoleCards.Presentation.Composition
             || effect == TrapFloorAbilityEffect.Jump // rules v1.151126, step 5
             || effect == TrapFloorAbilityEffect.SafeSearch
             || effect == TrapFloorAbilityEffect.Insurance
-            || effect == TrapFloorAbilityEffect.Lasso;
+            || effect == TrapFloorAbilityEffect.Lasso
+            || TrapFloorAbilityResolutionService.IsFriendEffect(effect); // Friends (owner, 2026-12-20)
 
         private static bool IsReaction(TrapFloorAbilityEffect effect) =>
             effect == TrapFloorAbilityEffect.Check
@@ -99,6 +100,8 @@ namespace ConsoleCards.Presentation.Composition
                 what = turnRule;
                 return false;
             }
+
+            if (TrapFloorAbilityResolutionService.IsFriendEffect(effect)) return CanUseFriendNow(effect, player, out what);
 
             if (effect == TrapFloorAbilityEffect.Rush)
             {
@@ -1133,7 +1136,16 @@ namespace ConsoleCards.Presentation.Composition
             ContainerId discardId = host.trapFloorTemplate.AbilityDiscardId;
             if (!host.matchState.Containers.TryGetValue(discardId, out ContainerState discard)) return;
             List<TabletopObjectId> cards = new List<TabletopObjectId>(discard.Count);
-            for (int i = 0; i < discard.Count; i++) cards.Add(discard.GetObjectAt(i));
+            for (int i = 0; i < discard.Count; i++)
+            {
+                // Friends (2026-12-20): a used Friend is a floor card, used once: it stays on the discard pile.
+                TabletopObjectId card = discard.GetObjectAt(i);
+                if (host.trapFloorTemplate.TryGetFloorCardState(host.matchState, card, out TrapFloorFloorCardState floor)
+                    && floor.Content.Category == TrapFloorFloorContentCategory.Friend)
+                    continue;
+                cards.Add(card);
+            }
+
             host.SessionService.BeginUndoBatch();
             try
             {

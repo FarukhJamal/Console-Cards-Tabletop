@@ -46,6 +46,11 @@ namespace ConsoleCards.Games.TrapFloor
         SavedFromFall = 26,
         UsedLasso = 27,
         UsedArmAndDisarm = 28,
+        /// <summary>Friends played from the Console (owner, 2026-12-20).</summary>
+        UsedMysteryBox = 29,
+        UsedCallAFriend = 30,
+        UsedBargain = 31,
+        UsedBuddyBoots = 32,
     }
 
     /// <summary>
@@ -143,7 +148,7 @@ namespace ConsoleCards.Games.TrapFloor
                 || kind == TrapFloorActivityKind.AllPlayersEliminated
                 || kind == TrapFloorActivityKind.PlayersReactivated
                 || kind == TrapFloorActivityKind.UsedRush
-                || (kind >= TrapFloorActivityKind.UsedJump && kind <= TrapFloorActivityKind.UsedArmAndDisarm) // step 5
+                || (kind >= TrapFloorActivityKind.UsedJump && kind <= TrapFloorActivityKind.UsedBuddyBoots) // step 5, Friends
                 || kind == TrapFloorActivityKind.BlindDirectionRolled;
             if (floorCardId.IsEmpty
                 && kind != TrapFloorActivityKind.TriggeredFloorfall

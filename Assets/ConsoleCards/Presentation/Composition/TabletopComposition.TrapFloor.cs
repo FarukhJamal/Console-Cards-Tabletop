@@ -444,6 +444,14 @@ namespace ConsoleCards.Presentation.Composition
                     return $"{who} used Arm and Disarm.";
                 case TrapFloorActivityKind.UsedLasso:
                     return $"{who} used Lasso: the turn player is pulled to their tile.";
+                case TrapFloorActivityKind.UsedMysteryBox: // Friends (owner, 2026-12-20)
+                    return $"{who} used Mystery Box: 3 more Console Cards.";
+                case TrapFloorActivityKind.UsedCallAFriend:
+                    return $"{who} used Call-A-Friend: Console Cards given.";
+                case TrapFloorActivityKind.UsedBargain:
+                    return $"{who} used The Bargain: a collapsed tile is back.";
+                case TrapFloorActivityKind.UsedBuddyBoots:
+                    return $"{who} used Buddy Boots: move to a lit tile.";
                 case TrapFloorActivityKind.SavedFromFall:
                     return $"{who} was saved from falling.";
                 case TrapFloorActivityKind.BlindApplied:

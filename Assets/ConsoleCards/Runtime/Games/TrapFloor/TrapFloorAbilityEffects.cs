@@ -706,11 +706,23 @@ namespace ConsoleCards.Games.TrapFloor
     /// <summary>Step 5: the tiles a player picked for Arm and Disarm or Safe Search (what they chose, never a result).</summary>
     public sealed class TrapFloorAbilityChoice
     {
-        public TrapFloorAbilityChoice(IEnumerable<TabletopObjectId> tiles, IEnumerable<TabletopObjectId> rearmChoices = null)
+        public TrapFloorAbilityChoice(
+            IEnumerable<TabletopObjectId> tiles,
+            IEnumerable<TabletopObjectId> rearmChoices = null,
+            PlayerId targetPlayerId = default,
+            IEnumerable<TabletopObjectId> giveCards = null)
         {
             Tiles = tiles == null ? Array.Empty<TabletopObjectId>() : new List<TabletopObjectId>(tiles).ToArray();
             RearmChoices = rearmChoices == null ? Array.Empty<TabletopObjectId>() : new List<TabletopObjectId>(rearmChoices).ToArray();
+            TargetPlayerId = targetPlayerId;
+            GiveCards = giveCards == null ? Array.Empty<TabletopObjectId>() : new List<TabletopObjectId>(giveCards).ToArray();
         }
+
+        /// <summary>Friends (2026-12-20): Call-A-Friend: the player who gets the cards.</summary>
+        public PlayerId TargetPlayerId { get; }
+
+        /// <summary>Friends (2026-12-20): Call-A-Friend: the Console Cards given (up to 3).</summary>
+        public IReadOnlyList<TabletopObjectId> GiveCards { get; }
 
         /// <summary>Arm and Disarm: the tile (the Engineer: 1 or 2 next to each other). Safe Search: the tile kept face up.</summary>
         public IReadOnlyList<TabletopObjectId> Tiles { get; }
@@ -727,6 +739,10 @@ namespace ConsoleCards.Games.TrapFloor
         public List<TabletopObjectId> Rearmed { get; } = new List<TabletopObjectId>(2);
         /// <summary>Picked for Arm and Disarm but not a Trap: no effect (a face-down tile stays face down).</summary>
         public List<TabletopObjectId> NotTrap { get; } = new List<TabletopObjectId>(2);
+        /// <summary>Friends (2026-12-20): the cards Mystery Box drew or Call-A-Friend gave.</summary>
+        public List<TabletopObjectId> Cards { get; } = new List<TabletopObjectId>(3);
+        /// <summary>Friends (2026-12-20): the collapsed tile The Bargain brought back (face down).</summary>
+        public List<TabletopObjectId> Restored { get; } = new List<TabletopObjectId>(1);
     }
 
     public sealed partial class TrapFloorAbilityResolutionState
@@ -933,6 +949,146 @@ namespace ConsoleCards.Games.TrapFloor
             state.RecordAbilityActivation(insertion.CardInstanceId, player, turnState.CurrentRound);
             activityFeed.RecordAbilityActivity(insertion.AcceptedRevision, insertion.ActorPlayerId, kind);
             return TrapFloorAbilityActivationResult.AcceptedTiles(effect, trap, tiles);
+        }
+
+        /// <summary>Friends (owner, 2026-12-20): Console Cards Mystery Box draws.</summary>
+        public const int MysteryBoxDraw = 3;
+
+        /// <summary>Friends (owner, 2026-12-20): the most Console Cards Call-A-Friend gives.</summary>
+        public const int CallAFriendMaxCards = 3;
+
+        /// <summary>
+        /// Friends (owner, 2026-12-20: played from the Console like an Ability, on the player's own turn; one use).
+        /// Mystery Box draws 3 Console Cards now (the hand may go past 10); Call-A-Friend gives up to 3 Console Cards from
+        /// the hand to another player; The Bargain brings one collapsed tile back face down (a Trap on it triggers again);
+        /// Buddy Boots, an Action, lights the tiles of the other players' pawns and the pawn is moved to one (a guided
+        /// move, like Jump). Every table works the result out for itself from the command.
+        /// </summary>
+        private TrapFloorAbilityActivationResult ActivateFriend(
+            MatchState matchState,
+            ConsoleCardInserted insertion,
+            TrapFloorAbilityEffect effect,
+            TrapFloorAbilityChoice choice)
+        {
+            PlayerId player = turnState.ActivePlayerId;
+            if (template == null || collapseState == null)
+                return TrapFloorAbilityActivationResult.Failure(TrapFloorAbilityActivationError.PawnFloorUnavailable, effect);
+            if (insertion.ConsoleOwnerPlayerId != player)
+                return TrapFloorAbilityActivationResult.Failure(TrapFloorAbilityActivationError.ActorIsNotActivePlayer, effect);
+            TrapFloorPlayerSetupDefinition setup = TrapFloorAbilityRules.SetupOf(matchState, template, player);
+            if (setup == null || !matchState.Pawns.TryGetValue(setup.PawnId, out PawnState pawn))
+                return TrapFloorAbilityActivationResult.Failure(TrapFloorAbilityActivationError.PawnFloorUnavailable, effect);
+            TrapFloorAbilityTileChanges tiles = new TrapFloorAbilityTileChanges();
+            ContainerTransferService transfer = new ContainerTransferService();
+            TrapFloorActivityKind kind;
+
+            if (effect == TrapFloorAbilityEffect.MysteryBox)
+            {
+                if (!matchState.Containers.TryGetValue(setup.ControllerDeckId, out ContainerState deck)
+                    || !matchState.Containers.TryGetValue(setup.HandContainerId, out ContainerState hand)
+                    || deck.Count == 0)
+                    return TrapFloorAbilityActivationResult.Failure(TrapFloorAbilityActivationError.NothingToDraw, effect);
+                int count = Math.Min(MysteryBoxDraw, deck.Count);
+                for (int i = 0; i < count; i++)
+                {
+                    TabletopObjectId drawn = deck.GetObjectAt(deck.Count - 1); // the top, as a normal draw
+                    if (!matchState.Cards.TryGetValue(drawn, out CardInstanceState card)
+                        || !transfer.MoveBetweenContainers(card.BaseState, deck, hand).Succeeded)
+                        break;
+                    tiles.Cards.Add(drawn);
+                }
+
+                if (tiles.Cards.Count == 0)
+                    return TrapFloorAbilityActivationResult.Failure(TrapFloorAbilityActivationError.NothingToDraw, effect);
+                kind = TrapFloorActivityKind.UsedMysteryBox;
+            }
+            else if (effect == TrapFloorAbilityEffect.CallAFriend)
+            {
+                PlayerId target = choice == null ? PlayerId.Empty : choice.TargetPlayerId;
+                TrapFloorPlayerSetupDefinition to = target.IsEmpty || target == player
+                    ? null
+                    : TrapFloorAbilityRules.SetupOf(matchState, template, target);
+                if (to == null
+                    || choice.GiveCards.Count == 0
+                    || choice.GiveCards.Count > CallAFriendMaxCards
+                    || !matchState.Containers.TryGetValue(setup.HandContainerId, out ContainerState from)
+                    || !matchState.Containers.TryGetValue(to.HandContainerId, out ContainerState toHand))
+                    return TrapFloorAbilityActivationResult.Failure(TrapFloorAbilityActivationError.NoTargetChosen, effect);
+                // Console Cards only: in the giver's hand, not an Ability card and not a floor tile; each once.
+                for (int i = 0; i < choice.GiveCards.Count; i++)
+                {
+                    TabletopObjectId give = choice.GiveCards[i];
+                    if (!from.Contains(give)
+                        || TrapFloorTemplateFactory.IsAbilityDeckCardId(give)
+                        || template.TryGetFloorCardState(matchState, give, out _)
+                        || Contains(choice.GiveCards, give, i))
+                        return TrapFloorAbilityActivationResult.Failure(TrapFloorAbilityActivationError.NoTargetChosen, effect);
+                }
+
+                for (int i = 0; i < choice.GiveCards.Count; i++)
+                {
+                    TabletopObjectId give = choice.GiveCards[i];
+                    if (matchState.Cards.TryGetValue(give, out CardInstanceState card)
+                        && transfer.MoveBetweenContainers(card.BaseState, from, toHand).Succeeded)
+                        tiles.Cards.Add(give);
+                }
+
+                kind = TrapFloorActivityKind.UsedCallAFriend;
+            }
+            else if (effect == TrapFloorAbilityEffect.Bargain)
+            {
+                TabletopObjectId hole = choice != null && choice.Tiles.Count == 1 ? choice.Tiles[0] : TabletopObjectId.Empty;
+                if (hole.IsEmpty
+                    || !matchState.Cards.TryGetValue(hole, out CardInstanceState holeCard)
+                    || !template.TryGetFloorCardState(matchState, hole, out TrapFloorFloorCardState floor)
+                    || !collapseState.RemoveCollapse(hole))
+                    return TrapFloorAbilityActivationResult.Failure(TrapFloorAbilityActivationError.NoTargetChosen, effect);
+                holeCard.SetFace(CardFace.FaceDown);
+                // A Trap that already went off triggers again when a pawn lands on it (as a rearmed one does).
+                if (floor.Content.Category == TrapFloorFloorContentCategory.Trap && !state.IsDisarmed(hole))
+                    state.MarkRearmed(hole);
+                tiles.Restored.Add(hole);
+                kind = TrapFloorActivityKind.UsedBargain;
+            }
+            else
+            {
+                if (!TryGetPawnFloorCoordinate(matchState, pawn, out TrapFloorCoordinate origin))
+                    return TrapFloorAbilityActivationResult.Failure(TrapFloorAbilityActivationError.PawnFloorUnavailable, effect);
+                List<TabletopObjectId> targets = new List<TabletopObjectId>(3);
+                for (int i = 0; i < template.Players.Count; i++)
+                {
+                    TrapFloorPlayerSetupDefinition other = template.Players[i];
+                    if (other.PawnId == setup.PawnId
+                        || !matchState.Pawns.TryGetValue(other.PawnId, out PawnState otherPawn)
+                        || !TryGetPawnFloorCoordinate(matchState, otherPawn, out TrapFloorCoordinate at)
+                        || (at.X == origin.X && at.Y == origin.Y)
+                        || !TrapFloorAbilityRules.IsStandable(matchState, template, collapseState, at.X, at.Y)
+                        || !template.TryGetFloorCardId(at, out TabletopObjectId tile)
+                        || targets.Contains(tile))
+                        continue;
+                    targets.Add(tile);
+                }
+
+                if (targets.Count == 0)
+                    return TrapFloorAbilityActivationResult.Failure(TrapFloorAbilityActivationError.NoValidRushDestination, effect);
+                state.BeginRushAssistance(new TrapFloorRushAssistanceState(player, setup.PawnId, PawnPosition(pawn), origin, targets));
+                tiles = null;
+                kind = TrapFloorActivityKind.UsedBuddyBoots;
+            }
+
+            state.RecordAbilityActivation(insertion.CardInstanceId, player, turnState.CurrentRound);
+            activityFeed.RecordAbilityActivity(insertion.AcceptedRevision, insertion.ActorPlayerId, kind);
+            return TrapFloorAbilityActivationResult.AcceptedTiles(effect, null, tiles);
+        }
+
+        private static bool Contains(IReadOnlyList<TabletopObjectId> list, TabletopObjectId id, int before)
+        {
+            for (int i = 0; i < before; i++)
+            {
+                if (list[i] == id) return true;
+            }
+
+            return false;
         }
 
         // Every pawn on the floor (a rearmed Trap is never put back under a pawn).
