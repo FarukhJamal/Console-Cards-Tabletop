@@ -218,6 +218,8 @@ namespace ConsoleCards.Presentation.Composition
                 command => host.trapFloorTakePrizeUseCase.Execute(host.matchState, command), result => result.Succeeded);
             authority.Register<TrapFloorCollectPrizeCommand, TrapFloorTakePrizeResult>( // PRIZE-2
                 command => host.trapFloorTakePrizeUseCase.CollectTakenPrize(host.matchState, command), result => result.Succeeded);
+            authority.Register<TrapFloorRefillAbilityDeckCommand, CommandResult>( // TABLE-1: used Abilities back, nobody's
+                command => TrapFloorAbilityDeckRefill.Execute(host.matchState, host.trapFloorTemplate, command), result => result.Succeeded);
             authority.Register<TrapFloorBuyFromShopCommand, TrapFloorBuyFromShopResult>(
                 command =>
                 {

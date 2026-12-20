@@ -358,6 +358,17 @@ namespace ConsoleCards.Tests
             Assert.AreEqual(wasFaceUp, r.IsFaceUp(notTrap), "a non-Trap tile is not turned over");
         }
 
+        [Test]
+        public void ArmAndDisarm_AFaceUpTriggeredTrap_CannotBeTheTileDisarmed()
+        {
+            // Owner, 2026-12-20: only a face-down tile is disarmed; a face-up triggered Trap is for rearming.
+            Rig r = ArmAndDisarmRig(out TabletopObjectId card, out _, out TabletopObjectId triggered, out _);
+            TrapFloorAbilityActivationResult result = r.Use(r.Active, card, new[] { triggered }, null);
+            Assert.IsFalse(result.Succeeded, "refused");
+            Assert.AreEqual(TrapFloorAbilityActivationError.NoTargetChosen, result.Error);
+            Assert.IsFalse(r.Ability.IsDisarmed(triggered));
+        }
+
         // ---------- Traps ----------
 
         [Test]
@@ -486,6 +497,94 @@ namespace ConsoleCards.Tests
             }, players);
             card = c;
             return rig;
+        }
+
+        [Test]
+        public void AbilityDeck_HoldsOnlyItsOwnCards_FaceDown_NobodysAndForSale_InBothModes()
+        {
+            // DRAW3-AUDIT (owner, 2026-12-20): Draw 3 lists only Ability deck cards that are for sale and nobody's.
+            TrapFloorFloorRecipe freeForAll = new TrapFloorFloorRecipe(3, 4, true, 1, 1d, 1d, 1d, null, TeamOnlyTag, true);
+            TrapFloorFloorRecipe teamPlay = new TrapFloorFloorRecipe(3, 3, true, 1, 1d, 1d, 1d, null, null, false);
+            foreach (TrapFloorFloorRecipe recipe in new[] { freeForAll, teamPlay })
+            {
+                for (int seed = 11; seed <= 30; seed++)
+                {
+                    Rig r = Rig.Create(4, seed, recipe);
+                    ContainerState deck = r.T.Match.Containers[r.T.Template.AbilityDeckId];
+                    Assert.GreaterOrEqual(deck.Count, 3, "enough for a draw");
+                    for (int i = 0; i < deck.Count; i++)
+                    {
+                        TabletopObjectId id = deck.GetObjectAt(i);
+                        CardInstanceState card = r.T.Match.Cards[id];
+                        Assert.IsTrue(TrapFloorTemplateFactory.IsAbilityDeckCardId(id), "only the deck's own cards");
+                        Assert.IsTrue(card.BaseState.OwnerPlayerId.IsEmpty, "nobody's");
+                        Assert.AreEqual(CardFace.FaceDown, card.Face);
+                        CardDefinitionData definition = r.DefinitionOf(card.BaseState.DefinitionId);
+                        Assert.IsNotNull(definition, "a card of this game");
+                        Assert.IsTrue(TrapFloorShop.IsForSale(definition), $"{definition.DisplayName} is for sale");
+                    }
+                }
+            }
+        }
+
+        [Test]
+        public void AbilityDeckRefill_UsedDeckCardsGoBackNobodys_AndOtherCardsStayOnTheDiscard()
+        {
+            // Owner, 2026-12-20 (Draw 3 listed 2 of 3): a refilled card kept its last owner, so it counted as bought.
+            Rig r = Rig.Create(4, 11);
+            ContainerState deck = r.T.Match.Containers[r.T.Template.AbilityDeckId];
+            ContainerState discard = r.T.Match.Containers[r.T.Template.AbilityDiscardId];
+            ContainerState consoleDeck = r.T.Match.Containers[r.T.SetupOf(r.Active).ControllerDeckId];
+            TabletopObjectId used = deck.GetObjectAt(deck.Count - 1);
+            TabletopObjectId notOfTheDeck = consoleDeck.GetObjectAt(consoleDeck.Count - 1);
+            ContainerTransferService transfer = new ContainerTransferService();
+            Assert.IsTrue(transfer.MoveBetweenContainers(r.T.Match.Cards[used].BaseState, deck, discard).Succeeded);
+            Assert.IsTrue(transfer.MoveBetweenContainers(r.T.Match.Cards[notOfTheDeck].BaseState, consoleDeck, discard).Succeeded);
+            r.T.Match.Cards[used].BaseState.SetOwner(r.Active);
+            r.T.Match.Cards[used].SetFace(CardFace.FaceUp);
+            int deckBefore = deck.Count;
+
+            Assert.IsTrue(TrapFloorAbilityDeckRefill.Execute(
+                r.T.Match, r.T.Template, new TrapFloorRefillAbilityDeckCommand(r.T.Context(r.Active))).Succeeded);
+
+            Assert.IsTrue(deck.Contains(used), "the used Ability is back in the deck");
+            Assert.AreEqual(deckBefore + 1, deck.Count);
+            Assert.IsTrue(r.T.Match.Cards[used].BaseState.OwnerPlayerId.IsEmpty, "nobody's: it can be drawn and bought again");
+            Assert.AreEqual(CardFace.FaceDown, r.T.Match.Cards[used].Face);
+            Assert.IsTrue(discard.Contains(notOfTheDeck), "a card that is not the Ability deck's own stays on the discard pile");
+        }
+
+        [Test]
+        public void AbilityDeckRestock_TakesAStrangerOutOfTheDeck_AndLeavesEveryDeckCardNobodysAndFaceDown()
+        {
+            // Owner, 2026-12-20 (DRAW3-AUDIT): an Avatar's starting Ability had gone into the Ability deck at a Buy Phase and
+            // a bought copy came back still owned; Draw 3 then dealt them and listed only 2 of 3.
+            Rig r = Rig.Create(4, 11);
+            ContainerState deck = r.T.Match.Containers[r.T.Template.AbilityDeckId];
+            ContainerState discard = r.T.Match.Containers[r.T.Template.AbilityDiscardId];
+            ContainerState starting = r.T.Match.Containers[TrapFloorTemplateFactory.StartingAbilitiesId];
+            Assert.Greater(starting.Count, 0, "the starting Abilities pile");
+            TabletopObjectId stranger = starting.GetObjectAt(0);
+            ContainerTransferService transfer = new ContainerTransferService();
+            Assert.IsTrue(transfer.MoveBetweenContainers(r.T.Match.Cards[stranger].BaseState, starting, deck).Succeeded);
+            TabletopObjectId boughtBefore = deck.GetObjectAt(0);
+            r.T.Match.Cards[boughtBefore].BaseState.SetOwner(r.Active);
+            r.T.Match.Cards[boughtBefore].SetFace(CardFace.FaceUp);
+            TabletopObjectId used = deck.GetObjectAt(deck.Count - 2);
+            Assert.IsTrue(transfer.MoveBetweenContainers(r.T.Match.Cards[used].BaseState, deck, discard).Succeeded);
+
+            Assert.IsTrue(TrapFloorAbilityDeckRefill.Execute(
+                r.T.Match, r.T.Template, new TrapFloorRefillAbilityDeckCommand(r.T.Context(r.Active))).Succeeded);
+
+            Assert.IsTrue(discard.Contains(stranger), "the starting Ability left the deck for the discard pile");
+            Assert.IsTrue(deck.Contains(used), "the used deck card is back");
+            for (int i = 0; i < deck.Count; i++)
+            {
+                TabletopObjectId id = deck.GetObjectAt(i);
+                Assert.IsTrue(TrapFloorTemplateFactory.IsAbilityDeckCardId(id), "only the deck's own cards");
+                Assert.IsTrue(r.T.Match.Cards[id].BaseState.OwnerPlayerId.IsEmpty, "nobody's");
+                Assert.AreEqual(CardFace.FaceDown, r.T.Match.Cards[id].Face);
+            }
         }
 
         [Test]

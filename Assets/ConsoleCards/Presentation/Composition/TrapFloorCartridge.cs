@@ -2405,6 +2405,10 @@ namespace ConsoleCards.Presentation.Composition
                 // computer's Spring/Crane move too.
                 if (TryGetPendingLaunchTarget(player, out TabletopObjectId target))
                 {
+                    TrapFloorCoordinate? thrownFrom = TryGetTrapFloorPlayerSetup(player, out TrapFloorPlayerSetupDefinition thrownSetup)
+                        && TryReadPawnTile(thrownSetup.PawnId, out TrapFloorCoordinate fromTile)
+                            ? fromTile
+                            : (TrapFloorCoordinate?)null;
                     if (!TryAutoMovePawnToFloor(player, target, out TrapFloorCoordinate targetTile))
                     {
                         host.ShowMessage("A Trap still has to move your pawn, but the move was rejected. Move it by hand, then End Turn.");
@@ -2414,11 +2418,13 @@ namespace ConsoleCards.Presentation.Composition
                     if (host.trapFloorAbilityResolutionService.ClearMovementAssistance())
                         host.abilityTargetPresenter?.ClearCurrent();
                     summary += $"Pawn moved to {targetTile}. ";
-                    if (TryLandingFlipNow(player, target, out string flipped))
+                    bool flippedNow = TryLandingFlipNow(player, target, out string flipped);
+                    if (flippedNow)
                         summary += $"Flipped {flipped}. ";
                     // The Spring/Crane occurrence is done only now (its new tile is turned over; a Trap there waits
                     // and is applied by this loop).
                     host.trapFloorAbilityResolutionService.CompleteOwedMove(player, target);
+                    if (OfferPickupAfterForcedMove(player, target, thrownFrom, flippedNow)) return false;
                     continue;
                 }
 
@@ -2491,6 +2497,42 @@ namespace ConsoleCards.Presentation.Composition
                     : $"{trap.Content.DisplayName} applied. ";
             }
 
+            RefreshMovementAssistancePresentation();
+            return true;
+        }
+
+        // Owner, 2026-12-20 ("the Spring pushed me onto a revealed Ability card and did not offer it; when I move there
+        // myself it does"): a Spring or Crane that puts the pawn on an Ability, Friend or Key offers it as a walk does. End
+        // Turn stops there (the turn is still the player's, so Take it works); the player presses End Turn again. A tile
+        // turned over by this move offers itself through its own reveal popup. A pickup steps back one tile toward
+        // where the pawn was thrown from (Crane: to the move's origin).
+        private bool OfferPickupAfterForcedMove(PlayerId player, TabletopObjectId target, TrapFloorCoordinate? thrownFrom, bool flippedNow)
+        {
+            if (host.trapFloorTurnState == null || host.trapFloorTurnState.ActivePlayerId != player
+                || host.trapFloorTurnState.Phase != TrapFloorTurnPhase.PlayerTurn
+                || !host.trapFloorTemplate.TryGetFloorCardState(host.matchState, target, out TrapFloorFloorCardState floor)
+                || !floor.IsRevealed
+                || (host.trapFloorCollapseState != null && host.trapFloorCollapseState.IsCollapsed(target)))
+            {
+                return false;
+            }
+
+            bool key = IsUnclaimedKeyForTurnPlayer(target, out _);
+            bool prize = !IsSurvivalEndgame()
+                && TrapFloorTakePrizeUseCase.IsPrize(floor.Content)
+                && TryGetActivePawnPrizeTile(out TrapFloorFloorCardState pawnPrize)
+                && pawnPrize.ObjectId == target;
+            if (!key && !prize) return false;
+            NoteStepBack(thrownFrom, floor.Coordinate);
+            if (!flippedNow)
+            {
+                keyRevealedThisLanding = TabletopObjectId.Empty;
+                OfferRevealedKeyOnLanding(target);
+            }
+
+            host.FeedbackLine(
+                $"{FormatPlayerName(player)} landed on {floor.Content.DisplayName}: take it or leave it, then End Turn again.",
+                FeedbackSeverity.Warning);
             RefreshMovementAssistancePresentation();
             return true;
         }
@@ -5539,7 +5581,8 @@ namespace ConsoleCards.Presentation.Composition
                 {
                     TrapFloorTrapResolutionRecord trap =
                         host.trapFloorAbilityResolutionState.TrapRecords[i];
-                    if (trap.Disposition == TrapFloorTrapResolutionDisposition.Neutralized)
+                    if (trap.Disposition == TrapFloorTrapResolutionDisposition.Neutralized
+                        && !host.trapFloorAbilityResolutionState.IsRearmed(trap.FloorCardId)) // rearmed: live again
                         neutralizedFloorCardIds.Add(trap.FloorCardId);
                 }
 
@@ -5556,7 +5599,8 @@ namespace ConsoleCards.Presentation.Composition
         {
             return host.trapFloorAbilityResolutionState != null
                 && (host.trapFloorAbilityResolutionState.IsDisarmed(floorCardId) // step 5
-                    || (host.trapFloorAbilityResolutionState.TryGetTrap(
+                    || (!host.trapFloorAbilityResolutionState.IsRearmed(floorCardId) // rearmed: the old record is history
+                    && host.trapFloorAbilityResolutionState.TryGetTrap(
                         floorCardId,
                         out TrapFloorTrapResolutionRecord trap)
                     && trap.Disposition == TrapFloorTrapResolutionDisposition.Neutralized));
@@ -5590,6 +5634,7 @@ namespace ConsoleCards.Presentation.Composition
         internal bool IsTrapFloorTrapResolved(TabletopObjectId floorCardId)
         {
             return host.trapFloorAbilityResolutionState != null
+                && !host.trapFloorAbilityResolutionState.IsRearmed(floorCardId) // rearmed: live again
                 && host.trapFloorAbilityResolutionState.TryGetTrap(
                     floorCardId,
                     out TrapFloorTrapResolutionRecord trap)

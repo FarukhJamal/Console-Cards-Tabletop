@@ -494,21 +494,19 @@ namespace ConsoleCards.Presentation.Composition
                 return 0;
             }
 
+            // Owner, 2026-12-20 (DRAW3-AUDIT, "Draw 3 lists 2 of 3"): this used to move EVERY used card back, with its last
+            // owner: an Avatar's starting Ability, a taken floor Ability, a used Friend and a bought copy went into the deck,
+            // and a draw that dealt one of them could not list it (not the deck's own, or "already bought"). One command,
+            // the same on every table, returns only the deck's own cards, nobody's and face down, and moves any other card
+            // found in the deck to the discard pile (TrapFloorAbilityDeckRefill).
             List<TabletopObjectId> cards = new List<TabletopObjectId>(discard.Count);
-            for (int i = 0; i < discard.Count; i++) cards.Add(discard.GetObjectAt(i));
+            for (int i = 0; i < discard.Count; i++)
+                if (TrapFloorTemplateFactory.IsAbilityDeckCardId(discard.GetObjectAt(i))) cards.Add(discard.GetObjectAt(i));
             var starts = host.CaptureCardTransforms(cards);
-            int moved = 0;
-            for (int i = 0; i < cards.Count; i++)
-            {
-                if (!host.matchState.Cards.TryGetValue(cards[i], out CardInstanceState card)) continue;
-                if (card.BaseState.IsUserLocked)
-                    host.TableAuthority.Submit<SetObjectLockedCommand, CommandResult>(new SetObjectLockedCommand(host.CreateCommandContext(), cards[i], false));
-                if (card.Face != CardFace.FaceDown)
-                    host.TableAuthority.Submit<FlipCardCommand, FlipCardResult>(new FlipCardCommand(host.CreateCommandContext(), cards[i], CardFace.FaceDown));
-                TransferCardResult back = host.TableAuthority.Submit<TransferCardCommand, TransferCardResult>(
-                    TransferCardCommand.ToContainer(host.CreateCommandContext(), cards[i], discardId, deck.Id));
-                if (back.Succeeded) moved++;
-            }
+            CommandResult restocked = host.TableAuthority.Submit<TrapFloorRefillAbilityDeckCommand, CommandResult>(
+                new TrapFloorRefillAbilityDeckCommand(host.CreateCommandContext()));
+            int moved = restocked.Succeeded ? cards.Count : 0;
+            UnityEngine.Debug.Log($"[Abilities] DRAW3-AUDIT: Buy Phase restock {(restocked.Succeeded ? "done" : "not needed")}: {moved} used deck card(s) back; deck {deck.Count}, discard {discard.Count}.");
 
             host.ViewSync.SyncContainer(deck.Id);
             host.ViewSync.SyncContainer(discardId);

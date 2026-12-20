@@ -692,7 +692,9 @@ namespace ConsoleCards.Presentation.Composition
                 for (int i = 0; i < neutralRecords.Count; i++)
                 {
                     TrapFloorTrapResolutionRecord record = neutralRecords[i];
+                    // A Trap that Arm and Disarm turned back face down is live again (its old record waits for the next landing).
                     if (record.Disposition == TrapFloorTrapResolutionDisposition.Neutralized
+                        && !trapFloorAbilityResolutionState.IsRearmed(record.FloorCardId)
                         && Registry.TryGetCardView(record.FloorCardId, out CardView neutralView))
                     {
                         boardFeedbackNeutralized.Add(neutralView.transform.position);

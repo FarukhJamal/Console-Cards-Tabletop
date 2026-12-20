@@ -208,8 +208,10 @@ namespace ConsoleCards.Games.TrapFloor
             TrapFloorCoordinate first = default;
             for (int i = 0; i < picks.Count; i++)
             {
+                // Owner, 2026-12-20: only a face-down tile is disarmed (a face-up triggered Trap is for rearming).
                 if (!template.TryGetFloorCoordinate(picks[i], out TrapFloorCoordinate tile)
-                    || !IsStandable(match, template, collapse, tile.X, tile.Y))
+                    || !IsStandable(match, template, collapse, tile.X, tile.Y)
+                    || (template.TryGetFloorCardState(match, picks[i], out TrapFloorFloorCardState face) && face.IsRevealed))
                 {
                     return false;
                 }
@@ -995,6 +997,10 @@ namespace ConsoleCards.Games.TrapFloor
                     if (!matchState.Cards.TryGetValue(drawn, out CardInstanceState card)
                         || !transfer.MoveBetweenContainers(card.BaseState, deck, hand).Succeeded)
                         break;
+                    // Owner, 2026-12-20 ("they came face down into the hand"): the hand's own arrival face, as a normal draw
+                    // sets it (DrawCardsUseCase).
+                    if (hand.ArrivalFace != ContainerArrivalFace.Unchanged)
+                        card.SetFace(hand.ArrivalFace == ContainerArrivalFace.FaceDown ? CardFace.FaceDown : CardFace.FaceUp);
                     tiles.Cards.Add(drawn);
                 }
 

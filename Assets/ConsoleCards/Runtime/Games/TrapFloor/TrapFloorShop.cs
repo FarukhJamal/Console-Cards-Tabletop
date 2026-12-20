@@ -386,4 +386,88 @@ namespace ConsoleCards.Games.TrapFloor
         private static TrapFloorBuyFromShopResult Failure(CommandResultStatus status, TrapFloorShopError error) =>
             TrapFloorBuyFromShopResult.Failure(status, error);
     }
+
+    /// <summary>
+    /// TABLE-1 (the Ability deck ran out) and the Buy Phase's "return used Ability Cards to the Ability Deck": the used
+    /// Abilities on the discard pile go back into it, face down and nobody's. Owner, 2026-12-20 ("Draw 3 drew 3 on the table but the window lists 2"): they used to keep their last
+    /// owner, and a drawn card with an owner counts as already bought (R4), so it was left out of the draw's window and
+    /// never went back at End Turn. Only the Ability deck's own cards go back; a starting Ability, a Shop copy and a floor
+    /// card (a taken Ability or a used Friend) stay on the discard pile. A command, so every table makes the same change.
+    /// </summary>
+    public sealed class TrapFloorRefillAbilityDeckCommand : ITabletopCommand
+    {
+        public TrapFloorRefillAbilityDeckCommand(CommandContext context)
+        {
+            Context = context;
+        }
+
+        public CommandContext Context { get; }
+    }
+
+    public static class TrapFloorAbilityDeckRefill
+    {
+        public static CommandResult Execute(
+            MatchState matchState,
+            TrapFloorTemplateDefinition template,
+            TrapFloorRefillAbilityDeckCommand command)
+        {
+            if (matchState == null || template == null || command == null) return CommandResult.Failure(CommandResultStatus.Invalid);
+            if (command.Context.MatchId != matchState.Id) return CommandResult.Failure(CommandResultStatus.Invalid);
+            if (!matchState.Containers.TryGetValue(template.AbilityDiscardId, out ContainerState discard)
+                || !matchState.Containers.TryGetValue(template.AbilityDeckId, out ContainerState deck))
+                return CommandResult.Failure(CommandResultStatus.Rejected);
+            if (matchState.Revision == long.MaxValue) return CommandResult.Failure(CommandResultStatus.Conflict);
+            List<TabletopObjectId> cards = new List<TabletopObjectId>(discard.Count);
+            for (int i = 0; i < discard.Count; i++)
+            {
+                TabletopObjectId id = discard.GetObjectAt(i);
+                if (TrapFloorTemplateFactory.IsAbilityDeckCardId(id)) cards.Add(id);
+            }
+
+            ContainerTransferService transfer = new ContainerTransferService();
+            int moved = 0;
+            // Owner, 2026-12-20 (DRAW3-AUDIT: a guest's Draw 3 dealt an Avatar's starting Ability out of the deck): a card
+            // that is not the deck's own and already lies in the deck (put there by an older build or by hand) goes to the
+            // discard pile first, so a draw only ever deals the deck's own cards.
+            List<TabletopObjectId> strangers = new List<TabletopObjectId>();
+            for (int i = 0; i < deck.Count; i++)
+            {
+                TabletopObjectId id = deck.GetObjectAt(i);
+                if (!TrapFloorTemplateFactory.IsAbilityDeckCardId(id)) strangers.Add(id);
+            }
+
+            for (int i = 0; i < strangers.Count; i++)
+            {
+                if (!matchState.Cards.TryGetValue(strangers[i], out CardInstanceState stranger)
+                    || !transfer.MoveBetweenContainers(stranger.BaseState, deck, discard).Succeeded)
+                    continue;
+                stranger.BaseState.SetVisibility(discard.Visibility);
+                stranger.SetFace(CardFace.FaceUp);
+                moved++;
+            }
+
+            for (int i = 0; i < cards.Count; i++)
+            {
+                if (!matchState.Cards.TryGetValue(cards[i], out CardInstanceState card)
+                    || !transfer.MoveBetweenContainers(card.BaseState, discard, deck).Succeeded)
+                    continue;
+                moved++;
+            }
+
+            // Every card in the deck is nobody's, face down and free (a bought copy that came back keeps no buyer).
+            for (int i = 0; i < deck.Count; i++)
+            {
+                if (!matchState.Cards.TryGetValue(deck.GetObjectAt(i), out CardInstanceState card)) continue;
+                if (!card.BaseState.OwnerPlayerId.IsEmpty || card.BaseState.IsUserLocked || card.Face != CardFace.FaceDown) moved++;
+                card.BaseState.SetOwner(PlayerId.Empty);
+                card.BaseState.SetUserLocked(false);
+                card.BaseState.SetVisibility(deck.Visibility);
+                card.SetFace(CardFace.FaceDown);
+            }
+
+            if (moved == 0) return CommandResult.Failure(CommandResultStatus.Rejected);
+            return CommandResult.Accepted(matchState.AdvanceRevision(
+                command.Context.Id, command.Context.RequestedByPlayerId, AuthoritativeActionKind.TransferCard));
+        }
+    }
 }

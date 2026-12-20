@@ -492,6 +492,7 @@ namespace ConsoleCards.Presentation.Composition
         // P8A (owner, 2026-11-08, as at the real table): this turn's draw lies dealt face up beside the buyer's Console,
         // locked (it is bought, never picked up into a hand); what is not bought goes back into the deck at End Turn.
         private readonly HashSet<TabletopObjectId> dealtOffer = new HashSet<TabletopObjectId>();
+        private bool dealingAbilityOffer; // DRAW3-DEAL: true while DealAbilityOffer moves the cards out
 
         // A card of this turn's draw that can still be bought: still in the deck, or dealt and still lying out.
         // R4: a dealt card is for sale only while nobody owns it (the purchase gives it its owner).
@@ -533,6 +534,7 @@ namespace ConsoleCards.Presentation.Composition
             List<TabletopObjectId> notDealt = null; // DRAW3-SYNC (2026-11-26): ids of the pick that did not land (event-time, made only on a refusal)
             bool batch = !host.undoBatchActive;
             if (batch) host.SessionService.BeginUndoBatch();
+            dealingAbilityOffer = true; // DRAW3-DEAL: see SyncDrawWithTable
             try
             {
                 for (int i = 0; i < abilityOffer.Count; i++)
@@ -569,6 +571,7 @@ namespace ConsoleCards.Presentation.Composition
             }
             finally
             {
+                dealingAbilityOffer = false;
                 if (batch) host.SessionService.EndUndoBatch();
             }
 
@@ -580,6 +583,7 @@ namespace ConsoleCards.Presentation.Composition
                 UnityEngine.Debug.Log($"[Abilities] DRAW3-SYNC: {notDealt.Count} of the draw's cards could not be dealt (taken or refused); {abilityOffer.Count} are listed.");
             }
 
+            UnityEngine.Debug.Log($"[Abilities] DRAW3-AUDIT: dealt {abilityOffer.Count} for {buyer} (online {host.IsOnlineTable}, Buy Phase {IsBuyPhase}); deck now {deck.Count}.");
             host.ViewSync.SyncContainer(deck.Id);
             host.RefreshAcceptedCardFaces();
             host.SlideCards(starts, AbilityDealSlideSeconds, AbilityDealStagger);
@@ -620,6 +624,10 @@ namespace ConsoleCards.Presentation.Composition
         // Buying puts them back out: they are this turn's draw again.
         private void SyncDrawWithTable()
         {
+            // DRAW3-DEAL (owner, 2026-12-20, online guest: "drew 3 on the table, shows only one"; log "3 -> 1 cards"): the
+            // deal itself refreshes the status UI after each card, and that refresh synced the draw with the table while the
+            // other picks were still in the deck: they were dropped from the list (and from the deal loop). No sync mid-deal.
+            if (dealingAbilityOffer) return;
             if (!IsAbilityOfferTurn() || !TryGetAbilityDeck(out ContainerState deck)) return;
             List<TabletopObjectId> lying = FindDrawLyingOut();
             // Rules v1.151126: online, every player's Buy Phase draw lies out at once; only this computer's own counts here.
@@ -692,7 +700,11 @@ namespace ConsoleCards.Presentation.Composition
                     && host.matchState.Cards.TryGetValue(id, out CardInstanceState card)
                     && card.BaseState.ContainerId.IsEmpty
                     && card.BaseState.OwnerPlayerId.IsEmpty;
-                if (deck.Contains(id) || lyingElsewhere) abilityOffer.RemoveAt(i);
+                if (deck.Contains(id) || lyingElsewhere)
+                {
+                    UnityEngine.Debug.Log($"[Abilities] DRAW3-AUDIT: list drops card {ShortId(id)}: {DescribeDrawCard(id, deck)}.");
+                    abilityOffer.RemoveAt(i);
+                }
             }
 
             for (int i = 0; i < landed.Count; i++)
@@ -703,6 +715,24 @@ namespace ConsoleCards.Presentation.Composition
             if (abilityOffer.Count != listedBefore)
                 UnityEngine.Debug.Log($"[Abilities] DRAW3-SYNC: the draw's list now follows the table ({listedBefore} -> {abilityOffer.Count} cards).");
         }
+
+        // DRAW3-AUDIT (owner, 2026-12-20: "Draw 3 still lists 2"): why a card of the draw is not listed. Reasons only and a
+        // short id: a drawn card lies face up (public), and a card still in the deck is never named. Event-time only.
+        private string DescribeDrawCard(TabletopObjectId cardId, ContainerState deck)
+        {
+            if (deck != null && deck.Contains(cardId)) return "still in the Ability deck";
+            if (!host.matchState.Cards.TryGetValue(cardId, out CardInstanceState card)) return "not on this table";
+            string why = string.Empty;
+            if (!TrapFloorTemplateFactory.IsAbilityDeckCardId(cardId)) why += "not an Ability deck card (starting Ability, Shop copy or floor card); ";
+            if (!card.BaseState.ContainerId.IsEmpty) why += "in a container; ";
+            if (!card.BaseState.OwnerPlayerId.IsEmpty) why += $"owned by {card.BaseState.OwnerPlayerId}; ";
+            if (card.Face != CardFace.FaceUp) why += "face down; ";
+            if (!TryGetDeckCardDefinition(cardId, out _)) why += "not for sale; ";
+            if (!dealtOffer.Contains(cardId)) why += "not dealt by this computer; ";
+            return why.Length == 0 ? "no reason found (lies out, face up, nobody's)" : why.TrimEnd(' ', ';');
+        }
+
+        private static string ShortId(TabletopObjectId id) => id.Value.ToString("N").Substring(0, 8);
 
         // Takes a draw that lies out as this turn's (so a reconnected player can still buy from it or End Buying, and
         // Draw 3 never deals a second row).
@@ -849,8 +879,7 @@ namespace ConsoleCards.Presentation.Composition
             if (!IsAbilityOfferTurn())
             {
                 if (deck.Count < AbilityOfferSize && AbilityDiscardCount() > 0) RefillAbilityDeckFromDiscard(deck);
-                abilityOffer.Clear();
-                for (int i = deck.Count - 1; i >= 0 && abilityOffer.Count < AbilityOfferSize; i--) abilityOffer.Add(deck.GetObjectAt(i));
+                PickTopOfAbilityDeck(deck);
                 abilityOfferTurnState = host.trapFloorTurnState;
                 abilityOfferRound = host.trapFloorTurnState.CurrentRound;
                 abilityOfferPlayer = host.trapFloorTurnState.ActivePlayerId;
@@ -943,12 +972,7 @@ namespace ConsoleCards.Presentation.Composition
                 // TABLE-1: when the Ability deck runs out, the discard pile is shuffled into it.
                 if (deck.Count < AbilityOfferSize && AbilityDiscardCount() > 0) RefillAbilityDeckFromDiscard(deck);
 
-                // The top 3 of the deck (the top is the last card).
-                abilityOffer.Clear();
-                for (int i = deck.Count - 1; i >= 0 && abilityOffer.Count < AbilityOfferSize; i--)
-                {
-                    abilityOffer.Add(deck.GetObjectAt(i));
-                }
+                PickTopOfAbilityDeck(deck);
 
                 abilityOfferTurnState = host.trapFloorTurnState;
                 abilityOfferRound = host.trapFloorTurnState.CurrentRound;
@@ -960,6 +984,27 @@ namespace ConsoleCards.Presentation.Composition
             }
 
             ShowAbilityOffer(deck);
+        }
+
+        // The top 3 of the deck (the top is the last card). DRAW3-AUDIT (owner, 2026-12-20): only the deck's own cards that
+        // nobody owns; a stray card left in the deck (by hand, or by an older build) is skipped, as the window could not
+        // list it.
+        private void PickTopOfAbilityDeck(ContainerState deck)
+        {
+            abilityOffer.Clear();
+            for (int i = deck.Count - 1; i >= 0 && abilityOffer.Count < AbilityOfferSize; i--)
+            {
+                TabletopObjectId top = deck.GetObjectAt(i);
+                if (!TrapFloorTemplateFactory.IsAbilityDeckCardId(top)
+                    || !host.matchState.Cards.TryGetValue(top, out CardInstanceState topCard)
+                    || !topCard.BaseState.OwnerPlayerId.IsEmpty)
+                {
+                    UnityEngine.Debug.Log($"[Abilities] DRAW3-AUDIT: skipped a card in the Ability deck that is not one of its own ({ShortId(top)}).");
+                    continue;
+                }
+
+                abilityOffer.Add(top);
+            }
         }
 
         private System.Collections.IEnumerator ShowAbilityOfferAfterDeal()
@@ -1021,9 +1066,16 @@ namespace ConsoleCards.Presentation.Composition
             foreach (TabletopObjectId card in abilityOffer)
             {
                 if (!IsOfferCardAvailable(deck, card) || !TryGetDeckCardDefinition(card, out CardDefinitionData definition))
+                {
+                    UnityEngine.Debug.Log($"[Abilities] DRAW3-AUDIT: window leaves out card {ShortId(card)}: {DescribeDrawCard(card, deck)}.");
                     continue;
+                }
                 ActionAbilityPurchaseOption option = catalog.Find(entry => entry.CardDefinitionStableId == definition.StableId);
-                if (option == null) continue;
+                if (option == null)
+                {
+                    UnityEngine.Debug.Log($"[Abilities] DRAW3-AUDIT: window leaves out card {ShortId(card)}: not in the Shop list.");
+                    continue;
+                }
                 options.Add(option);
                 drawn.Add(card);
             }
@@ -1133,28 +1185,18 @@ namespace ConsoleCards.Presentation.Composition
         // Every card of the Ability discard pile back into the Ability deck, then the deck is shuffled (one Undo step).
         private void RefillAbilityDeckFromDiscard(ContainerState deck)
         {
+            // Owner, 2026-12-20 (Draw 3 listed 2 of the 3 drawn cards): one command clears the cards' last owner and keeps
+            // the cards that are not the deck's own on the discard pile (TrapFloorAbilityDeckRefill).
             ContainerId discardId = host.trapFloorTemplate.AbilityDiscardId;
-            if (!host.matchState.Containers.TryGetValue(discardId, out ContainerState discard)) return;
-            List<TabletopObjectId> cards = new List<TabletopObjectId>(discard.Count);
-            for (int i = 0; i < discard.Count; i++)
-            {
-                // Friends (2026-12-20): a used Friend is a floor card, used once: it stays on the discard pile.
-                TabletopObjectId card = discard.GetObjectAt(i);
-                if (host.trapFloorTemplate.TryGetFloorCardState(host.matchState, card, out TrapFloorFloorCardState floor)
-                    && floor.Content.Category == TrapFloorFloorContentCategory.Friend)
-                    continue;
-                cards.Add(card);
-            }
-
+            int before = deck.Count;
             host.SessionService.BeginUndoBatch();
             try
             {
-                for (int i = 0; i < cards.Count; i++)
-                {
-                    host.TableAuthority.Submit<TransferCardCommand, TransferCardResult>(
-                        new TransferCardCommand(host.CreateCommandContext(), cards[i], discardId, deck.Id, null));
-                }
-
+                CommandResult refilled = host.TableAuthority.Submit<TrapFloorRefillAbilityDeckCommand, CommandResult>(
+                    new TrapFloorRefillAbilityDeckCommand(host.CreateCommandContext()));
+                if (!refilled.Succeeded) return;
+                host.ViewSync.SyncContainer(discardId);
+                host.ViewSync.SyncContainer(deck.Id);
                 if (deck.Count > 1) host.ShuffleDeck(deck.Id);
             }
             finally
@@ -1162,7 +1204,7 @@ namespace ConsoleCards.Presentation.Composition
                 host.SessionService.EndUndoBatch();
             }
 
-            host.ShowMessage($"The Ability deck ran out: {cards.Count} used Abilities were shuffled back into it.");
+            host.ShowMessage($"The Ability deck ran out: {deck.Count - before} used Abilities were shuffled back into it.");
         }
 
         // TABLE-1 (owner, 2026-10-21): a used Ability goes on the Ability discard pile, a moment after it was used
