@@ -863,7 +863,12 @@ namespace ConsoleCards.Presentation.Composition
 
             host.toyCheckPending = true; // doc 58: the zones and snap points look again
             host.FollowRulesSheet(acceptance); // RULES-SHEET (R4): a made game's referee, on every computer alike
-            if (madeHere && !host.TableFlipQuiet) host.ActiveCartridge.OnActionAccepted(acceptance); // CART-1b (not while the table flips): the game follows its own moves (landing, guided moves)
+            // R4 (doc 78, "one writer for rules"): the game's own reaction to a move (the landing check and the rule steps
+            // that follow from it) also runs on the computer that holds the rules for a move made on a joined computer:
+            // the host makes those steps for every seat. The joined computer still follows its own pawn on its own
+            // screen, but makes none of them (TrapFloorCartridge.Requests.cs). Offline nothing changes.
+            bool gameFollows = madeHere || (host.IsOnlineTable && host.IsRulesAuthority && !host.Online.IsPrivateHost);
+            if (gameFollows && !host.TableFlipQuiet) host.ActiveCartridge.OnActionAccepted(acceptance); // CART-1b (not while the table flips): the game follows its own moves (landing, guided moves)
 
             if (madeHere
                 && (acceptance.Kind == AuthoritativeActionKind.MoveObject

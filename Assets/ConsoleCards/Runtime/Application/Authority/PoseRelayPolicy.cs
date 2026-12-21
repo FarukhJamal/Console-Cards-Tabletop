@@ -34,7 +34,7 @@ namespace ConsoleCards.Application.Authority
     /// piece in someone's hand is used and passed on only when the connection it came on plays the seat whose player
     /// holds that piece on the host's own table. The sender's player comes from the connection (the host's member
     /// record), never from the message: a pose message carries only piece IDs and numbers. Pure and allocation-free,
-    /// so it is checked per pose, ten times a second.
+    /// so it is checked per pose, twenty times a second (R5).
     /// </summary>
     public static class PoseRelayPolicy
     {
@@ -58,6 +58,36 @@ namespace ConsoleCards.Application.Authority
             if (!piece.ContainerId.IsEmpty) return PoseRelayVerdict.Contained;
             PhysicalObjectState physical = piece.PhysicalState;
             if (physical == null || physical.Mode != PhysicalObjectMode.Held) return PoseRelayVerdict.NotHeld;
+            return physical.ControllingPlayerId == connectionPlayer ? PoseRelayVerdict.Allowed : PoseRelayVerdict.NotController;
+        }
+
+        /// <summary>Faster than this (world units a second) is no speed of a piece on any table.</summary>
+        public const float MaxSpeed = 1000f;
+
+        /// <summary>
+        /// R5 (pose message v2): a streamed pose now carries the piece's linear velocity. The same check as
+        /// <see cref="Check"/>, and the velocity must be a finite, possible one. A piece is also streamed while it
+        /// flies after its player let it go (the host's table has it Dynamic and controlled by that very player),
+        /// so the other computers see the throw; at rest nobody streams it.
+        /// </summary>
+        public static PoseRelayVerdict CheckStream(
+            MatchState hostTable,
+            PlayerId connectionPlayer,
+            TabletopObjectId objectId,
+            float px, float py, float pz,
+            float rx, float ry, float rz, float rw,
+            float vx, float vy, float vz)
+        {
+            if (!Finite(vx) || !Finite(vy) || !Finite(vz)
+                || Math.Abs(vx) > MaxSpeed || Math.Abs(vy) > MaxSpeed || Math.Abs(vz) > MaxSpeed)
+            {
+                return connectionPlayer.IsEmpty ? PoseRelayVerdict.NoSeat : PoseRelayVerdict.InvalidPose;
+            }
+
+            PoseRelayVerdict verdict = Check(hostTable, connectionPlayer, objectId, px, py, pz, rx, ry, rz, rw);
+            if (verdict != PoseRelayVerdict.NotHeld) return verdict;
+            PhysicalObjectState physical = hostTable.GetObject(objectId).PhysicalState; // NotHeld: a loose piece of this table
+            if (physical == null || physical.Mode != PhysicalObjectMode.Dynamic) return PoseRelayVerdict.NotHeld;
             return physical.ControllingPlayerId == connectionPlayer ? PoseRelayVerdict.Allowed : PoseRelayVerdict.NotController;
         }
 

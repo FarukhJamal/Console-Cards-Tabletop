@@ -59,6 +59,19 @@ namespace ConsoleCards.Presentation.Composition
             : kind == NetSyncCensus.NoKind ? "no kind"
             : ((ConsoleCards.Core.Domain.Match.AuthoritativeActionKind)kind).ToString();
 
+        // R1 (doc 78): a step that took long enough to be felt (a frame is 16 ms) gets one line, with diagnostics on only.
+        private const double DiagSlowStepMs = 15d;
+
+        private static long DiagStart() => NetDiagnosticsSwitch.Enabled ? System.Diagnostics.Stopwatch.GetTimestamp() : 0L;
+
+        private void DiagEnd(long started, string what)
+        {
+            if (started == 0L) return;
+            double ms = (System.Diagnostics.Stopwatch.GetTimestamp() - started) * 1000d / System.Diagnostics.Stopwatch.Frequency;
+            if (ms >= DiagSlowStepMs)
+                Debug.Log($"[NetDiag] slow step ({(hosting ? "host" : "guest")}): {what} took {ms:0} ms, tick {NetDiagnosticsSwitch.Tick}.");
+        }
+
         private void DiagCommandSent(object command)
         {
             if (!NetDiagnosticsSwitch.Enabled) return;
@@ -66,6 +79,12 @@ namespace ConsoleCards.Presentation.Composition
             if (id.IsEmpty) return;
             if (diagSentAt.Count >= 256) diagSentAt.Clear(); // commands the host never sent back (a table replaced them)
             diagSentAt[id] = Time.unscaledTime;
+        }
+
+        // R4: a command the host answered with "not run" is no longer waited for.
+        private void DiagCommandDropped(CommandId id)
+        {
+            if (NetDiagnosticsSwitch.Enabled) diagSentAt.Remove(id);
         }
 
         private void DiagCommandConfirmed(object command)
@@ -196,6 +215,7 @@ namespace ConsoleCards.Presentation.Composition
             if (now < diagNextLog) return;
             diagNextLog = now + NetDiagnosticsSwitch.LogSeconds;
             PhysicalLooseObject.TakeRemoteSnapStats(out int snaps, out float snapAverage, out float snapLargest, out int faceChanges);
+            PhysicalLooseObject.TakeRemoteEaseStats(out int eases, out float easeAverage, out float easeLargest, out int posesLate); // R5
             diagLine.Clear();
             diagLine.Append("[NetDiag] table (").Append(hosting ? "host" : "guest").Append("): confirm ");
             if (diagConfirms > 0)
@@ -207,10 +227,22 @@ namespace ConsoleCards.Presentation.Composition
                 .Append("; piece fixes ").Append(diagPieceFixes)
                 .Append("; replay refused ").Append(diagReplayRefused)
                 .Append("; hash mismatches ").Append(diagHashMismatches)
+                // R4: the exact check after a host command, requests the host answered with "not run", requests waiting.
+                .Append("; revision mismatches ").Append(diagRevisionMismatches)
+                .Append("; requests refused ").Append(diagRequestsRefused)
+                .Append(" waiting ").Append(host.ReplicatedIfMade != null ? host.ReplicatedIfMade.PendingRequestCount : 0)
                 .Append("; gap skips ").Append(diagGapSkips)
-                .Append("; poses ").Append(diagPoseMessages).Append(" (longest gap ")
-                .Append(Mathf.RoundToInt(diagLongestPoseGap * 1000f)).Append(" ms)")
-                .Append("; remote snaps ").Append(snaps);
+                // R5: pose messages that came in (20 a second per moving sender is the full rate), the longest wait
+                // between two, and poses dropped for coming after a newer one. A rest of another computer's piece is
+                // eased onto (how far the picture was off); a "snap" is one that was still placed at once.
+                .Append("; poses ").Append(diagPoseMessages).Append(" (")
+                .Append((diagPoseMessages / Mathf.Max(0.001f, NetDiagnosticsSwitch.LogSeconds)).ToString("0.0")).Append("/s, longest gap ")
+                .Append(Mathf.RoundToInt(diagLongestPoseGap * 1000f)).Append(" ms, late ").Append(posesLate).Append(")")
+                .Append("; remote eases ").Append(eases);
+            if (eases > 0)
+                diagLine.Append(" (avg ").Append(easeAverage.ToString("0.00")).Append(" units, max ")
+                    .Append(easeLargest.ToString("0.00")).Append(" units)");
+            diagLine.Append("; remote snaps ").Append(snaps);
             if (snaps > 0)
                 diagLine.Append(" (avg ").Append(snapAverage.ToString("0.00")).Append(" units, max ")
                     .Append(snapLargest.ToString("0.00")).Append(" units)");
@@ -245,6 +277,7 @@ namespace ConsoleCards.Presentation.Composition
             diagTablesIn = diagTablesOut = diagTablePushes = 0;
             diagTableBytes = 0;
             diagPieceFixes = diagReplayRefused = diagHashMismatches = diagGapSkips = diagPoseMessages = 0;
+            diagRevisionMismatches = diagRequestsRefused = 0; // R4
             diagLongestPoseGap = 0f;
         }
     }

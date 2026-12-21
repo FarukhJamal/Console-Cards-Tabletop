@@ -28,7 +28,71 @@ namespace ConsoleCards.Networking
             UnityEngine.Application.wantsToQuit += AskToQuit;
             // NET-DIAG (doc 37 §9): test-only network diagnostics, development builds and the Editor only.
             if (Debug.isDebugBuild && NetDiagnosticsSwitch.Load(System.IO.Path.GetDirectoryName(UnityEngine.Application.dataPath)))
+            {
+                OpenSessionLog(System.IO.Path.GetDirectoryName(UnityEngine.Application.dataPath));
                 Debug.Log($"[NetDiag] On ({NetDiagnosticsSwitch.FileName} found): {NetDiagnosticsSwitch.Describe()}.");
+            }
+        }
+
+        // R1 (doc 78, owner 2026-12-21: "the host's side was never available"): with netdiag.txt on, this computer's own
+        // log is also written to Logs/session-<time>.log beside the game (the project folder in the Editor, which git
+        // ignores; the build folder otherwise), so the host's side of a playtest can be read afterwards. The lines are
+        // the game's ordinary log lines (no room code, chat or hidden card is ever logged). Off without netdiag.txt.
+        private static System.IO.StreamWriter sessionLog;
+        private static readonly object sessionLogGate = new object();
+
+        private static void OpenSessionLog(string folder)
+        {
+            try
+            {
+                lock (sessionLogGate)
+                {
+                    if (sessionLog != null) return;
+                    string logs = System.IO.Path.Combine(folder, "Logs");
+                    System.IO.Directory.CreateDirectory(logs);
+                    string path = System.IO.Path.Combine(logs, "session-" + System.DateTime.Now.ToString("yyyyMMdd-HHmmss")
+                        + "-" + System.Diagnostics.Process.GetCurrentProcess().Id + ".log"); // two copies started together get two files
+                    sessionLog = new System.IO.StreamWriter(path, false, new System.Text.UTF8Encoding(false)) { AutoFlush = true };
+                }
+
+                UnityEngine.Application.logMessageReceivedThreaded -= WriteSessionLog;
+                UnityEngine.Application.logMessageReceivedThreaded += WriteSessionLog;
+                UnityEngine.Application.quitting -= CloseSessionLog;
+                UnityEngine.Application.quitting += CloseSessionLog;
+            }
+            catch (System.Exception exception)
+            {
+                Debug.LogWarning("[NetDiag] The session log could not be opened: " + exception.Message);
+            }
+        }
+
+        private static void WriteSessionLog(string message, string stackTrace, LogType type)
+        {
+            lock (sessionLogGate)
+            {
+                if (sessionLog == null) return;
+                try
+                {
+                    sessionLog.Write(System.DateTime.Now.ToString("HH:mm:ss.fff"));
+                    sessionLog.Write(type == LogType.Log ? " " : " [" + type + "] ");
+                    sessionLog.WriteLine(message);
+                    if (type == LogType.Exception || type == LogType.Error) sessionLog.WriteLine(stackTrace);
+                }
+                catch (System.Exception)
+                {
+                    // a full disk or a closed file: the game goes on without the file
+                }
+            }
+        }
+
+        private static void CloseSessionLog()
+        {
+            UnityEngine.Application.logMessageReceivedThreaded -= WriteSessionLog;
+            lock (sessionLogGate)
+            {
+                sessionLog?.Dispose();
+                sessionLog = null;
+            }
         }
 
         // P7 (found live, 2026-11-08): when the window closes, Fusion's own NetworkRunner.OnApplicationQuit shuts the

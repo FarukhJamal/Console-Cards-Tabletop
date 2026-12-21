@@ -978,7 +978,7 @@ namespace ConsoleCards.Presentation.Composition
         private void OnAbilityUsed(TrapFloorUseAbilityCommand command, TrapFloorAbilityActivationResult result)
         {
             OnEffectAccepted();
-            if (!result.Succeeded || !host.ViewSync.Ready || !host.Replicated.Replaying) return;
+            if (!result.Succeeded || !host.ViewSync.Ready || !ReplayedFromElsewhere) return; // R4: not this screen's own use coming back
             if (TrapFloorAbilityResolutionService.IsFriendEffect(result.Effect)) // Friends (2026-12-20), on the other computers
             {
                 ShowFriendResult(command.Context.RequestedByPlayerId, result.Effect, result.Tiles, command.TargetPlayerId, false);

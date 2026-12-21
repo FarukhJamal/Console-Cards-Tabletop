@@ -54,6 +54,10 @@ namespace ConsoleCards.Application.Authority
         ContentArrived = 20,
         /// <summary>Back in the room after a lost connection.</summary>
         Reconnected = 21,
+        /// <summary>R4: after a command from the host this table's change count was not the host's.</summary>
+        RevisionMismatch = 22,
+        /// <summary>R4: a request this computer sent got no answer from the host.</summary>
+        RequestUnanswered = 23,
     }
 
     /// <summary>

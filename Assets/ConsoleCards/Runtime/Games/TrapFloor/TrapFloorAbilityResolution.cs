@@ -244,6 +244,62 @@ namespace ConsoleCards.Games.TrapFloor
             Disposition = TrapFloorTrapResolutionDisposition.MoveOwed;
         }
 
+        // R2/R3 (doc 78): the Crane's roll for this occurrence, as rules state (TrapFloorPendingRolls.cs). It travels with
+        // the record: Undo, a turn outcome, a whole table and the rules-state check all carry it.
+        /// <summary>A roll of the two floor dice was asked for this occurrence (in <see cref="RollRound"/>).</summary>
+        public bool IsRollAsked { get; private set; }
+        /// <summary>The round the roll was asked in: a roll never carries into another turn.</summary>
+        public int RollRound { get; private set; }
+        /// <summary>Each floor die's physical revision when the roll was asked: only a later resting state is that roll.</summary>
+        public long RollAskedXRevision { get; private set; }
+        public long RollAskedYRevision { get; private set; }
+        /// <summary>The asked roll has come to rest and its faces were recorded.</summary>
+        public bool IsRollRecorded { get; private set; }
+        public int RollColumn { get; private set; }
+        public int RollRow { get; private set; }
+        /// <summary>The floor dice's physical revisions of the recorded roll: it counts only while the dice still lie as rolled.</summary>
+        public long RollXRevision { get; private set; }
+        public long RollYRevision { get; private set; }
+        /// <summary>
+        /// How many times a roll was asked for this occurrence (1 for the first ask). The same on every computer, unlike
+        /// the revisions above, so a screen can tell one ask from the next.
+        /// </summary>
+        public int RollAskCount { get; private set; }
+
+        /// <summary>The roll is used up or withdrawn: nothing is asked and nothing is recorded (the count stays).</summary>
+        internal void ClearRoll()
+        {
+            IsRollAsked = false;
+            IsRollRecorded = false;
+            RollColumn = 0;
+            RollRow = 0;
+            RollXRevision = 0;
+            RollYRevision = 0;
+        }
+
+        internal void AskRoll(int round, long xRevision, long yRevision)
+        {
+            RollAskCount++;
+            IsRollAsked = true;
+            RollRound = round;
+            RollAskedXRevision = xRevision;
+            RollAskedYRevision = yRevision;
+            IsRollRecorded = false;
+            RollColumn = 0;
+            RollRow = 0;
+            RollXRevision = 0;
+            RollYRevision = 0;
+        }
+
+        internal void RecordRoll(int column, int row, long xRevision, long yRevision)
+        {
+            IsRollRecorded = true;
+            RollColumn = column;
+            RollRow = row;
+            RollXRevision = xRevision;
+            RollYRevision = yRevision;
+        }
+
         internal TrapFloorTrapResolutionRecord Copy() =>
             new TrapFloorTrapResolutionRecord(
                 FloorCardId,
@@ -253,6 +309,16 @@ namespace ConsoleCards.Games.TrapFloor
                 Disposition)
             {
                 LaunchTargetFloorCardId = LaunchTargetFloorCardId,
+                IsRollAsked = IsRollAsked,
+                RollRound = RollRound,
+                RollAskedXRevision = RollAskedXRevision,
+                RollAskedYRevision = RollAskedYRevision,
+                IsRollRecorded = IsRollRecorded,
+                RollColumn = RollColumn,
+                RollRow = RollRow,
+                RollXRevision = RollXRevision,
+                RollYRevision = RollYRevision,
+                RollAskCount = RollAskCount,
             };
     }
 
@@ -305,6 +371,20 @@ namespace ConsoleCards.Games.TrapFloor
             return direction;
         }
 
+        // R2/R3 (doc 78): the d4 roll asked for this status, as rules state (TrapFloorPendingRolls.cs).
+        /// <summary>The d4 whose roll was asked for the direction (empty: not asked yet).</summary>
+        public TabletopObjectId RollDieId { get; private set; }
+        /// <summary>That d4's physical revision when the roll was asked: only a later resting state is that roll.</summary>
+        public long RollAskedRevision { get; private set; }
+        public bool IsRollAsked => !RollDieId.IsEmpty;
+
+        internal void AskRoll(TabletopObjectId dieId, long dieRevision)
+        {
+            if (dieId.IsEmpty) throw new ArgumentException("Blind direction Die ID cannot be empty.", nameof(dieId));
+            RollDieId = dieId;
+            RollAskedRevision = dieRevision;
+        }
+
         internal TrapFloorBlindStatusState Copy() =>
             new TrapFloorBlindStatusState(
                 PlayerId,
@@ -312,7 +392,11 @@ namespace ConsoleCards.Games.TrapFloor
                 DirectionMapping,
                 DirectionDieId,
                 DirectionRoll,
-                MovementDirection);
+                MovementDirection)
+            {
+                RollDieId = RollDieId,
+                RollAskedRevision = RollAskedRevision,
+            };
     }
 
     /// <summary>Authoritative next-Round movement guidance from one resolved Slow Trap.</summary>

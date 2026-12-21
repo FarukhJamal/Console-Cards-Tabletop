@@ -133,7 +133,7 @@ namespace ConsoleCards.Presentation.Composition
         private static bool IsLegacyTableMessage(byte type) =>
             type == MsgCommand || type == MsgTable || type == MsgNeedTable || type == MsgPoses || type == MsgCheck
             || type == MsgDeal || type == MsgUndo || type == MsgEndTurn || type == MsgLive || type == MsgPiece || type == MsgLevel || type == MsgBoardGrid
-            || type == MsgRuleVote || type == MsgRuleBallot || type == MsgRuleSet || type == MsgOffer || type == MsgMarks || type == MsgTurnOutcome; // N2a, N3b
+            || type == MsgRuleVote || type == MsgRuleBallot || type == MsgRuleSet || type == MsgOffer || type == MsgMarks || type == MsgTurnOutcome || type == MsgRefused; // N2a, N3b, R4
 
         private int HelloProtocol => PrivateDevSession.Enabled ? PrivateDevProtocol : Protocol;
 

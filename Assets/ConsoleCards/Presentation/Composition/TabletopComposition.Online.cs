@@ -90,6 +90,51 @@ namespace ConsoleCards.Presentation.Composition
         /// <summary>P8A batch 4: the host runs a joined computer's End Turn right now (that player plays elsewhere).</summary>
         internal bool IsActingForAnotherComputer => online != null && online.IsActingForAnotherComputer;
 
+        /// <summary>
+        /// R2/R3 (doc 78, "rule chains on the host"): true on the computer that advances the game's rule chains (reads
+        /// settled dice for a rule, launches a Trap's move, makes a forced move and its landing): offline and hot-seat
+        /// this computer, online the host. False only on a computer that joined a normal shared table: there those
+        /// chains are drawn from the shared rules state and the player's own actions are sent to the host. (A private
+        /// development session is not part of this: TrapFloorCartridge.PrivateLegacy.cs.)
+        /// </summary>
+        internal bool IsRulesAuthority => online == null || !online.IsJoinedSharedClient;
+
+        /// <summary>
+        /// R4 (doc 78, "one writer for rules"): true while this joined computer replays a command from the host that is
+        /// in the name of a player who plays here: the host's copy of a request this computer sent (it was not run here
+        /// when it was made), or a step the host made for that player. The views then follow it as they follow any other
+        /// player's command; no gesture here has shown it.
+        /// </summary>
+        internal bool IsHostsCopyOfOwnCommand(PlayerId requester) =>
+            IsOnlineTable && !IsRulesAuthority && replicatedAuthority != null && replicatedAuthority.Replaying
+            && IsPlayerOnThisComputer(requester);
+
+        /// <summary>
+        /// R4: true when the command this computer submitted last was sent to the host as a request (a joined computer;
+        /// never offline, in hot-seat or on the host). Its result says "not run", but nothing was refused: no refusal is
+        /// shown, nothing more is done here, and the table and views follow when the host's copy arrives.
+        /// </summary>
+        internal bool LastCommandWasSentToHost =>
+            !privateViewActive && replicatedAuthority != null && replicatedAuthority.LastSubmitWasRequested;
+
+        /// <summary>R2/R3: runs a rule-chain step in a seat's name (OnlinePlayPresenter.RunAsRulesAuthorityFor); offline it just runs.</summary>
+        internal void RunAsRulesAuthorityFor(PlayerId seat, Action step)
+        {
+            if (step == null) return;
+            if (online == null) step();
+            else online.RunAsRulesAuthorityFor(seat, step);
+        }
+
+        /// <summary>
+        /// R2/R3: true when what is meant for <paramref name="player"/>'s own eyes and hands (a popup, an instruction, an
+        /// automatic dice throw) belongs on this computer: the player plays here and, on a shared table, the host is not
+        /// merely acting for that player. Offline and hot-seat: always. A private room's host: always, as before (it
+        /// sends a joined player's popups on itself, ShowRevealFor). The host's own players: always, also while the host
+        /// runs a step for a joined player.
+        /// </summary>
+        internal bool PlaysOnThisScreen(PlayerId player) =>
+            IsPlayerOnThisComputer(player) && !(IsOnlineTable && online != null && online.IsActingFor(player));
+
         /// <summary>AUTH-DICE: a joined computer waits for the host's result of a rules die it threw (Full).</summary>
         internal bool RulesDiceAwaitingHost => online != null && online.TableShared && online.RulesDiceAwaitingHost;
 

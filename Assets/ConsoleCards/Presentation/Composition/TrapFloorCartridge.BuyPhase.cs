@@ -172,6 +172,7 @@ namespace ConsoleCards.Presentation.Composition
             SyncDrawWithTable();
             bool ownDraw = IsAbilityOfferTurn() && abilityOfferPlayer == buyer && dealtOffer.Count > 0;
             TrapFloorTurnAdvanceResult result;
+            bool askedOfHost;
             host.SessionService.BeginUndoBatch();
             try
             {
@@ -179,6 +180,7 @@ namespace ConsoleCards.Presentation.Composition
                 if (ownDraw) ReturnDealtOffer(buyer, false);
                 result = host.TableAuthority.Submit<TrapFloorFinishBuyingCommand, TrapFloorTurnAdvanceResult>(
                     new TrapFloorFinishBuyingCommand(host.CreateCommandContext(buyer)));
+                askedOfHost = SentToHost; // R4 (doc 78): a joined computer's Done Buying is the host's to run
             }
             finally
             {
@@ -186,6 +188,12 @@ namespace ConsoleCards.Presentation.Composition
             }
 
             ForgetAbilityOffer();
+            if (askedOfHost)
+            {
+                RefreshTrapFloorStatusUi(); // what it means for the table is said when it comes back (OnBuyingFinished)
+                return;
+            }
+
             if (!result.Succeeded && result.Error == TrapFloorTurnAdvanceError.FloorSetupPending)
             {
                 host.ShowMessage("Done Buying cannot end the Buy Phase yet: set up the floor first (lay every tile, then Floor set up — Done).");
@@ -314,11 +322,13 @@ namespace ConsoleCards.Presentation.Composition
         // ---------- opening and dealing ----------
 
         // After a collapse (End Floor Turn ran here: offline, or on the host), in the same Undo step as the turn change.
-        private void OpenBuyPhaseAfterCollapse()
+        // R4 (doc 78): a command of the table's stream (TrapFloorTurnStepKind.OpenBuyPhase), made in the name of the
+        // seat that ended the floor turn.
+        private void OpenBuyPhaseAfterCollapse(PlayerId inTheNameOf)
         {
             TrapFloorTurnState turn = host.trapFloorTurnState;
             if (turn == null || turn.IsCurrentFloorFailed || turn.Phase != TrapFloorTurnPhase.PlayerTurn) return;
-            turn.OpenBuyPhase();
+            TurnStep(TrapFloorTurnStepKind.OpenBuyPhase, inTheNameOf);
         }
 
         // The computer that collects and deals: offline, or the host (a joined computer gets the result as commands).
@@ -426,7 +436,8 @@ namespace ConsoleCards.Presentation.Composition
         // Once per Buy Phase, on the dealing computer, folded into the step that opened the phase (one Undo step).
         private void DealBuyPhase(TrapFloorTurnState turn)
         {
-            turn.MarkBuyPhaseDealt(); // first: nothing below runs twice
+            TurnStep(TrapFloorTurnStepKind.MarkBuyPhaseDealt, PlayerId.Empty); // first: nothing below runs twice (R4: a command)
+            if (host.IsOnlineTable && !turn.IsBuyPhaseDealt) return; // a shared table's door did not take it: nothing is dealt
             if (PlayAssist.IsFree)
             {
                 KeepBuyPhaseInUndoStep();

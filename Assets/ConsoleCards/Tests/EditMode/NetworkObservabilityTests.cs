@@ -279,7 +279,7 @@ namespace ConsoleCards.Tests
         {
             { "OnlinePlayPresenter.Table.cs", 4 }, // M5 silent revision, M7 out-of-door acceptance, M8, the forwarding overload
             // M1/M2 (marks and toys, TableSessionService) and M9 (KeepUnsentMarks): N2a, drawings changes (MsgMarks)
-            { "TrapFloorCartridge.FloorSetup.cs", 1 }, // M3 floor deal
+            // R4 (doc 78): M3 (the floor handed to the players) is a command of the table's stream now, not a dirty table.
             { "TrapFloorDevFixtures.cs", 1 },      // M11 development fixtures
         };
 

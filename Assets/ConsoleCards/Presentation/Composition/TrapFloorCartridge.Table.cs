@@ -235,10 +235,32 @@ namespace ConsoleCards.Presentation.Composition
             // its own table (TrapFloorCartridge.HostRules.cs) before anyone else gets it.
             authority.Register<TrapFloorApplyTrapCommand, TrapFloorTurnAdvanceResult>(
                 command => EffectExecutor().ApplyTrap(host.matchState, command), result => result.Succeeded);
+            // R2/R3 (doc 78): a Crane launches only with the roll recorded for it while the dice still lie as recorded; the
+            // Blind direction is read only from the d4 asked for, once it lies still with a state newer than the ask.
             authority.Register<TrapFloorLaunchTrapCommand, TrapFloorLaunchResult>(
-                command => EffectExecutor().LaunchTrap(host.matchState, command), result => result.Succeeded);
+                command => UsesLegacyRuleChains // a private development session: as before (review R8)
+                    ? EffectExecutor().LaunchTrap(host.matchState, command)
+                    : EffectExecutor().LaunchTrapWithRecordedRoll(host.matchState, command),
+                result => result.Succeeded);
             authority.Register<TrapFloorRollBlindDirectionCommand, TrapFloorBlindDirectionRollResult>(
-                command => EffectExecutor().RollBlindDirection(host.matchState, command), result => result.Succeeded);
+                command => UsesLegacyRuleChains
+                    ? EffectExecutor().RollBlindDirection(host.matchState, command)
+                    : EffectExecutor().RollBlindDirectionAsAsked(host.matchState, command),
+                result => result.Succeeded);
+            // R2/R3 (doc 78, "rule chains on the host"): the rolls a rule chain waits for are rules state, changed only
+            // by these commands (TrapFloorPendingRolls.cs), so every computer gets the same change in the same order.
+            authority.Register<TrapFloorAskCraneRollCommand, TrapFloorEffectResult>(
+                command => EffectExecutor().AskCraneRoll(host.matchState, command), result => result.Succeeded);
+            authority.Register<TrapFloorRecordCraneRollCommand, TrapFloorEffectResult>(
+                command => EffectExecutor().RecordCraneRoll(host.matchState, command), result => result.Succeeded);
+            authority.Register<TrapFloorAskBlindRollCommand, TrapFloorEffectResult>(
+                command => EffectExecutor().AskBlindRoll(host.matchState, command), result => result.Succeeded);
+            authority.Observe<TrapFloorAskCraneRollCommand, TrapFloorEffectResult>((c, r) => { if (host.ViewSync.Ready) RefreshTrapFloorStatusUi(); });
+            authority.Observe<TrapFloorRecordCraneRollCommand, TrapFloorEffectResult>(OnCraneRollRecorded);
+            authority.Observe<TrapFloorAskBlindRollCommand, TrapFloorEffectResult>(OnBlindRollAsked);
+            authority.Observe<TrapFloorRollBlindDirectionCommand, TrapFloorBlindDirectionRollResult>(OnBlindDirectionRolled);
+            authority.Observe<TrapFloorLaunchTrapCommand, TrapFloorLaunchResult>(OnTrapLaunched);
+            authority.Observe<CommitPhysicalObjectCommand, CommandResult>(OnRuleChainCommit);
             authority.Register<TrapFloorRetriggerTrapCommand, TrapFloorEffectResult>(
                 command => EffectExecutor().RetriggerTrap(host.matchState, command), result => result.Succeeded);
             authority.Register<TrapFloorUseAbilityCommand, TrapFloorAbilityActivationResult>(
@@ -276,6 +298,7 @@ namespace ConsoleCards.Presentation.Composition
             authority.Observe<TrapFloorTakePrizeCommand, TrapFloorTakePrizeResult>(OnPrizeTaken);
             authority.Observe<TrapFloorResolveCollapseCommand, TrapFloorCollapseResult>(OnCollapseResolved);
             authority.Observe<TrapFloorRevealFloorCommand, TrapFloorRevealFloorResult>(OnFloorRevealed);
+            AttachRequestObservers(authority); // R4 (doc 78): last, after everything above has seen the command
         }
 
         // B02 (playtest): a collapse another computer resolved. Here too it counts as this floor turn's collapse (so this
@@ -283,7 +306,7 @@ namespace ConsoleCards.Presentation.Composition
         // already done both.
         private void OnCollapseResolved(TrapFloorResolveCollapseCommand command, TrapFloorCollapseResult result)
         {
-            if (!host.ViewSync.Ready || !host.Replicated.Replaying || !result.Succeeded || result.RerollRequired) return;
+            if (!host.ViewSync.Ready || !ReplayedFromElsewhere || !result.Succeeded || result.RerollRequired) return; // R4: not this screen's own request with its own follow-up
             if (result.CollapsedFloor == null) return;
             if (host.trapFloorTurnState != null && host.trapFloorTurnState.Phase == TrapFloorTurnPhase.FloorTurn)
                 MarkFloorTurnCollapseDone();
@@ -294,12 +317,32 @@ namespace ConsoleCards.Presentation.Composition
         // B03 (playtest: "cards sometimes fail to flip"): a tile another computer revealed turns over here too.
         private void OnFloorRevealed(TrapFloorRevealFloorCommand command, TrapFloorRevealFloorResult result)
         {
-            if (!host.ViewSync.Ready || !host.Replicated.Replaying || !result.Succeeded) return;
+            if (!host.ViewSync.Ready || !ReplayedFromElsewhere || !result.Succeeded) return;
             if (host.Registry.TryGetCardView(command.FloorCardId, out CardView floorCardView)) RevealFloorCardView(floorCardView);
             host.RefreshCardContentVisibility();
             RefreshTrapFloorStatusUi();
             HintLasso(command.FloorCardId); // step 5: a teammate here may pull the turn player off it
             host.StartCoroutine(EnsureRevealShownSoon(command.FloorCardId)); // P8A: the screen shows what the table says
+            // R2/R3 (doc 78): the host turned this tile over in this screen's turn player's name (the landing of a Trap's
+            // forced move it made for them): the "you landed on" popup, its offers and its messages are shown here, on
+            // the player's own screen, as after a landing of their own (TriggerLandedTile).
+            PlayerId landed = command.Context.RequestedByPlayerId;
+            if (command.SearchKind == TrapFloorSearchKind.Landing
+                && host.trapFloorTurnState != null
+                && host.trapFloorTurnState.Phase == TrapFloorTurnPhase.PlayerTurn
+                && host.trapFloorTurnState.ActivePlayerId == landed
+                && host.IsOnlineTable && !host.IsRulesAuthority
+                && host.PlaysOnThisScreen(landed)
+                // R4: the host's own reveal for this player's landing, or this screen's Keep move coming back; not a tile
+                // this player turned over by hand (that shows no landing popup, as before).
+                && (!host.Replicated.LastReplayWasOwnRequest || keptLandingAskedOfHost == command.FloorCardId))
+            {
+                keptLandingAskedOfHost = TabletopObjectId.Empty;
+                keyRevealedThisLanding = command.FloorCardId; // KEYS-2 / PRIZE-3: this landing's popup comes from the reveal
+                host.landedFloorCards.Add(command.FloorCardId);
+                host.activeFloorRevealActivity = result.RevealedActivity;
+                host.StartCoroutine(AnnounceLandingAfterTurnOver(result, command.FloorCardId));
+            }
         }
 
         private void OnShopCardBought(TrapFloorBuyFromShopCommand command, TrapFloorBuyFromShopResult result)
@@ -434,8 +477,7 @@ namespace ConsoleCards.Presentation.Composition
         {
             if (turnMoved)
             {
-                craneGate.Clear(); // P8A batch 4: a roll never carries into another turn
-                craneRollTrapId = TabletopObjectId.Empty;
+                // P8A batch 4: a roll never carries into another turn (R2/R3: it is rules state, bound to its round).
                 bool floorTurn = host.trapFloorTurnState != null && !host.trapFloorTurnState.IsCurrentFloorFailed
                     && host.trapFloorTurnState.Phase == TrapFloorTurnPhase.FloorTurn;
                 if (!floorTurn && host.physicalFloorCollapsePending)
@@ -841,8 +883,13 @@ namespace ConsoleCards.Presentation.Composition
             if (host.trapFloorTemplate != null)
             {
                 host.landingCheckPending = true;
+                // R4: a move made on this screen (the host also checks moves made on joined computers).
+                if (!host.IsOnlineTable || (!host.Replicated.Replaying && host.PlaysOnThisScreen(acceptance.ActorPlayerId)))
+                    landingMoveMadeHere = true;
             }
         }
+
+        private bool landingMoveMadeHere;
 
         public string DescribeAction(AuthoritativeActionAcceptance acceptance, string actor)
         {

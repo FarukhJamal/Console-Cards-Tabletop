@@ -83,6 +83,10 @@ namespace ConsoleCards.Networking
         {
             if (runner == null) return;
             NetDiagnosticsSwitch.Tick = runner.IsRunning ? (int)runner.Tick : 0;
+            // R1 (doc 78, the host's 1.5 s app round trips): a frame long enough to delay messages gets one line.
+            float frame = Time.unscaledDeltaTime;
+            if (frame >= 0.1f && runner.IsRunning)
+                Debug.Log($"[NetDiag] slow frame ({(runner.IsServer ? "host" : "guest")}): {frame * 1000f:0} ms, tick {NetDiagnosticsSwitch.Tick}.");
             NoteLifecycle();
             if (!runner.IsRunning || !(runner.IsServer || runner.IsConnectedToServer)) return;
             float now = Time.unscaledTime;

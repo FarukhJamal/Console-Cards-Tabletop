@@ -728,13 +728,19 @@ namespace ConsoleCards.Presentation.Composition
             // ABIL-DECK: a card drawn from the Ability deck is bought out of the deck itself.
             TabletopObjectId deckCardId = PeekPendingDeckCard(cardDefinitionStableId); // B01: kept until it succeeds
             var boughtStarts = host.CaptureCardTransforms(deckCardId.IsEmpty ? Array.Empty<TabletopObjectId>() : new[] { deckCardId });
-            TrapFloorBuyFromShopResult result = host.TableAuthority.Submit<TrapFloorBuyFromShopCommand, TrapFloorBuyFromShopResult>(
-                new TrapFloorBuyFromShopCommand(
-                    host.CreateCommandContext(BuyerId),
-                    cardDefinitionStableId,
-                    deckCardId.IsEmpty ? TabletopObjectId.New() : deckCardId,
-                    paymentCardIds,
-                    deckCardId));
+            TrapFloorBuyFromShopCommand buy = new TrapFloorBuyFromShopCommand(
+                host.CreateCommandContext(BuyerId),
+                cardDefinitionStableId,
+                deckCardId.IsEmpty ? TabletopObjectId.New() : deckCardId,
+                paymentCardIds,
+                deckCardId);
+            TrapFloorBuyFromShopResult submitted = host.TableAuthority.Submit<TrapFloorBuyFromShopCommand, TrapFloorBuyFromShopResult>(buy);
+            // R4 (doc 78): on a joined computer the purchase is the host's to make; the rest runs when it comes back.
+            if (WaitForHost(buy.Context.Id, back => AfterPurchase((TrapFloorBuyFromShopResult)back))) return;
+            AfterPurchase(submitted);
+
+            void AfterPurchase(TrapFloorBuyFromShopResult result)
+            {
             if (!result.Succeeded)
             {
                 host.ShowMessage($"Could not buy it: {PurchaseErrorText(result.Error)}");
@@ -780,6 +786,7 @@ namespace ConsoleCards.Presentation.Composition
                         ? "Buy another from your draw, or press Done Buying."
                         : "Buy another from your draw, or End Buying (turn menu, or right-click the Ability deck).", FeedbackSeverity.Info);
             }
+            } // AfterPurchase
         }
         // ---------- from TabletopComposition.TrapFloor.cs ----------
 
@@ -848,17 +855,14 @@ namespace ConsoleCards.Presentation.Composition
         // Event-time only.
         private PhysicalObjectState askedXDieState;
         private PhysicalObjectState askedYDieState;
-        private PhysicalObjectState askedBlindDieState;
         private bool askedXDie;
         private bool askedYDie;
 
         // MP-2: each asked die's body and its player-roll count when the roll was asked (PhysicalLooseObject.PlayerRolls).
         private PhysicalLooseObject askedXDieBody;
         private PhysicalLooseObject askedYDieBody;
-        private PhysicalLooseObject askedBlindDieBody;
         private int askedXDieRolls;
         private int askedYDieRolls;
-        private int askedBlindDieRolls;
 
         private PhysicalObjectState DiePhysicalState(TabletopObjectId dieId) =>
             host.matchState != null && host.matchState.Dice.TryGetValue(dieId, out DieState die)
@@ -1052,6 +1056,12 @@ namespace ConsoleCards.Presentation.Composition
 
                     hash = Mix(hash, floors);
                     hash = Mix(hash, collapse.IsCollapsePending ? 1UL : 0UL);
+                    if (collapse.IsCollapsePending)
+                    {
+                        // R2/R3: who the collapse waits for (rules state).
+                        // Not the dice revisions it waits from: tables that agree can hold them at different numbers.
+                        hash = Mix(hash, IdHash(collapse.PendingActorPlayerId.Value));
+                    }
                 }
 
                 if (host.trapFloorObjectiveState != null)
@@ -1064,6 +1074,12 @@ namespace ConsoleCards.Presentation.Composition
                 // outcomes' rules state, so the tables that agree on the rest agree on it too.
                 if (host.trapFloorAbilityResolutionState != null)
                     hash = Mix(hash, host.trapFloorAbilityResolutionState.SpentSaveCardsHash());
+
+                // R2/R3 (doc 78): what the rule chains wait for (waiting Traps, owed Spring/Crane moves, asked and
+                // recorded Crane rolls, an asked Blind roll). It changes only in commands every computer replays and in
+                // the turn outcomes' rules state; a table that missed a step of a chain is noticed and sent again.
+                if (host.trapFloorAbilityResolutionState != null)
+                    hash = Mix(hash, host.trapFloorAbilityResolutionState.PendingStateHash());
 
                 return hash;
             }
@@ -1107,6 +1123,9 @@ namespace ConsoleCards.Presentation.Composition
             }
 
             TrackFloorDiceForCollapseMark(); // COLLAPSE-MARK
+            // R2/R3: online, this screen's wait follows the rules state at once (the host began the collapse for a throw
+            // made here, or another computer began it); offline it is armed below, as before.
+            if (host.IsOnlineTable) MirrorCollapsePendingFromRules();
             if (host.physicalFloorCollapsePending || host.undoTransactionInProgress) return;
             if (host.trapFloorCollapseState.IsCollapsePending)
             {
@@ -1131,6 +1150,7 @@ namespace ConsoleCards.Presentation.Composition
             {
                 collapseWatching = true;
                 AskForFloorDiceRoll(true, true); // the next throw of both floor dice collapses the floor
+                NoteCollapseWatchStart(); // R2/R3: read from the accepted dice (their revisions from now on)
                 host.FeedbackLine(
                     (host.trapFloorTurnState.IsFloorTurnBetweenPlayers
                         ? "FLOOR TURN — "
@@ -1140,10 +1160,14 @@ namespace ConsoleCards.Presentation.Composition
                 return;
             }
 
-            if (!FloorDiceRolledAsAsked()) return;
+            // R2/R3: only the computer that holds the rules reads the throw and begins the collapse (online the host, for
+            // a throw from any computer); a joined computer waits for the collapse to appear in the rules state.
+            if (UsesLegacyRuleChains ? !FloorDiceRolledAsAsked() : (!host.IsRulesAuthority || !CollapseWatchRollMade(out collapseWatchThrower))) return;
             collapseWatching = false;
             if (BeginPhysicalFloorCollapse(true)) CompletePhysicalFloorCollapseIfSettled();
         }
+
+        private PlayerId collapseWatchThrower;
 
         internal bool BeginPhysicalFloorCollapse() => BeginPhysicalFloorCollapse(false);
 
@@ -1177,11 +1201,17 @@ namespace ConsoleCards.Presentation.Composition
                 return false;
             }
 
-            PlayerId actor = CollapseActorHere();
-            TrapFloorCollapseResult begin = host.TableAuthority.Submit<TrapFloorBeginCollapseCommand, TrapFloorCollapseResult>(
-                afterThrow
-                    ? new TrapFloorBeginCollapseCommand(host.CreateCommandContext(actor), askedXDieState, askedYDieState)
-                    : new TrapFloorBeginCollapseCommand(host.CreateCommandContext(actor)));
+            // R2/R3: after a watched throw the host begins it for whoever threw (a joined computer's player included).
+            PlayerId actor = afterThrow && !UsesLegacyRuleChains ? CollapseActorAfterThrow(collapseWatchThrower) : CollapseActorHere();
+            TrapFloorCollapseResult begin = default;
+            host.RunAsRulesAuthorityFor(actor, () =>
+                begin = host.TableAuthority.Submit<TrapFloorBeginCollapseCommand, TrapFloorCollapseResult>(
+                    afterThrow
+                        ? new TrapFloorBeginCollapseCommand(host.CreateCommandContext(actor), askedXDieState, askedYDieState)
+                        : new TrapFloorBeginCollapseCommand(host.CreateCommandContext(actor))));
+            // R4 (doc 78): asked of the host (a joined computer's Collapse Floor): the collapse appears in the rules
+            // state when the host has begun it, and this screen follows it from there.
+            if (!begin.Succeeded && SentToHost) return false;
             if (!begin.Succeeded)
             {
                 host.ShowMessage($"Collapse Floor rejected: {begin.Error}.");
@@ -1245,7 +1275,12 @@ namespace ConsoleCards.Presentation.Composition
                 return;
             }
 
-            if (!FloorDiceRolledAsAsked()) return; // DICE-1: wait for the player's roll
+            // R4 (doc 78): this screen's Collapse was sent to the host and has no answer yet: nothing is asked twice.
+            if (collapseAskedOfHost) return;
+
+            // R2/R3: the asked roll is read from the rules state and the accepted dice (the collapse's own baseline), so
+            // a rebuilt or resynchronised table still knows the roll was made.
+            if (UsesLegacyRuleChains ? !FloorDiceRolledAsAsked() : !CollapseRollLiesStill()) return; // DICE-1: wait for the player's roll
 
             // ROUND-1 (owner, 2026-10-22: "after rolling the game records the tile and highlights it and gives a button to
             // collapse"): a tile on the floor waits for Collapse; dice beyond the floor or on a hole go on to the reroll.
@@ -1275,9 +1310,37 @@ namespace ConsoleCards.Presentation.Composition
             }
 
             ResetCollapsePreview();
-            TrapFloorCollapseResult result = host.TableAuthority.Submit<TrapFloorResolveCollapseCommand, TrapFloorCollapseResult>(
-                new TrapFloorResolveCollapseCommand(
-                    host.CreateCommandContext(host.physicalFloorCollapseActor)));
+            TrapFloorResolveCollapseCommand resolve = new TrapFloorResolveCollapseCommand(
+                host.CreateCommandContext(host.physicalFloorCollapseActor));
+            TrapFloorCollapseResult submitted = host.TableAuthority.Submit<TrapFloorResolveCollapseCommand, TrapFloorCollapseResult>(resolve);
+            // R4 (doc 78): a joined computer's Collapse is the host's to make. What follows on this screen (the tile's
+            // look, the messages) runs when it comes back; the falls and saves are made by the host after it.
+            if (WaitForHost(
+                    resolve.Context.Id,
+                    back =>
+                    {
+                        collapseAskedOfHost = false;
+                        AfterCollapseResolved((TrapFloorCollapseResult)back);
+                    },
+                    () =>
+                    {
+                        collapseAskedOfHost = false;
+                        collapseConfirmed = false; // the rolled tile is offered again (or the dice are rolled again)
+                    }))
+            {
+                collapseAskedOfHost = true;
+                return;
+            }
+
+            AfterCollapseResolved(submitted);
+        }
+
+        // R4: true while this screen's Collapse waits for the host's answer.
+        private bool collapseAskedOfHost;
+
+        // What follows a Collapse that was run on this table (here at once, or the host's copy of this screen's request).
+        private void AfterCollapseResolved(TrapFloorCollapseResult result)
+        {
             if (!result.Succeeded)
             {
                 host.physicalFloorCollapsePending = false;
@@ -1301,7 +1364,8 @@ namespace ConsoleCards.Presentation.Composition
                         // Owner, 2026-11-08: the Grand Exit never collapses. The line does not name the tile.
                         : $"Floor {result.Roll.Coordinate} cannot collapse: roll both floor dice again.",
                     FeedbackSeverity.Warning);
-                AskForFloorDiceRoll(rerollX, rerollY); // DICE-1: the player rolls again
+                // DICE-1: the player rolls again (R2/R3: the collapse's rules state now waits for that throw).
+                if (UsesLegacyRuleChains) AskForFloorDiceRoll(rerollX, rerollY); // a private development session: as before
 
                 RefreshTrapFloorStatusUi();
                 return;
@@ -1356,6 +1420,7 @@ namespace ConsoleCards.Presentation.Composition
         private void KnockOutPawnsOnCollapsedTile(TrapFloorCoordinate collapsedTile)
         {
             if (host.trapFloorTurnState == null || host.trapFloorTurnService == null || host.trapFloorTemplate == null) return;
+            if (!MakesRuleSteps) return; // R4 (doc 78): falls and saves are rule steps: the host makes them (OnCollapseResolved there)
             bool anyOut = false;
             host.SessionService.BeginUndoBatch();
             try
@@ -1415,6 +1480,12 @@ namespace ConsoleCards.Presentation.Composition
         // still works and reminds). Per frame: a few field checks; the d4 lookup runs only while it waits to be armed.
         private void ArmBlindDirectionForTurn()
         {
+            if (UsesLegacyRuleChains)
+            {
+                LegacyArmBlindDirectionForTurn(); // a private development session: as before (review R8)
+                return;
+            }
+
             if (host.physicalBlindDirectionPending
                 || host.undoTransactionInProgress
                 || host.trapFloorTurnState == null
@@ -1422,22 +1493,36 @@ namespace ConsoleCards.Presentation.Composition
                 || host.trapFloorTurnState.Phase != TrapFloorTurnPhase.PlayerTurn
                 || host.trapFloorAbilityResolutionService == null
                 || !TryGetActiveBlindStatus(out TrapFloorBlindStatusState blindStatus)
-                || blindStatus.IsDirectionResolved
-                || !TryGetAvailableBlindD4(out TabletopObjectId dieId, out _))
+                || blindStatus.IsDirectionResolved)
             {
                 return;
             }
 
             PlayerId actor = host.trapFloorTurnState.ActivePlayerId;
-            host.physicalBlindDirectionPending = true;
-            host.physicalBlindDirectionActor = actor;
-            host.physicalBlindDirectionDieId = dieId;
-            askedBlindDieState = DiePhysicalState(dieId);
-            MarkPlayerRolls(dieId, ref askedBlindDieBody, ref askedBlindDieRolls);
-            RefreshTrapFloorStatusUi();
-            host.FeedbackLine(
-                $"BLIND — {FormatPlayerName(actor)}, roll the d4: it sets the only direction you may move this turn.",
-                FeedbackSeverity.Info);
+            if (blindStatus.IsRollAsked)
+            {
+                // R2/R3: the roll is already asked for in the rules state (after an Undo, a rebuild, a rejoin or a
+                // whole table): this screen waits for it again, silently.
+                host.physicalBlindDirectionPending = true;
+                host.physicalBlindDirectionActor = actor;
+                host.physicalBlindDirectionDieId = blindStatus.RollDieId;
+                RefreshTrapFloorStatusUi();
+                return;
+            }
+
+            // R2/R3 (doc 78): the roll is asked for through the table's command by the computer that holds the rules
+            // (in the turn player's name), so the d4 as it lies now is the baseline on every computer. The wait and the
+            // line to the player follow from the accepted command (OnBlindRollAsked).
+            if (!host.IsRulesAuthority
+                || host.matchState == null
+                || blindAskTriedRevision == host.matchState.Revision
+                || !TryGetAvailableBlindD4(out TabletopObjectId dieId, out _))
+            {
+                return;
+            }
+
+            blindAskTriedRevision = host.matchState.Revision; // once per table state: a refusal is not tried every frame
+            AskBlindRoll(actor, dieId, 0);
         }
 
         // ---------- ROUND-1: the rolled tile waits for Collapse ----------
@@ -1645,6 +1730,7 @@ namespace ConsoleCards.Presentation.Composition
 
         internal bool BeginPhysicalBlindDirection()
         {
+            if (UsesLegacyRuleChains) return LegacyBeginPhysicalBlindDirection(); // a private development session: as before
             if (host.physicalBlindDirectionPending
                 || host.trapFloorAbilityResolutionService == null
                 || !TryGetActiveBlindStatus(out TrapFloorBlindStatusState blindStatus)
@@ -1661,17 +1747,26 @@ namespace ConsoleCards.Presentation.Composition
             }
 
             PlayerId actor = host.trapFloorTurnState.ActivePlayerId;
-            host.physicalBlindDirectionPending = true;
-            host.physicalBlindDirectionActor = actor;
-            host.physicalBlindDirectionDieId = dieId;
-            askedBlindDieState = DiePhysicalState(dieId); // DICE-1: the player rolls it
-            MarkPlayerRolls(dieId, ref askedBlindDieBody, ref askedBlindDieRolls);
+            // R2/R3: asked through the table's command (the player's own; the wait follows it: OnBlindRollAsked).
+            if (!AskBlindRoll(actor, dieId, 0)) // DICE-1: the player rolls it
+            {
+                if (SentToHost) return true; // R4 (doc 78): asked of the host; this screen says so when the ask arrives (OnBlindRollAsked)
+                host.ShowMessage("Roll Blind Direction is unavailable.");
+                return false;
+            }
+
             host.ShowMessage($"BLIND — {FormatPlayerName(actor)}, roll the d4 for your direction.");
             return true;
         }
 
         internal void CompletePhysicalBlindDirectionIfSettled()
         {
+            if (UsesLegacyRuleChains)
+            {
+                LegacyCompletePhysicalBlindDirectionIfSettled(); // a private development session: as before (review R8)
+                return;
+            }
+
             if (!host.physicalBlindDirectionPending) return;
             if (host.matchState == null
                 || host.trapFloorAbilityResolutionService == null
@@ -1680,65 +1775,39 @@ namespace ConsoleCards.Presentation.Composition
                 || host.physicalBlindDirectionActor != host.trapFloorTurnState.ActivePlayerId
                 || !host.matchState.Dice.TryGetValue(host.physicalBlindDirectionDieId, out DieState die))
             {
-                CancelPhysicalBlindDirection("Blind direction roll cancelled because its active status changed.");
+                if (host.IsRulesAuthority)
+                {
+                    CancelPhysicalBlindDirection("Blind direction roll cancelled because its active status changed.");
+                }
+                else
+                {
+                    // R2/R3: a joined computer only stops showing the wait; the host holds the rules.
+                    host.physicalBlindDirectionPending = false;
+                    host.physicalBlindDirectionActor = PlayerId.Empty;
+                    host.physicalBlindDirectionDieId = TabletopObjectId.Empty;
+                    RefreshTrapFloorStatusUi();
+                }
+
                 return;
             }
 
-            PhysicalObjectState physicalState = die.BaseState.PhysicalState;
-            if (physicalState == null
-                || (physicalState.Mode != PhysicalObjectMode.Sleeping
-                    && physicalState.Mode != PhysicalObjectMode.SleepingUnresolved))
+            // R2/R3 (doc 78): only the computer that holds the rules reads the d4 (offline: this one; online: the host,
+            // for every seat), from the accepted table: the die asked for lies still with a state accepted after the ask
+            // (P7 DICE-EVENT: an accepted roll counts even when the d4 rests where it was with the same face), and that
+            // state is the rest of a player's roll (MP-2: not a die that only settled again). A cocked d4 is not at
+            // rest on a face: the wait goes on (the thrower's screen says so).
+            if (!host.IsRulesAuthority
+                || !blindStatus.IsRollAsked
+                || blindStatus.RollDieId != host.physicalBlindDirectionDieId
+                || !TrapFloorPendingRollRules.IsBlindRollMade(blindStatus, die)
+                || !IsPlayerRollRest(die)
+                || blindReadTriedRoll == PlayerRollNumber(die))
             {
                 return;
             }
 
-            // P7 (s158) DICE-EVENT: an accepted roll counts even when the d4 rests where it was with the same face.
-            if (!PlayerRolledSince(host.physicalBlindDirectionDieId, ref askedBlindDieBody, ref askedBlindDieRolls))
-            {
-                askedBlindDieState = physicalState; // MP-2: settled again without a player's roll
-                return;
-            }
-
-            if (physicalState.Mode == PhysicalObjectMode.SleepingUnresolved)
-            {
-                askedBlindDieState = physicalState;
-                MarkPlayerRolls(host.physicalBlindDirectionDieId, ref askedBlindDieBody, ref askedBlindDieRolls);
-                host.FeedbackLine("The d4 is cocked: roll it again.", FeedbackSeverity.Warning); // DICE-2: always shown
-                return;
-            }
-
-            TrapFloorBlindDirectionRollResult result = // AUTH-EFFECTS: the d4 on the table that runs it (AUTH-DICE: the host's)
-                host.TableAuthority.Submit<TrapFloorRollBlindDirectionCommand, TrapFloorBlindDirectionRollResult>(
-                    new TrapFloorRollBlindDirectionCommand(
-                        host.CreateCommandContext(host.physicalBlindDirectionActor),
-                        host.physicalBlindDirectionDieId));
-            if (!result.Succeeded && result.Error == TrapFloorBlindDirectionRollError.DirectionBlocked)
-            {
-                // P8A (owner, 2026-11-13): the d4 maps to a way the pawn cannot step while another way is open: roll again.
-                askedBlindDieState = physicalState;
-                MarkPlayerRolls(host.physicalBlindDirectionDieId, ref askedBlindDieBody, ref askedBlindDieRolls);
-                host.FeedbackLine(
-                    $"BLIND — d4 {result.RolledValue} means {TrapFloorBlindRules.Describe(result.Direction)}, but your pawn has no step that way "
-                    + $"(the floor's edge or a hole). Roll the d4 again. ({BlindMapText(blindStatus)})",
-                    FeedbackSeverity.Warning);
-                return;
-            }
-
-            if (!result.Succeeded)
-            {
-                CancelPhysicalBlindDirection($"Blind direction rejected: {result.Error}.");
-                return;
-            }
-
-            host.physicalBlindDirectionPending = false;
-            host.physicalBlindDirectionActor = PlayerId.Empty;
-            host.physicalBlindDirectionDieId = TabletopObjectId.Empty;
-            RefreshTrapFloorStatusUi();
-            host.FeedbackLine( // DICE-2: always shown; P8A: the d4's value, its direction in board words, and the map
-                result.NoLegalDirection
-                    ? $"BLIND — d4 {result.RolledValue}: {TrapFloorBlindRules.Describe(result.Direction)}. No way has a step for your pawn: you cannot move this turn."
-                    : $"BLIND — d4 {result.RolledValue} = {TrapFloorBlindRules.Describe(result.Direction)}: move only that way this turn. ({BlindMapText(blindStatus)})",
-                FeedbackSeverity.Info);
+            blindReadTriedRoll = PlayerRollNumber(die); // each roll is read once (a read taken back by Undo waits for a new roll)
+            ReadBlindRoll(host.physicalBlindDirectionActor, host.physicalBlindDirectionDieId);
         }
 
         // P8A: the card's d4 map in words ("1 Left · 2 Down · 3 Right · 4 Up").
@@ -1756,7 +1825,8 @@ namespace ConsoleCards.Presentation.Composition
             host.physicalBlindDirectionPending = false;
             host.physicalBlindDirectionActor = PlayerId.Empty;
             host.physicalBlindDirectionDieId = TabletopObjectId.Empty;
-            if (host.undoTransactionInProgress && host.matchState != null && !actor.IsEmpty)
+            // R4 fix 10: never on a joined computer of a shared table (its revision follows the host's commands only).
+            if (host.undoTransactionInProgress && host.matchState != null && !actor.IsEmpty && MakesRuleSteps)
             {
                 host.matchState.AdvanceRevision(
                     CommandId.New(),
@@ -2078,9 +2148,12 @@ namespace ConsoleCards.Presentation.Composition
         // what was left is recorded as skipped (P8A batch 4, RM-1: never applied later, never warned about again).
         private bool RemindersAllowsEnd(bool floorTurn, PlayerId actorForReminder)
         {
-            // P8A batch 4: the host running a joined computer's End Turn: that computer already warned and its player
-            // pressed again (the warning is theirs to see, not the host's).
-            if (host.IsActingForAnotherComputer) return true;
+            remindersOverrideUsed = false;
+            // A private room's host running a joined computer's End Turn: that computer already warned and its player
+            // pressed again (the warning is theirs to see, not the host's), as before.
+            // R4 fix 2: the same for the host's own forced step (HOST-FORCE, "no soft-locks"): Skip turn / end the floor turn
+            // from the host menu is no End Turn request of that player, so nothing waits for their second press.
+            if (hostForcedStep || (host.IsActingForAnotherComputer && !host.IsOnlineTable)) return true; // a forced step also covers a seat whose player has left
             string left = null;
             if (floorTurn && FloorTurnCollapseOwed(anyLevel: true))
                 left = "this floor turn has not collapsed a tile yet. Roll the two floor dice to collapse one";
@@ -2088,10 +2161,28 @@ namespace ConsoleCards.Presentation.Composition
                 left = RemindersLeftOnTurn(actorForReminder);
 
             if (left == null) return true;
+            if (host.IsActingForAnotherComputer)
+            {
+                // R4 (doc 78): the host ending a joined computer's turn. The warning was that player's to see, on their
+                // own screen; that they pressed End Turn again came with their request (per seat). Without it the turn
+                // is kept and they are told what is left.
+                if (joinedEndTurnAcknowledged)
+                {
+                    host.FeedbackLine($"Ended anyway (Reminders): {left.Split('.')[0]}.", FeedbackSeverity.Info);
+                    return true;
+                }
+
+                lastFloorTurnRefusal = floorTurn
+                    ? $"Reminder: {left}, or press End Floor Turn again to end anyway."
+                    : $"Reminder: {left}. Or press End Turn again to skip it: it will not be applied later.";
+                return false;
+            }
+
             string key = $"{(floorTurn ? "floor" : "turn")}|{host.trapFloorTurnState.CurrentRound}|{actorForReminder.Value}|{left}";
             if (remindersOverrideKey == key && Time.unscaledTime - remindersOverrideAt < 15f)
             {
                 remindersOverrideKey = null;
+                remindersOverrideUsed = true; // R4: travels with a joined computer's End Turn request
                 host.FeedbackLine($"Ended anyway (Reminders): {left.Split('.')[0]}.", FeedbackSeverity.Info);
                 return true;
             }
@@ -2138,11 +2229,9 @@ namespace ConsoleCards.Presentation.Composition
 
         internal void AdvanceTrapFloorTurn(bool skipped)
         {
-            // N3b: on the host of a shared table the step runs once and its whole outcome goes to the joined computers as
-            // one change (inside a step already running, a guest's End Turn or a forced step, it just runs).
-            if (host.HasOnline && host.Online.TryRunHostTurn(() => AdvanceTrapFloorTurnHere(skipped),
-                    ConsoleCards.Application.Authority.WholeTableCause.TurnEnd))
-                return;
+            // R4 (doc 78, "turn flow as host commands"): every rules step of a turn's end is a command in the table's
+            // one ordered stream (TrapFloorCartridge.TurnFlow.cs), so the host's own End Turn needs no outcome message
+            // (N3b's one-change path, OnlinePlayPresenter.Turns.cs, is no longer used for it).
             AdvanceTrapFloorTurnHere(skipped);
         }
 
@@ -2181,12 +2270,14 @@ namespace ConsoleCards.Presentation.Composition
                 return;
             }
 
-            if (wasFloorTurn && !collapsePreviewId.IsEmpty && host.physicalFloorCollapsePending)
+            // R2/R3: on the collapse actor's own screen this is its popup, as before; the host ending the floor turn while
+            // a joined player is the actor works out whether that player's screen has the button (CollapseTileWaitsForItsButton).
+            if (wasFloorTurn && CollapseTileWaitsForItsButton(out TrapFloorCoordinate waitingCollapseTile))
             {
                 // ROUND-1: the dice already point at a tile; it collapses first (Undo takes the roll back instead).
-                host.FeedbackLine(
-                    $"Press {CollapsePreviewLabel()} first (or Undo the roll), then End Floor Turn.",
-                    FeedbackSeverity.Warning);
+                string pressCollapseFirst = $"Press Collapse tile {waitingCollapseTile} first (or Undo the roll), then End Floor Turn.";
+                if (host.IsActingForAnotherComputer) lastFloorTurnRefusal = pressCollapseFirst; // the host's answer to the joined computer
+                host.FeedbackLine(pressCollapseFirst, FeedbackSeverity.Warning);
                 return;
             }
 
@@ -2203,6 +2294,7 @@ namespace ConsoleCards.Presentation.Composition
 
             // P8A (owner, 2026-11-12): Reminders enforces nothing, but never ends a turn silently past a rule it would
             // have applied: it says what is left and the same button pressed again ends the turn anyway.
+            remindersOverrideUsed = false;
             if (PlayAssist.Level == PlayAssistLevel.Reminders && !RemindersAllowsEnd(wasFloorTurn, actorForReminder: wasFloorTurn
                     ? host.trapFloorTurnState.FloorOperatorPlayerId
                     : host.trapFloorTurnState.ActivePlayerId))
@@ -2210,6 +2302,9 @@ namespace ConsoleCards.Presentation.Composition
                 RefreshTrapFloorStatusUi();
                 return;
             }
+
+            bool pressedPastReminder = remindersOverrideUsed;
+            remindersOverrideUsed = false;
 
             if (wasFloorTurn && host.physicalFloorCollapsePending)
             {
@@ -2225,21 +2320,20 @@ namespace ConsoleCards.Presentation.Composition
             // whole table. It asks the host, which checks that this connection plays the turn's seat and that the turn is
             // still the one asked about, ends it once, and sends everyone the resulting table. Offline and on the host the
             // turn ends here as before.
-            // P8A batch 4 (CR-1): Full, a joined computer: a Crane that still needs its roll is rolled here, on the turn
-            // player's own computer (the host cannot throw for it); End Turn waits for it.
-            if (!wasFloorTurn
-                && PlayAssist.Level == PlayAssistLevel.Full
-                && host.HasOnline && host.Online.IsJoinedSharedClient
-                && TryGetOldestPendingTrap(host.trapFloorTurnState.ActivePlayerId, out TrapFloorTrapResolutionRecord craneFirst)
-                && craneFirst.Content.TrapEffect == TrapFloorTrapEffectCategory.CraneDrop)
+            // R2/R3 (doc 78): a joined computer no longer starts the Crane's roll itself at End Turn. The request goes to
+            // the host, which finds the waiting Crane in the rules state, asks for its roll there (this screen then throws
+            // the dice) and keeps the turn until the pawn has landed.
+            // R4 (doc 78): on a joined computer of a normal shared table that request is a command of the table's own
+            // stream (TrapFloorEndTurnCommand, with this seat's Reminders acknowledgement); the host ends the turn with
+            // the same steps it uses for its own. Nothing of the turn's end runs here.
+            if (host.IsOnlineTable && !host.IsRulesAuthority)
             {
-                BeginCraneRoll(craneFirst.FloorCardId);
-                host.FeedbackLine("Full: the Crane moves your pawn first. End Turn again once it has landed.", FeedbackSeverity.Warning);
-                RefreshTrapFloorStatusUi();
+                if (AskHostToEndTurn(skipped, pressedPastReminder)) host.ShowMessage("Ending the turn: the host confirms it.");
+                else host.ShowMessage("The turn could not be ended from this computer now.");
                 return;
             }
 
-            if (host.TrySendEndTurnToHost(TrapFloorEndTurnRequest.For(host.trapFloorTurnState, skipped)))
+            if (host.TrySendEndTurnToHost(TrapFloorEndTurnRequest.For(host.trapFloorTurnState, skipped))) // a private room's host
             {
                 host.ShowMessage("Ending the turn: the host confirms it.");
                 return;
@@ -2285,11 +2379,10 @@ namespace ConsoleCards.Presentation.Composition
                     && host.trapFloorTurnState.Phase == TrapFloorTurnPhase.PlayerTurn
                     && host.trapFloorAbilityResolutionService != null)
                 {
-                    int skippedCount = host.trapFloorAbilityResolutionService.SkipUnresolved(actor);
+                    int skippedCount = TurnStep(TrapFloorTurnStepKind.SkipUnresolved, actor, actor).Count; // R4: a command
                     if (skippedCount > 0)
                     {
-                        craneGate.Clear();
-                        craneRollTrapId = TabletopObjectId.Empty;
+                        LegacyForgetCraneRoll(true);
                         host.abilityTargetPresenter?.ClearCurrent();
                         trapSummary += $"Skipped (Reminders): {skippedCount} Trap effect{(skippedCount == 1 ? string.Empty : "s")} not applied; "
                             + $"{(skippedCount == 1 ? "it" : "they")} will not be applied later. ";
@@ -2307,10 +2400,9 @@ namespace ConsoleCards.Presentation.Composition
                 if (!wasFloorTurn) DropPendingPayment("The unfinished payment ended with the turn.");
                 if (!knockedOut)
                 {
-                    result = skipped
-                        ? host.trapFloorTurnService.Skip(host.matchState, host.CreateCommandContext(actor))
-                        : host.trapFloorTurnService.Advance(host.matchState, host.CreateCommandContext(actor));
-                    if (result.Succeeded && wasFloorTurn) OpenBuyPhaseAfterCollapse(); // rules v1.151126: buy after every collapse
+                    // R4 (doc 78): the turn passing and the Buy Phase opening are commands of the table's stream.
+                    result = TurnStep(skipped ? TrapFloorTurnStepKind.Skip : TrapFloorTurnStepKind.Advance, actor, actor).Turn;
+                    if (result.Succeeded && wasFloorTurn) OpenBuyPhaseAfterCollapse(actor); // rules v1.151126: buy after every collapse
                 }
             }
             finally
@@ -2325,10 +2417,12 @@ namespace ConsoleCards.Presentation.Composition
                 return;
             }
 
-            craneGate.Clear(); // P8A batch 4: a roll never carries into another turn
+            // P8A batch 4: a roll never carries into another turn (R2/R3: a Crane's roll belongs to the round it was asked in).
+            LegacyForgetCraneRoll(false);
 
             if (host.trapFloorAbilityResolutionService != null
-                && host.trapFloorAbilityResolutionService.ClearMovementAssistance())
+                && HasMovementAssistance()
+                && TurnStep(TrapFloorTurnStepKind.ClearAssistance, actor).Count > 0) // R4: a command
             {
                 host.abilityTargetPresenter?.ClearCurrent();
                 if (host.undoTrackedMatch == host.matchState && host.undoHistory.CurrentStateIndex >= 0)
@@ -2415,7 +2509,7 @@ namespace ConsoleCards.Presentation.Composition
                         return false;
                     }
 
-                    if (host.trapFloorAbilityResolutionService.ClearMovementAssistance())
+                    if (HasMovementAssistance() && TurnStep(TrapFloorTurnStepKind.ClearAssistance, player).Count > 0) // R4: a command
                         host.abilityTargetPresenter?.ClearCurrent();
                     summary += $"Pawn moved to {targetTile}. ";
                     bool flippedNow = TryLandingFlipNow(player, target, out string flipped);
@@ -2423,7 +2517,7 @@ namespace ConsoleCards.Presentation.Composition
                         summary += $"Flipped {flipped}. ";
                     // The Spring/Crane occurrence is done only now (its new tile is turned over; a Trap there waits
                     // and is applied by this loop).
-                    host.trapFloorAbilityResolutionService.CompleteOwedMove(player, target);
+                    TurnStep(TrapFloorTurnStepKind.CompleteOwedMove, player, player, target); // R4: a command
                     if (OfferPickupAfterForcedMove(player, target, thrownFrom, flippedNow)) return false;
                     continue;
                 }
@@ -2437,8 +2531,12 @@ namespace ConsoleCards.Presentation.Composition
                     {
                         // P8A batch 4 (CR-2): End Turn never reads the dice as they lie. The Crane waits for its own roll,
                         // thrown on the turn player's computer (Full throws it there by itself).
-                        if (host.IsActingForAnotherComputer)
+                        // R2/R3: the roll is asked for in the rules state (a command), also when the host runs a joined
+                        // computer's End Turn: that computer sees the ask and throws; the host reads the roll, launches
+                        // the Crane and moves the pawn.
+                        if (host.IsActingForAnotherComputer && !host.IsOnlineTable)
                         {
+                            // A private room's host, for a joined player: as before, it rolls on that player's computer.
                             lastFloorTurnRefusal = $"Full: the Crane still waits for {FormatPlayerName(player)}'s roll. "
                                 + "It rolls on that player's computer; End Turn again once the pawn has landed.";
                             Debug.Log("[Crane] End Turn of a joined computer's player waits: the Crane has not been rolled on that computer.");
@@ -2446,15 +2544,22 @@ namespace ConsoleCards.Presentation.Composition
                         }
 
                         BeginCraneRoll(trap.FloorCardId); // CRANE-1: End Turn waits for the roll too
+                        if (host.IsActingForAnotherComputer)
+                        {
+                            lastFloorTurnRefusal = $"Full: the Crane moves {FormatPlayerName(player)}'s pawn first (its dice are rolled on their computer). "
+                                + "End Turn again once the pawn has landed.";
+                            Debug.Log("[Crane] End Turn of a joined computer's player waits: the Crane's roll is asked for in the rules state.");
+                            return false;
+                        }
+
                         host.FeedbackLine("Full: the Crane moves your pawn first. End Turn again once it has landed.", FeedbackSeverity.Warning);
                         return false;
                     }
 
                     // Step 5: through the effect executor, so Insurance saves a player the Spring or Crane drops onto a
                     // hole here too (the executor gives the rules this table's save card; the direct call had none).
-                    TrapFloorLaunchResult launch = EffectExecutor().LaunchTrap(
-                        host.matchState,
-                        new TrapFloorLaunchTrapCommand(host.CreateCommandContext(player), trap.FloorCardId));
+                    // R4 (doc 78): a command of the table's stream (the same executor call, on every computer).
+                    TrapFloorLaunchResult launch = TurnStep(TrapFloorTurnStepKind.LaunchTrap, player, player, trap.FloorCardId).Launch;
                     if (!launch.Succeeded)
                     {
                         host.ShowMessage(launch.Error == TrapFloorLaunchError.DieBeyondGrid
@@ -2481,11 +2586,8 @@ namespace ConsoleCards.Presentation.Composition
                     continue; // the Spring's owed move is in the rules state now; the loop makes it
                 }
 
-                TrapFloorTurnAdvanceResult applied = host.trapFloorAbilityResolutionService.ResolveSupportedTrap(
-                    host.matchState,
-                    host.CreateCommandContext(player),
-                    trap.FloorCardId,
-                    host.trapFloorTurnService);
+                // R4 (doc 78): a command of the table's stream (the same service call, on every computer).
+                TrapFloorTurnAdvanceResult applied = TurnStep(TrapFloorTurnStepKind.ApplyTrap, player, player, trap.FloorCardId).Turn;
                 if (!applied.Succeeded)
                 {
                     host.ShowMessage($"End Turn: {trap.Content.DisplayName} could not be applied ({applied.Error}).");
@@ -2964,11 +3066,16 @@ namespace ConsoleCards.Presentation.Composition
             host.pawnHops.Clear();
         }
 
+        // R4 (doc 78): the last TryLandingFlipNow on a joined computer was sent to the host (false was returned, but
+        // nothing was refused): the tile turns over here when the host's copy arrives (OnFloorRevealed).
+        private bool flipAskedOfHost;
+
         // Flips a face-down, usable target at once for the player (same Landing reveal as a hand move).
         internal bool TryLandingFlipNow(PlayerId player, TabletopObjectId floorCardId, out string flippedName,
             TrapFloorSearchKind kind = TrapFloorSearchKind.Landing)
         {
             flippedName = string.Empty;
+            flipAskedOfHost = false;
             if (host.trapFloorRevealFloorUseCase == null
                 || !host.trapFloorTemplate.TryGetFloorCardState(host.matchState, floorCardId, out TrapFloorFloorCardState floorCard)
                 || floorCard.IsRevealed
@@ -2983,6 +3090,7 @@ namespace ConsoleCards.Presentation.Composition
                     floorCardId,
                     kind,
                     Array.Empty<TabletopObjectId>()));
+            flipAskedOfHost = !result.Succeeded && SentToHost; // R4: the caller says nothing; the tile turns when it comes back
             if (!result.Succeeded) return false;
             if (host.Registry.TryGetCardView(floorCardId, out CardView floorCardView))
                 RevealFloorCardView(floorCardView);
@@ -3164,6 +3272,7 @@ namespace ConsoleCards.Presentation.Composition
             bool nobodyOnIt = !AnyPawnOnFloorCard(floorCardId);
             bool flipped = TryLandingFlipNow(player, floorCardId, out _,
                 nobodyOnIt ? TrapFloorSearchKind.HandReveal : TrapFloorSearchKind.Landing);
+            if (!flipped && flipAskedOfHost) return true; // R4: asked of the host; it turns when the host's copy arrives
             if (!flipped)
             {
                 host.ShowMessage("That tile can't be turned over now.");
@@ -3324,8 +3433,19 @@ namespace ConsoleCards.Presentation.Composition
 
             PlayerId affectedPlayerId = host.trapFloorTurnState.ActivePlayerId;
             // AUTH-EFFECTS: a command the host replays against its own table (the effect is decided there too).
-            TrapFloorTurnAdvanceResult result = host.TableAuthority.Submit<TrapFloorApplyTrapCommand, TrapFloorTurnAdvanceResult>(
-                new TrapFloorApplyTrapCommand(host.CreateCommandContext(affectedPlayerId), floorCardId));
+            TrapFloorApplyTrapCommand apply = new TrapFloorApplyTrapCommand(host.CreateCommandContext(affectedPlayerId), floorCardId);
+            TrapFloorTurnAdvanceResult submitted = host.TableAuthority.Submit<TrapFloorApplyTrapCommand, TrapFloorTurnAdvanceResult>(apply);
+            // R4 (doc 78): on a joined computer the host applies it; this screen says so when it comes back.
+            if (WaitForHost(apply.Context.Id, back => AfterTrapApplied((TrapFloorTurnAdvanceResult)back)))
+            {
+                host.ContextMenus.CloseContextMenu();
+                return;
+            }
+
+            AfterTrapApplied(submitted);
+
+            void AfterTrapApplied(TrapFloorTurnAdvanceResult result)
+            {
             if (!result.Succeeded)
             {
                 host.ShowMessage($"Resolve Trap rejected: {result.Error}.");
@@ -3357,6 +3477,7 @@ namespace ConsoleCards.Presentation.Composition
             {
                 host.ShowMessage($"{FormatPlayerName(affectedPlayerId).ToUpperInvariant()} ELIMINATED");
             }
+            } // AfterTrapApplied
         }
 
         // Spring / Crane (G2b): eliminate, or highlight the tile the player must move their Pawn to.
@@ -3368,21 +3489,59 @@ namespace ConsoleCards.Presentation.Composition
             bool spring = content.TrapEffect == TrapFloorTrapEffectCategory.SpringLaunch;
             string trapName = spring ? "SPRING" : "CRANE";
             bool full = PlayAssist.Level == PlayAssistLevel.Full;
-            TrapFloorLaunchResult result = host.TableAuthority.Submit<TrapFloorLaunchTrapCommand, TrapFloorLaunchResult>( // AUTH-EFFECTS
-                new TrapFloorLaunchTrapCommand(host.CreateCommandContext(affectedPlayerId), floorCardId));
+            // R2/R3: the host runs this for a joined computer's player too (their Crane, once its roll is read); what is
+            // meant for that player's own eyes is then said on their screen (OnTrapLaunched there), not here.
+            bool mine = host.PlaysOnThisScreen(affectedPlayerId);
+            TrapFloorLaunchTrapCommand launchCommand = new TrapFloorLaunchTrapCommand(host.CreateCommandContext(affectedPlayerId), floorCardId);
+            TrapFloorLaunchResult submitted = host.TableAuthority.Submit<TrapFloorLaunchTrapCommand, TrapFloorLaunchResult>(launchCommand); // AUTH-EFFECTS
+            // R4 (doc 78): a joined computer's Apply is the host's to run. What this screen says and closes runs when the
+            // launch comes back (the host makes Full's forced move after it). A launch the host's table refuses (the
+            // dice lie otherwise there): the roll is used up, as when it was refused here; Apply asks for a new one.
+            if (WaitForHost(
+                    launchCommand.Context.Id,
+                    back => AfterLaunch((TrapFloorLaunchResult)back),
+                    () =>
+                    {
+                        if (spring || UsesLegacyRuleChains) return;
+                        if (TryGetWaitingCrane(floorCardId, out TrapFloorTrapResolutionRecord stale) && stale.IsRollAsked)
+                        {
+                            host.TableAuthority.Submit<TrapFloorAskCraneRollCommand, TrapFloorEffectResult>(
+                                new TrapFloorAskCraneRollCommand(host.CreateCommandContext(affectedPlayerId), floorCardId, true));
+                        }
+
+                        host.ShowMessage("CRANE — roll the two floor dice again, then choose Apply.");
+                    }))
+            {
+                host.ContextMenus.CloseContextMenu();
+                return;
+            }
+
+            AfterLaunch(submitted);
+
+            void AfterLaunch(TrapFloorLaunchResult result)
+            {
             if (!result.Succeeded)
             {
                 if (!spring && full && (result.Error == TrapFloorLaunchError.DieBeyondGrid || result.Error == TrapFloorLaunchError.DiceNotSettled))
                 {
-                    // FLOORS-1: a die beyond the floor is rolled again; Full throws again by itself.
-                    craneGate.Clear();
-                    host.FeedbackLine("CRANE — a die shows more than this floor has: the dice are rolled again.", FeedbackSeverity.Info);
+                    // FLOORS-1: a die beyond the floor is rolled again; Full throws again by itself (R2/R3: the roll is
+                    // asked for again in the rules state; the turn player's own computer throws).
+                    LegacyForgetCraneRoll(false);
+                    if (mine) host.FeedbackLine("CRANE — a die shows more than this floor has: the dice are rolled again.", FeedbackSeverity.Info);
                     BeginCraneRoll(floorCardId);
                     return;
                 }
 
-                if (!spring) craneGate.Clear(); // that roll is used up: the next Apply asks for a new one
-                host.ShowMessage(result.Error == TrapFloorLaunchError.DieBeyondGrid
+                // That roll is used up: the next Apply asks for a new one (both dice), as before. R2/R3: the roll is
+                // rules state, so it is withdrawn through the table's command, on every computer.
+                if (!spring) LegacyForgetCraneRoll(false);
+                if (!spring && !UsesLegacyRuleChains && TryGetWaitingCrane(floorCardId, out TrapFloorTrapResolutionRecord usedUp) && usedUp.IsRollAsked)
+                {
+                    host.TableAuthority.Submit<TrapFloorAskCraneRollCommand, TrapFloorEffectResult>(
+                        new TrapFloorAskCraneRollCommand(host.CreateCommandContext(affectedPlayerId), floorCardId, true));
+                }
+
+                if (mine) host.ShowMessage(result.Error == TrapFloorLaunchError.DieBeyondGrid
                     ? "CRANE — a die shows more than this floor has: roll the two floor dice again, then choose Apply."
                     : result.Error == TrapFloorLaunchError.DiceNotSettled
                     ? "CRANE — roll both dice and let them settle, then choose Apply."
@@ -3390,9 +3549,14 @@ namespace ConsoleCards.Presentation.Composition
                 return;
             }
 
-            if (!spring) craneGate.Clear(); // P8A batch 4: one roll, one Crane
-            host.ContextMenus.CloseContextMenu();
-            host.CardInspectPanel.CloseCardInspect();
+            // P8A batch 4: one roll, one Crane (R2/R3: the roll is on the Crane's record, which is no longer waiting).
+            if (!spring) LegacyForgetCraneRoll(false);
+            if (mine)
+            {
+                host.ContextMenus.CloseContextMenu();
+                host.CardInspectPanel.CloseCardInspect();
+            }
+
             RefreshMovementAssistancePresentation();
             RefreshTrapFloorStatusUi();
             if (result.IsEliminated)
@@ -3412,17 +3576,34 @@ namespace ConsoleCards.Presentation.Composition
 
             if (result.TargetFloorCardId == floorCardId)
             {
-                host.FeedbackLine($"{trapName} — the dice point at the tile you stand on ({result.TargetX},{result.TargetY}): your pawn stays.", FeedbackSeverity.Info);
+                if (mine) host.FeedbackLine($"{trapName} — the dice point at the tile you stand on ({result.TargetX},{result.TargetY}): your pawn stays.", FeedbackSeverity.Info);
                 return;
             }
 
             // P8A batch 4 (owner: "Full: execute the forced pawn movement, resolve the destination's landing"): Full
-            // moves the pawn itself, on the turn player's own computer.
-            if (full && host.IsPlayerOnThisComputer(affectedPlayerId) && !host.IsActingForAnotherComputer
+            // moves the pawn itself.
+            // R2/R3 (doc 78): on the computer that holds the rules (offline: this one; online: the host, for every seat).
+            // A joined computer's own Apply only sends the launch: the host makes the move and the landing as that
+            // command's follow-ups (OnTrapLaunched there) and they arrive here in order.
+            if (full && host.IsOnlineTable && !host.IsRulesAuthority)
+            {
+                host.FeedbackLine(
+                    $"{trapName} — your pawn is sent to the lit tile ({result.TargetX},{result.TargetY}).",
+                    FeedbackSeverity.Info);
+                return;
+            }
+
+            // Offline, hot-seat and a private room: on the turn player's own computer, exactly as before.
+            bool movesHere = host.IsOnlineTable
+                ? host.IsRulesAuthority
+                : host.IsPlayerOnThisComputer(affectedPlayerId) && !host.IsActingForAnotherComputer;
+            if (full && movesHere
                 && RunForcedMove(affectedPlayerId, result.TargetFloorCardId, trapName, result.TargetX, result.TargetY))
             {
                 return;
             }
+
+            if (!mine) return; // the joined player's own screen says where to move (OnTrapLaunched there)
 
             // TRAP-1: an instruction, shown even with action messages off. RM-2: only Full moves the pawn at End Turn.
             host.FeedbackLine(
@@ -3430,6 +3611,7 @@ namespace ConsoleCards.Presentation.Composition
                 + "A face-down tile there flips when you land."
                 + (full ? " End Turn moves it for you." : string.Empty),
                 FeedbackSeverity.Info);
+            } // AfterLaunch
         }
 
         // P8A batch 4 (Full): the Spring/Crane moves the turn player's pawn to its tile through the table's own move,
@@ -3456,15 +3638,17 @@ namespace ConsoleCards.Presentation.Composition
 
             RefreshMovementAssistancePresentation();
             RefreshTrapFloorStatusUi();
+            NoteHostForcedMove(player, tile); // R2/R3: the host's own count of a joined player's moves this turn
+            bool mine = host.PlaysOnThisScreen(player); // R2/R3: the host makes this move for a joined player too
             if (host.trapFloorTemplate.TryGetFloorCardState(host.matchState, target, out TrapFloorFloorCardState landed)
                 && !landed.IsRevealed
                 && (host.trapFloorCollapseState == null || !host.trapFloorCollapseState.IsCollapsed(target)))
             {
-                host.FeedbackLine($"{trapName} — your pawn is dropped on ({tile.X},{tile.Y}); that tile turns over.", FeedbackSeverity.Info);
+                if (mine) host.FeedbackLine($"{trapName} — your pawn is dropped on ({tile.X},{tile.Y}); that tile turns over.", FeedbackSeverity.Info);
                 host.landedFloorCards.Add(target);
                 TriggerLandedTile(target, player);
             }
-            else
+            else if (mine)
             {
                 host.FeedbackLine($"{trapName} — your pawn is dropped on ({tile.X},{tile.Y}).", FeedbackSeverity.Info);
             }
@@ -3822,6 +4006,7 @@ namespace ConsoleCards.Presentation.Composition
         private void CollectTakenPrizesOffPawns()
         {
             if (host.trapFloorCollapseState == null || host.trapFloorTakePrizeUseCase == null) return;
+            if (!MakesRuleSteps) return; // R4 (doc 78): a rule step; the host makes it (OnPrizeCollected shows it here)
             IReadOnlyList<TrapFloorCollapsedFloorState> floors = host.trapFloorCollapseState.CollapsedFloors;
             for (int i = 0; i < floors.Count; i++)
             {
@@ -3833,8 +4018,11 @@ namespace ConsoleCards.Presentation.Composition
                     continue;
                 }
 
-                TrapFloorTakePrizeResult result = host.TableAuthority.Submit<TrapFloorCollectPrizeCommand, TrapFloorTakePrizeResult>(
-                    new TrapFloorCollectPrizeCommand(host.CreateCommandContext(taken.CollapsedByPlayerId), taken.FloorCardId));
+                // R4 (doc 78): on the host this is made for a joined computer's player too, in the taker's name.
+                TrapFloorTakePrizeResult result = default;
+                host.RunAsRulesAuthorityFor(taken.CollapsedByPlayerId, () =>
+                    result = host.TableAuthority.Submit<TrapFloorCollectPrizeCommand, TrapFloorTakePrizeResult>(
+                        new TrapFloorCollectPrizeCommand(host.CreateCommandContext(taken.CollapsedByPlayerId), taken.FloorCardId)));
                 if (!result.Succeeded) continue;
                 if (!result.DestinationContainerId.IsEmpty) host.ViewSync.SyncContainer(result.DestinationContainerId);
                 else host.PresentAcceptedObject(taken.FloorCardId); // loose beside the Console
@@ -3863,7 +4051,9 @@ namespace ConsoleCards.Presentation.Composition
             if (floorCardId.IsEmpty || floorCardId == revealedNow) return; // the reveal popup already offers it
             if (IsUnclaimedKeyForTurnPlayer(floorCardId, out TrapFloorFloorCardState floorCard))
             {
-                ShowKeyPopup(floorCard, "YOU LANDED ON");
+                // R4 (doc 78): the host follows a joined player's pawn too; the popup is for that player's own screen.
+                if (host.trapFloorTurnState != null && host.PlaysOnThisScreen(host.trapFloorTurnState.ActivePlayerId))
+                    ShowKeyPopup(floorCard, "YOU LANDED ON");
                 return;
             }
 
@@ -3882,20 +4072,24 @@ namespace ConsoleCards.Presentation.Composition
             if (floor.Content.Category == TrapFloorFloorContentCategory.Trap)
             {
                 PlayerId active = host.trapFloorTurnState.ActivePlayerId;
+                // R4 (doc 78): the Trap triggering again is a rule step: made by the computer that holds the rules, for a
+                // joined computer's player too; that player's screen shows the popup when it arrives (OnTrapRetriggered).
                 if (IsSurvivalEndgame()
                     && floor.Content.HasSupportedAssistedTrapEffect
                     && host.trapFloorAbilityResolutionService != null
+                    && MakesRuleSteps
                     && host.TableAuthority.Submit<TrapFloorRetriggerTrapCommand, TrapFloorEffectResult>( // AUTH-EFFECTS
                         new TrapFloorRetriggerTrapCommand(host.CreateCommandContext(active), floorCardId)).Succeeded)
                 {
                     RefreshTrapFloorStatusUi();
-                    ShowTrapPopup(floor, "TRIGGERED AGAIN", backArtwork, frontArtwork);
+                    if (host.PlaysOnThisScreen(active)) ShowTrapPopup(floor, "TRIGGERED AGAIN", backArtwork, frontArtwork);
                 }
 
                 return;
             }
 
-            TryOfferPrizePopup(floor, "YOU LANDED ON", backArtwork, frontArtwork);
+            if (host.PlaysOnThisScreen(host.trapFloorTurnState.ActivePlayerId)) // R4: the offer is for the player's own screen
+                TryOfferPrizePopup(floor, "YOU LANDED ON", backArtwork, frontArtwork);
         }
 
         // FIX-3: the unclaimed, face-up Key under the turn player's pawn, if any.
@@ -4000,8 +4194,15 @@ namespace ConsoleCards.Presentation.Composition
                 return;
             }
 
-            TrapFloorObjectiveResult result = host.TableAuthority.Submit<TrapFloorClaimKeyCommand, TrapFloorObjectiveResult>(
-                new TrapFloorClaimKeyCommand(ClaimContext(), floorCardId));
+            TrapFloorClaimKeyCommand claim = new TrapFloorClaimKeyCommand(ClaimContext(), floorCardId);
+            TrapFloorObjectiveResult submitted = host.TableAuthority.Submit<TrapFloorClaimKeyCommand, TrapFloorObjectiveResult>(claim);
+            // R4 (doc 78): on a joined computer the host claims it; the rest (the step back of this screen's own pawn,
+            // the messages) runs when it comes back. The rule steps after it are the host's (OnKeyClaimed there).
+            if (WaitForHost(claim.Context.Id, back => AfterKeyClaim((TrapFloorObjectiveResult)back))) return;
+            AfterKeyClaim(submitted);
+
+            void AfterKeyClaim(TrapFloorObjectiveResult result)
+            {
             if (!result.Succeeded)
             {
                 host.FeedbackLine(result.Error == TrapFloorObjectiveError.PlayerAlreadyHoldsKey
@@ -4031,6 +4232,7 @@ namespace ConsoleCards.Presentation.Composition
             ReturnPawnToMoveOrigin(result.Activity.ActorPlayerId, floorCardId); // rules v1.151126: one step back
             CollectTakenPrizesOffPawns(); // KEYS-LEAVE (owner, 2026-11-26): the Key tile goes beside its taker's Console like a taken Friend
             EliminateStuckPlayers();
+            } // AfterKeyClaim
         }
 
         // Rules v1.151126 (owner, 2026-11-17): after a Key or a prize (Ability, Friend) is taken from a floor tile, the pawn
@@ -4406,13 +4608,20 @@ namespace ConsoleCards.Presentation.Composition
                 return;
             }
 
-            TrapFloorTakePrizeResult result = host.TableAuthority.Submit<TrapFloorTakePrizeCommand, TrapFloorTakePrizeResult>(
-                new TrapFloorTakePrizeCommand(
-                    host.CreateCommandContext(host.trapFloorTurnState.ActivePlayerId),
-                    floorCardId,
-                    TabletopObjectId.New(),
-                    paymentCardIds,
-                    PawnTablePosition(takerPawn)));
+            TrapFloorTakePrizeCommand take = new TrapFloorTakePrizeCommand(
+                host.CreateCommandContext(host.trapFloorTurnState.ActivePlayerId),
+                floorCardId,
+                TabletopObjectId.New(),
+                paymentCardIds,
+                PawnTablePosition(takerPawn));
+            TrapFloorTakePrizeResult submitted = host.TableAuthority.Submit<TrapFloorTakePrizeCommand, TrapFloorTakePrizeResult>(take);
+            // R4 (doc 78): on a joined computer the host takes it; the rest (this screen's payment window, the step back
+            // of its own pawn, the messages) runs when it comes back.
+            if (WaitForHost(take.Context.Id, back => AfterPrizeTaken((TrapFloorTakePrizeResult)back))) return;
+            AfterPrizeTaken(submitted);
+
+            void AfterPrizeTaken(TrapFloorTakePrizeResult result)
+            {
             if (!result.Succeeded)
             {
                 host.ShowMessage($"Could not take it: {TakeErrorText(result.Error)}");
@@ -4449,6 +4658,7 @@ namespace ConsoleCards.Presentation.Composition
                     + "It goes by their Console when the pawn moves off.",
                 FeedbackSeverity.Info);
             ReturnPawnToMoveOrigin(host.trapFloorTurnState.ActivePlayerId, floorCardId); // rules v1.151126: one step back, prize in hand
+            } // AfterPrizeTaken
         }
 
         // TABLE-1: the Controller Cards that paid went back into the Controller deck: lay out the deck and the
@@ -4500,6 +4710,7 @@ namespace ConsoleCards.Presentation.Composition
         // stands on it and the team has the mode's Keys. Event-time only (after a pawn move).
         private void TryTakeExitsAfterMove(TabletopObjectId activeLandedFloorCardId)
         {
+            if (!MakesRuleSteps) return; // R4 (doc 78): exits and stuck players are rule steps: the host makes them
             if (host.trapFloorObjectiveState == null
                 || host.trapFloorObjectiveUseCase == null
                 || host.trapFloorTurnState == null
@@ -4701,19 +4912,36 @@ namespace ConsoleCards.Presentation.Composition
         internal void TriggerLandedTile(TabletopObjectId floorCardId, PlayerId actor)
         {
             if (host.trapFloorRevealFloorUseCase == null) return;
+            // R4 (doc 78): a landing's reveal is a rule step: the host makes it for a joined computer's pawn too (its own
+            // landing check sees the pawn rest there). That player's screen gets the tile, the "you landed on" popup
+            // and its offers when the reveal arrives (OnFloorRevealed), as R2/R3 did for a Trap's forced move.
+            if (!MakesRuleSteps && !landingKeptByTable) return;
             TrapFloorRevealFloorResult result = host.TableAuthority.Submit<TrapFloorRevealFloorCommand, TrapFloorRevealFloorResult>(
                 new TrapFloorRevealFloorCommand(
                     host.CreateCommandContext(actor),
                     floorCardId,
                     TrapFloorSearchKind.Landing,
                     Array.Empty<TabletopObjectId>()));
-            if (!result.Succeeded)
+            if (!result.Succeeded && SentToHost)
             {
-                host.ShowMessage($"Landing flip rejected: {result.Error}.");
+                keptLandingAskedOfHost = floorCardId; // R4: Keep move on a joined computer: its popup opens when it comes back
                 return;
             }
 
-            keyRevealedThisLanding = floorCardId; // KEYS-2 / PRIZE-3: this landing's popup comes from the reveal
+            if (!result.Succeeded)
+            {
+                if (host.PlaysOnThisScreen(actor)) host.ShowMessage($"Landing flip rejected: {result.Error}.");
+                else Debug.Log($"[Crane] The landing reveal made for a joined player was refused ({result.Error}).");
+                return;
+            }
+
+            // R2/R3: the host turns a tile over for a joined computer's player too (the landing of a Trap's forced move):
+            // the tile turns on this table, but the "you landed on" popup, its offers and its messages belong to that
+            // player's own screen (OnFloorRevealed there shows them when this reveal arrives).
+            bool mine = host.PlaysOnThisScreen(actor);
+            // KEYS-2 / PRIZE-3: this landing's popup comes from the reveal. R4: also noted on the host for a joined
+            // player's landing, so the landing check that follows does not take the tile just turned as one found face up.
+            keyRevealedThisLanding = floorCardId;
             bool waits = IsAnyPawnOnFloorCard(floorCardId);
             // P8A (owner, 2026-11-12): an automatic landing reveal (Full and Reminders; Free reveals by hand and never
             // comes here) turns the tile over the moment the pawn lands (the pawn hops while it turns), and only then
@@ -4738,6 +4966,13 @@ namespace ConsoleCards.Presentation.Composition
 
             host.RefreshCardContentVisibility();
             host.selectionPresenter?.Refresh();
+            if (!mine)
+            {
+                RefreshTrapFloorStatusUi();
+                host.StartCoroutine(EnsureRevealShownSoon(floorCardId)); // P8A: the screen shows what the table says
+                return;
+            }
+
             host.activeFloorRevealActivity = result.RevealedActivity;
             RefreshTrapFloorStatusUi();
             if (waits) AnnounceLanding(result, floorCardId, true);
@@ -4909,15 +5144,57 @@ namespace ConsoleCards.Presentation.Composition
         internal void CompletePendingLandingFlip()
         {
             if (!host.landingCheckPending || host.undoTransactionInProgress) return;
+            // R4 (doc 78, "one writer for rules"): on the host, the landing of a joined computer's turn player is checked
+            // here too, and what follows from it by the rules (the tile turning over, an exit taken, a fall, a prize
+            // coming off the floor) is made here in that player's name, like a seat played on this computer. What is for
+            // that player's own eyes (popups, offers) is shown on their screen.
+            PlayerId turnPlayer = host.trapFloorTurnState != null
+                && !host.trapFloorTurnState.IsCurrentFloorFailed
+                && host.trapFloorTurnState.Phase == TrapFloorTurnPhase.PlayerTurn
+                    ? host.trapFloorTurnState.ActivePlayerId
+                    : PlayerId.Empty;
+            if (host.IsOnlineTable && host.IsRulesAuthority && !turnPlayer.IsEmpty && !host.IsPlayerOnThisComputer(turnPlayer))
+            {
+                host.RunAsRulesAuthorityFor(turnPlayer, landingCheckStep ??= CompletePendingLandingFlipHere);
+                return;
+            }
+
+            CompletePendingLandingFlipHere();
+        }
+
+        private Action landingCheckStep;
+
+        private void CompletePendingLandingFlipHere()
+        {
+            if (!host.landingCheckPending || host.undoTransactionInProgress) return;
             host.landingCheckPending = false;
             activePawnLeftGrid = false;
-            RunLandingCheck(out TabletopObjectId activeLandedFloorCardId, out bool anyPawnMoved);
+            try
+            {
+                RunLandingCheck(out TabletopObjectId activeLandedFloorCardId, out bool anyPawnMoved);
+                AfterLandingCheck(activeLandedFloorCardId, anyPawnMoved);
+            }
+            finally
+            {
+                landingMoveMadeHere = false;
+            }
+        }
+
+        private void AfterLandingCheck(TabletopObjectId activeLandedFloorCardId, bool anyPawnMoved)
+        {
             // B05 (playtest: "gameplay may continue after a terminal condition"): once the floor is won or lost, moving
             // pawns triggers nothing more (the positions above are still recorded).
             if (IsFloorEnded()) return;
             // Owner decision C (2026-11-05): Free never eliminates, takes exits or ends the floor by itself.
             if (activePawnLeftGrid && !PlayAssist.IsFree) KnockOutIfOffTheFloor(); // FIX-3
-            if (!anyPawnMoved) return;
+            if (!anyPawnMoved)
+            {
+                // R4 (doc 78): a pawn that left the board (an out player's pawn set beside their Console) may have stood
+                // on a taken prize. Its owner's computer used to collect that prize right after moving the pawn; on a
+                // shared table that rule step is the host's, so the host looks here.
+                if (host.IsOnlineTable && host.IsRulesAuthority) CollectTakenPrizesOffPawns();
+                return;
+            }
             if (host.trapFloorTurnState != null
                 && !host.trapFloorTurnState.IsCurrentFloorFailed
                 && host.trapFloorTurnState.Phase == TrapFloorTurnPhase.FloorTurn
@@ -4994,8 +5271,31 @@ namespace ConsoleCards.Presentation.Composition
             string moveProblem = null;
             if (landedTile.HasValue)
             {
-                moveProblem = CheckGuidedMove(landedTile.Value) ?? CheckActivePawnMove(landedFrom, landedTile.Value);
+                // R4 (doc 78): the host follows a joined player's pawn for the rule steps only. That player's own move
+                // count (and the step back after a pickup, which does not count) is kept on their computer, which says
+                // what looks off there; in Full the host has already checked the move before taking it (HostAllowsPawnMove).
+                string guidedProblem = CheckGuidedMove(landedTile.Value);
+                moveProblem = guidedProblem
+                    ?? (host.PlaysOnThisScreen(host.trapFloorTurnState.ActivePlayerId)
+                        ? CheckActivePawnMove(landedFrom, landedTile.Value)
+                        : null);
                 NoteStepBack(landedFrom, landedTile.Value); // rules v1.151126: where a pickup here steps back to
+                if (moveProblem != null && guidedProblem == null && !MakesRuleSteps)
+                {
+                    // R4 fix 6: a joined computer. The host does not judge this player's own move count, took the move
+                    // and makes its landing (the tile turns from the host's reveal). So this screen only says what looks
+                    // off: no Keep move entry in the turn menu and no reveal asked from here (the host would refuse a
+                    // tile it has turned). Reminders keeps its whisper below; Full says it in a line of its own.
+                    tooFarStateIndex = -1;
+                    if (!PlayAssist.IsQuiet)
+                    {
+                        host.FeedbackLine(
+                            $"That move looks off: {moveProblem} The host's table decides; the host can Undo it.",
+                            FeedbackSeverity.Warning);
+                        moveProblem = null;
+                    }
+                }
+
                 if (moveProblem != null && PlayAssist.IsQuiet)
                 {
                     // Doc 57 (Assist FREE / REMINDERS): the referee only whispers; the move stands and the tile flips.
@@ -5013,7 +5313,9 @@ namespace ConsoleCards.Presentation.Composition
                     RefreshTrapFloorStatusUi();
                 }
 
-                host.RulesCardPanel.RaiseHint(HintTriggers.PawnMoved, "own");
+                host.RulesCardPanel.RaiseHint(
+                    HintTriggers.PawnMoved,
+                    host.PlaysOnThisScreen(host.trapFloorTurnState.ActivePlayerId) ? "own" : "other"); // R4: the host follows joined pawns too
                 if (moveProblem == null
                     && host.trapFloorTemplate.TryGetFloorCardId(landedTile.Value, out TabletopObjectId landedId))
                 {
@@ -5037,9 +5339,10 @@ namespace ConsoleCards.Presentation.Composition
                 string colour = host.TryGetSeatIndex(host.trapFloorTurnState.ActivePlayerId, out int seatIndex)
                     ? $" ({PlayerColorName(seatIndex).ToLowerInvariant()})"
                     : string.Empty;
-                host.ShowMessage(
-                    $"It's {FormatPlayerName(host.trapFloorTurnState.ActivePlayerId)}'s turn{colour}. "
-                    + "Only their pawn flips tiles.");
+                if (landingMoveMadeHere) // R4: said on the screen the pawn was moved on (the host checks every move now)
+                    host.ShowMessage(
+                        $"It's {FormatPlayerName(host.trapFloorTurnState.ActivePlayerId)}'s turn{colour}. "
+                        + "Only their pawn flips tiles.");
                 return;
             }
 
@@ -5087,6 +5390,7 @@ namespace ConsoleCards.Presentation.Composition
                 return;
             }
 
+            if (!MakesRuleSteps) return; // R4 (doc 78): a fall is a rule step: the host makes it
             PlayerId active = host.trapFloorTurnState.ActivePlayerId;
             if (host.trapFloorObjectiveState != null && host.trapFloorObjectiveState.IsPlayerEscaped(active)) return;
             if (!TryGetTrapFloorPlayerSetup(active, out TrapFloorPlayerSetupDefinition player)
@@ -5310,15 +5614,22 @@ namespace ConsoleCards.Presentation.Composition
                 : null;
             // AUTH-EFFECTS: the card in the slot is used through a command; every table (the host's first) reads the card
             // and the waiting Trap from its own state.
-            TrapFloorAbilityActivationResult result = host.TableAuthority.Submit<TrapFloorUseAbilityCommand, TrapFloorAbilityActivationResult>(
-                new TrapFloorUseAbilityCommand(
-                    host.CreateCommandContext(user),
-                    insertion.CardInstanceId,
-                    insertion.SlotContainerId,
-                    tiles,
-                    rearmChoices,
-                    targetPlayer,
-                    giveCards));
+            TrapFloorUseAbilityCommand use = new TrapFloorUseAbilityCommand(
+                host.CreateCommandContext(user),
+                insertion.CardInstanceId,
+                insertion.SlotContainerId,
+                tiles,
+                rearmChoices,
+                targetPlayer,
+                giveCards);
+            TrapFloorAbilityActivationResult submitted = host.TableAuthority.Submit<TrapFloorUseAbilityCommand, TrapFloorAbilityActivationResult>(use);
+            // R4 (doc 78): on a joined computer the host uses the card; what this screen shows and says, and the used
+            // card going to the discard pile, run when the use comes back.
+            if (WaitForHost(use.Context.Id, back => AfterAbilityUse((TrapFloorAbilityActivationResult)back))) return;
+            AfterAbilityUse(submitted);
+
+            void AfterAbilityUse(TrapFloorAbilityActivationResult result)
+            {
             if (!result.Succeeded)
             {
                 // Owner, 2026-12-19: a refused use says why (most of these texts were hidden as plain messages).
@@ -5393,6 +5704,7 @@ namespace ConsoleCards.Presentation.Composition
                     $"{FormatPlayerShortName(interaction.ActorPlayerId)} {action} "
                     + result.Trap.Content.DisplayName);
             }
+            } // AfterAbilityUse
         }
 
         internal void HandlePendingPurchaseConsoleInteraction(
@@ -6075,7 +6387,13 @@ namespace ConsoleCards.Presentation.Composition
                     if (targets[i] != landedId) continue;
                     guidedMoveThisTurn = true; // R4: not a regular move
 
+                    // R2/R3 (doc 78): a Trap's owed move reached by hand is marked done by the computer that holds the
+                    // rules. On a joined computer the host sees the pawn rest on the lit tile and ends the guidance
+                    // (CompleteRemoteOwedMoveIfReached); an Ability's own lit move (Dodge, Rush) ends here, as before.
+                    // R4 (doc 78): the end of any lit move is a rule step: made by the computer that holds the rules (the
+                    // host's own landing check sees a joined player's pawn rest on the lit tile).
                     if (host.trapFloorAbilityResolutionService != null
+                        && MakesRuleSteps
                         && host.TableAuthority.Submit<TrapFloorClearGuidanceCommand, TrapFloorEffectResult>( // AUTH-EFFECTS
                             new TrapFloorClearGuidanceCommand(host.CreateCommandContext(host.trapFloorTurnState.ActivePlayerId))).Succeeded)
                         host.abilityTargetPresenter?.ClearCurrent();
@@ -6273,11 +6591,22 @@ namespace ConsoleCards.Presentation.Composition
                 && (host.trapFloorCollapseState == null || !host.trapFloorCollapseState.IsCollapsed(floorCardId)))
             {
                 host.landedFloorCards.Add(floorCardId);
-                TriggerLandedTile(floorCardId, host.trapFloorTurnState.ActivePlayerId);
+                landingKeptByTable = true; // R4: the player's own choice (a request on a joined computer), not a reaction
+                try
+                {
+                    TriggerLandedTile(floorCardId, host.trapFloorTurnState.ActivePlayerId);
+                }
+                finally
+                {
+                    landingKeptByTable = false;
+                }
             }
 
             RefreshTrapFloorStatusUi();
         }
+
+        private bool landingKeptByTable;
+        private TabletopObjectId keptLandingAskedOfHost;
 
         // "Keep move" is offered only while the move is still the latest step in the history.
         internal bool IsTooFarMoveUndoable()
@@ -7523,6 +7852,15 @@ namespace ConsoleCards.Presentation.Composition
         internal bool HostAllowsCommand(object command, PlayerId sender)
         {
             hostRefusal = null;
+            // R4 (doc 78): the turn's rules steps are made by the computer that holds the rules only (the host, also in
+            // a joined player's name while it ends that player's turn). A joined computer asks with its End Turn request.
+            if (command is TrapFloorTurnStepCommand)
+            {
+                if (host.IsPlayerOnThisComputer(sender)) return true;
+                hostRefusal = "The host refused that: only the host makes the steps of a turn's end.";
+                return false;
+            }
+
             if (!HostAllowsMainSlotMove(command, sender)) return false; // R3 (owner, 2026-11-12), every assist level
             if (!HostAllowsBuyPhaseCommand(command, sender)) return false; // rules v1.151126: each player buys for themselves
             if (command is TrapFloorRevealFloorCommand || command is TrapFloorClaimKeyCommand || command is TrapFloorAttemptEscapeCommand)
@@ -7874,13 +8212,16 @@ namespace ConsoleCards.Presentation.Composition
 
         public void TickLate()
         {
+            TickTurnFlow(); // R4: a next deal a joined computer asked for (one field check)
             host.RefreshBoardCardBacksIfRoundChanged(); // the floor's backs change with the round
             // AUTH-DICE (Full, joined computer): a die a rule reads was thrown here; nothing reads the dice until the host's
             // result for it is back, so no collapse, Crane or Blind direction acts on a face the host then replaces.
             if (host.RulesDiceAwaitingHost) return;
             // CRANE-1 first: while the Crane waits for its roll, the floor dice belong to it (owner, 2026-10-30: the
             // Crane roll was taken as a collapse roll and showed the collapse popup).
+            TickAskedCraneOnThisScreen(); // R2/R3: a roll asked for this screen's player by the host
             CompleteCraneRollIfSettled();
+            CompleteRemoteOwedMoveIfReached(); // R2/R3: the host, for a joined player's owed move made by hand
             if (IsCraneRollAsked) return;
             CompletePhysicalFloorfallIfSettled();
             ArmFloorCollapseForFloorTurn(); // COLLAPSE-3

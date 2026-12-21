@@ -104,6 +104,22 @@ namespace ConsoleCards.Games.TrapFloor
         public PhysicalObjectState LastResolvedXAxisPhysicalState { get; private set; }
         public PhysicalObjectState LastResolvedYAxisPhysicalState { get; private set; }
 
+        /// <summary>
+        /// R2/R3 (doc 78): while a collapse waits for its roll, each floor die's physical revision the roll must be newer
+        /// than (the die as it lay when the roll was asked). <see cref="NoThrowNeeded"/>: that die needs no new throw (the
+        /// throw was made before the collapse began, or only the other die is rolled again). Rules state: it goes with
+        /// Undo, a turn outcome and a whole table, so any computer can tell whether the asked roll has been made.
+        /// </summary>
+        public long PendingXAxisRevision { get; private set; } = NoThrowNeeded;
+        public long PendingYAxisRevision { get; private set; } = NoThrowNeeded;
+        public const long NoThrowNeeded = -1L;
+
+        internal void SetRollBaseline(long xAxisRevision, long yAxisRevision)
+        {
+            PendingXAxisRevision = xAxisRevision;
+            PendingYAxisRevision = yAxisRevision;
+        }
+
         public bool IsCollapsed(TabletopObjectId floorCardId)
         {
             return collapsedById.ContainsKey(floorCardId);
@@ -166,6 +182,7 @@ namespace ConsoleCards.Games.TrapFloor
             collapsedById.Add(floorCardId, collapsed);
             IsCollapsePending = false;
             PendingActorPlayerId = PlayerId.Empty;
+            SetRollBaseline(NoThrowNeeded, NoThrowNeeded);
             return collapsed;
         }
 
@@ -218,6 +235,7 @@ namespace ConsoleCards.Games.TrapFloor
             LastRoll = null;
             LastResolvedXAxisPhysicalState = null;
             LastResolvedYAxisPhysicalState = null;
+            SetRollBaseline(NoThrowNeeded, NoThrowNeeded);
         }
 
         internal void Restore(
@@ -242,6 +260,14 @@ namespace ConsoleCards.Games.TrapFloor
             LastRoll = lastRoll;
             LastResolvedXAxisPhysicalState = lastXAxisState;
             LastResolvedYAxisPhysicalState = lastYAxisState;
+        }
+
+        /// <summary>R2/R3: the asked roll's baseline of a restored step (after <see cref="Restore"/>, which clears it).</summary>
+        internal void RestoreRollBaseline(long xAxisRevision, long yAxisRevision)
+        {
+            SetRollBaseline(
+                IsCollapsePending ? xAxisRevision : NoThrowNeeded,
+                IsCollapsePending ? yAxisRevision : NoThrowNeeded);
         }
     }
 
@@ -411,6 +437,10 @@ namespace ConsoleCards.Games.TrapFloor
                 command.Context.RequestedByPlayerId,
                 command.HasLaunchStates ? command.XAxisLaunchState : xAxisDie.BaseState.PhysicalState,
                 command.HasLaunchStates ? command.YAxisLaunchState : yAxisDie.BaseState.PhysicalState);
+            // R2/R3: begun after the throw (COLLAPSE-3), that throw is the roll; begun first, the roll is a later throw.
+            state.SetRollBaseline(
+                command.HasLaunchStates ? TrapFloorCollapseState.NoThrowNeeded : xAxisDie.BaseState.PhysicalRevision,
+                command.HasLaunchStates ? TrapFloorCollapseState.NoThrowNeeded : yAxisDie.BaseState.PhysicalRevision);
             activityFeed.RecordFloorfallTriggered(
                 revision,
                 command.Context.RequestedByPlayerId,
@@ -451,6 +481,10 @@ namespace ConsoleCards.Games.TrapFloor
                 long rerollRevision = checked(matchState.Revision + 1L);
                 TrapFloorCollapseRollState beyond = state.RecordRoll(
                     xAxisDie, yAxisDie, coordinate, TabletopObjectId.Empty, true);
+                // R2/R3: only the die beyond the floor is rolled again; the other keeps its face.
+                state.SetRollBaseline(
+                    xAxisDie.CurrentValue > template.GridColumns ? xAxisDie.BaseState.PhysicalRevision : TrapFloorCollapseState.NoThrowNeeded,
+                    yAxisDie.CurrentValue > template.GridRows ? yAxisDie.BaseState.PhysicalRevision : TrapFloorCollapseState.NoThrowNeeded);
                 matchState.AdvanceRevision(
                     command.Context.Id,
                     command.Context.RequestedByPlayerId,
@@ -479,6 +513,8 @@ namespace ConsoleCards.Games.TrapFloor
                 yAxisDie.CurrentValue);
             if (rerollRequired)
             {
+                // R2/R3: a hole or the protected Grand Exit: both dice are rolled again.
+                state.SetRollBaseline(xAxisDie.BaseState.PhysicalRevision, yAxisDie.BaseState.PhysicalRevision);
                 matchState.AdvanceRevision(
                     command.Context.Id,
                     command.Context.RequestedByPlayerId,

@@ -24,6 +24,8 @@ namespace ConsoleCards.Games.TrapFloor
         private readonly TrapFloorCollapseRollState lastRoll;
         private readonly PhysicalObjectState lastXAxisState;
         private readonly PhysicalObjectState lastYAxisState;
+        private readonly long pendingXAxisRevision; // R2/R3: the asked collapse roll's baseline
+        private readonly long pendingYAxisRevision;
         private readonly PlayerId[] turnPlayerOrder;
         private readonly int turnRound;
         private readonly TrapFloorTurnPhase turnPhase;
@@ -71,6 +73,8 @@ namespace ConsoleCards.Games.TrapFloor
             lastRoll = collapse.LastRoll;
             lastXAxisState = collapse.LastResolvedXAxisPhysicalState;
             lastYAxisState = collapse.LastResolvedYAxisPhysicalState;
+            pendingXAxisRevision = collapse.PendingXAxisRevision;
+            pendingYAxisRevision = collapse.PendingYAxisRevision;
             turnPlayerOrder = Copy(turn.PlayerOrder);
             TrapFloorTurnPosition turnPosition = turn.CapturePosition();
             turnRound = turnPosition.Round;
@@ -146,6 +150,7 @@ namespace ConsoleCards.Games.TrapFloor
                 lastRoll,
                 lastXAxisState,
                 lastYAxisState);
+            collapse.RestoreRollBaseline(pendingXAxisRevision, pendingYAxisRevision);
             TrapFloorTurnState turn = new TrapFloorTurnState(
                 MatchId,
                 turnPlayerOrder,
@@ -224,6 +229,7 @@ namespace ConsoleCards.Games.TrapFloor
             activity.RestoreEntries(activityEntries);
             objective.Restore(collectedKeys, escapedPlayerIds, isWon, winningPlayerId, exitFloorCardId);
             collapse.Restore(collapsedFloors, collapsePending, pendingCollapseActor, lastRoll, lastXAxisState, lastYAxisState);
+            collapse.RestoreRollBaseline(pendingXAxisRevision, pendingYAxisRevision);
             turn.LoadFrom(checkedState.Turn);
             abilityResolution.Restore(
                 trapResolutionRecords,

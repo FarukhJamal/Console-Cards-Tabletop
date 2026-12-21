@@ -254,6 +254,10 @@ namespace ConsoleCards.Games.TrapFloor
         NoReasonOnThisTable = 5,
         AlreadyOut = 6,
         Rejected = 7,
+        /// <summary>R2/R3: that roll is already asked for (or already recorded) and nothing new lies on the table.</summary>
+        AlreadyAsked = 8,
+        /// <summary>R2/R3: the dice have not come to rest with a state newer than the ask.</summary>
+        DiceNotRolled = 9,
     }
 
     public readonly struct TrapFloorEffectResult
@@ -362,7 +366,7 @@ namespace ConsoleCards.Games.TrapFloor
     /// itself (a Trap no longer waiting, an Ability already used this turn, a Blind direction already rolled, a player
     /// already out).
     /// </summary>
-    public sealed class TrapFloorEffectExecutor
+    public sealed partial class TrapFloorEffectExecutor
     {
         private readonly TrapFloorAbilityResolutionService ability;
         private readonly TrapFloorAbilityResolutionState abilityState;

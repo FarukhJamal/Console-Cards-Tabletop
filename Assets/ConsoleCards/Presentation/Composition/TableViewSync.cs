@@ -181,7 +181,11 @@ namespace ConsoleCards.Presentation.Composition
 
         private bool ShownByGesture(CommandContext context)
         {
-            return host.IsPlayerOnThisComputer(context.RequestedByPlayerId);
+            // R4 (doc 78): on a joined computer a command in its own player's name that arrives from the host was made
+            // by the host for that player (a rule step, a forced move), so no gesture here has shown it: the views
+            // follow it now.
+            return host.IsPlayerOnThisComputer(context.RequestedByPlayerId)
+                && !host.IsHostsCopyOfOwnCommand(context.RequestedByPlayerId);
         }
 
         private void OnCardTransferred(TransferCardCommand command, TransferCardResult result)

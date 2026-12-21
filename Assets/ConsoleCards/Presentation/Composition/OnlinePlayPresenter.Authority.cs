@@ -22,7 +22,6 @@ namespace ConsoleCards.Presentation.Composition
     /// </summary>
     internal sealed partial class OnlinePlayPresenter
     {
-        private readonly TrapFloorEndTurnAuthority endTurnAuthority = new TrapFloorEndTurnAuthority();
         private readonly HostCommandPolicy hostCommandPolicy = new HostCommandPolicy();
         private Func<ContainerId, bool> controllerDeckCheck;
         private Func<object, PlayerId, bool> gameCommandCheck; // AUTH-PRIZE
@@ -45,6 +44,37 @@ namespace ConsoleCards.Presentation.Composition
             }
         }
 
+        /// <summary>R2/R3: the host is running a step for exactly this joined computer's player right now.</summary>
+        internal bool IsActingFor(PlayerId player) =>
+            hostActingFor != Guid.Empty && player.Value == hostActingFor && IsActingForAnotherComputer;
+
+        /// <summary>
+        /// R2/R3 (doc 78, "rule chains on the host"): the host advances a rule chain for a seat that plays on a joined
+        /// computer (it reads that player's settled dice, launches their Trap, makes their forced move). While
+        /// <paramref name="step"/> runs the seat counts as played here, exactly as while the host runs that computer's
+        /// End Turn, so its commands run in that player's name and go to everyone one by one, in order. For a seat this
+        /// computer plays, offline, on a joined computer and inside a step already running for a seat, the step just runs.
+        /// </summary>
+        internal void RunAsRulesAuthorityFor(PlayerId seat, Action step)
+        {
+            if (step == null) return;
+            if (!sharedTable || !hosting || privateHosting || seat.IsEmpty || hostActingFor != Guid.Empty || IsLocalPlayer(seat))
+            {
+                step();
+                return;
+            }
+
+            hostActingFor = seat.Value;
+            try
+            {
+                step();
+            }
+            finally
+            {
+                hostActingFor = Guid.Empty;
+            }
+        }
+
         /// <summary>A joined computer's End Turn goes to the host. False offline, on the host, or while away.</summary>
         /// <summary>P7: a joined computer of a normal shared table (its host decides turns).</summary>
         internal bool IsJoinedSharedClient => sharedTable && !hosting && session != null;
@@ -54,91 +84,26 @@ namespace ConsoleCards.Presentation.Composition
             // PRIVACY-P6A: on the host of a private development session the host's own End Turn goes through the private
             // pipeline's check (the same one a guest's request meets); false everywhere else, so normal play is unchanged.
             if (TryRunHostOwnPrivateEndTurn(request)) return true;
-            if (!sharedTable || hosting || session == null || awaitingTable) return false;
-            // Changes this computer made outside the command door (a pawn hop, a flipped tile) go first, in order.
-            if (dirty || matchReplaced)
-            {
-                dirty = false;
-                matchReplaced = false;
-                SendWholeTable(WholeTableCause.TurnEnd);
-            }
-
-            using (MemoryStream stream = new MemoryStream(48))
-            using (BinaryWriter payload = new BinaryWriter(stream))
-            {
-                payload.Write(request.RequestId.ToByteArray());
-                payload.Write(request.Round);
-                payload.Write((int)request.Phase);
-                payload.Write(request.TurnOwner.Value.ToByteArray());
-                payload.Write(request.Skipped);
-                payload.Flush();
-                SendOrderedToHost(MsgEndTurn, stream.ToArray());
-            }
-
-            Debug.Log($"[Authority] End Turn requested (round {request.Round}, {request.Phase}).");
-            return true;
+            // R4 (doc 78): a joined computer of a normal shared table asks with a command of the table's stream
+            // (TrapFloorCartridge.AskHostToEndTurn); no table is pushed first and MsgEndTurn is no longer sent.
+            return false;
         }
 
-        private void HostEndTurn(Member member, byte[] data)
-        {
-            if (!sharedTable || !hosting || member == null || data.Length < 9 + 16 + 4 + 4 + 16 + 1) return;
-            TrapFloorEndTurnRequest request;
-            using (BinaryReader reader = new BinaryReader(new MemoryStream(data, 9, data.Length - 9)))
-            {
-                Guid id = new Guid(reader.ReadBytes(16));
-                int round = reader.ReadInt32();
-                TrapFloorTurnPhase phase = (TrapFloorTurnPhase)reader.ReadInt32();
-                PlayerId owner = new PlayerId(new Guid(reader.ReadBytes(16)));
-                bool skipped = reader.ReadBoolean();
-                request = new TrapFloorEndTurnRequest(id, round, phase, owner, skipped);
-            }
+        // R4 (doc 78): MsgEndTurn is no longer read. A joined computer's End Turn is a command of the table's stream
+        // (TrapFloorEndTurnCommand): the host checks it at the table's door and ends the turn in that player's name
+        // (TrapFloorCartridge.TurnFlow.cs, OnEndTurnRequested).
 
-            PlayerId sender = new PlayerId(member.Player); // from the host's own seat table, never from the request
-            bool won = host.trapFloorObjectiveState != null && host.trapFloorObjectiveState.IsWon;
-            TrapFloorEndTurnVerdict verdict = endTurnAuthority.Check(host.trapFloorTurnState, sender, request, won);
-            if (verdict != TrapFloorEndTurnVerdict.Accepted)
+        /// <summary>R4: a notice for the computer that plays this seat (nothing when the seat is played here or by no one).</summary>
+        internal void SendNoticeToSeat(PlayerId seat, string text)
+        {
+            if (!sharedTable || !hosting || seat.IsEmpty || string.IsNullOrEmpty(text)) return;
+            for (int i = 0; i < members.Count; i++)
             {
-                Debug.Log($"[Authority] End Turn from {member.Name}: refused ({verdict}).");
-                if (verdict == TrapFloorEndTurnVerdict.Duplicate) return; // it already ran; its table was sent
-                string refusal = EndTurnRefusalText(verdict);
-                if (verdict == TrapFloorEndTurnVerdict.NotTurnOwner && host.trapFloorTurnState != null) // TURN-CUE: name whose turn it is
-                    refusal = TurnNowText(refusal, host.trapFloorTurnState);
-                SendNotice(member, refusal);
-                SendTable(member, WholeTableCause.CommandRefused);
+                Member member = members[i];
+                if (member.IsHost || member.Player != seat.Value || !member.Connected || member.Connection < 0) continue;
+                SendNotice(member, text);
                 return;
             }
-
-            TrapFloorTurnState turn = host.trapFloorTurnState;
-            int roundBefore = turn.CurrentRound;
-            TrapFloorTurnPhase phaseBefore = turn.Phase;
-            PlayerId ownerBefore = TrapFloorEndTurnAuthority.TurnOwnerOf(turn);
-            Action step = () =>
-            {
-                hostActingFor = member.Player;
-                try
-                {
-                    host.TrapFloorGame.AdvanceTrapFloorTurn(request.Skipped);
-                }
-                finally
-                {
-                    hostActingFor = Guid.Empty;
-                }
-            };
-            bool outcomeSent = TryRunHostTurn(step, WholeTableCause.TurnEnd); // N3b: run once, its outcome sent as one change
-            if (!outcomeSent) step();
-
-            TrapFloorTurnState after = host.trapFloorTurnState;
-            bool moved = after == null
-                || after.CurrentRound != roundBefore
-                || after.Phase != phaseBefore
-                || after.IsCurrentFloorFailed
-                || TrapFloorEndTurnAuthority.TurnOwnerOf(after) != ownerBefore;
-            Debug.Log($"[Authority] End Turn from {member.Name}: accepted, {(moved ? "turn ended" : "the turn did not end (a step is still waiting)")}.");
-            if (!moved) SendNotice(member, host.TrapFloorGame.lastFloorTurnRefusal ?? "The host could not end the turn yet: a step is still waiting (see the table).");
-            if (outcomeSent) return;
-            dirty = false;
-            matchReplaced = false;
-            SendWholeTable(WholeTableCause.TurnEnd); // everyone, the sender too, gets the host's table
         }
 
         // HOST-FORCE (owner, 2026-11-26): No soft-locks (timeouts, host force/skip, checkpoints). The host runs one step for
@@ -160,11 +125,9 @@ namespace ConsoleCards.Presentation.Composition
                     hostActingFor = Guid.Empty;
                 }
             };
-            if (TryRunHostTurn(acting, WholeTableCause.HostForced)) return true; // N3b: its outcome as one change
+            // R4 (doc 78): the forced step's rules steps are commands of the table's stream, sent one by one in order;
+            // no turn outcome message and no whole table.
             acting();
-            dirty = false;
-            matchReplaced = false;
-            SendWholeTable(WholeTableCause.HostForced);
             return true;
         }
 
@@ -235,26 +198,6 @@ namespace ConsoleCards.Presentation.Composition
             }
 
             Debug.Log("[Authority] The host moved another player's pawn (a host correction): announced on every computer.");
-        }
-
-        // TURN-CUE (owner, 2026-11-25: after Done Buying the guest's moves were refused "not your turn" with no clear cue): the
-        // refusal says whose turn it is, or that the Buy Phase is still on.
-        private string TurnNowText(string refusal, TrapFloorTurnState turn)
-        {
-            if (turn.IsBuyPhase) return refusal + " The Buy Phase is still on: everyone must press Done Buying first.";
-            return turn.ActivePlayerId.IsEmpty ? refusal : $"{refusal} It is {host.FormatPlayerName(turn.ActivePlayerId)}'s turn.";
-        }
-
-        private static string EndTurnRefusalText(TrapFloorEndTurnVerdict verdict)
-        {
-            switch (verdict)
-            {
-                case TrapFloorEndTurnVerdict.NotTurnOwner: return "The host refused: it is not your turn.";
-                case TrapFloorEndTurnVerdict.StaleTurn: return "The host refused: the turn had already moved on.";
-                case TrapFloorEndTurnVerdict.FloorEnded: return "The host refused: the floor has ended.";
-                case TrapFloorEndTurnVerdict.NotSeated: return "The host refused: you have no seat at this table.";
-                default: return "The host refused to end the turn.";
-            }
         }
     }
 }

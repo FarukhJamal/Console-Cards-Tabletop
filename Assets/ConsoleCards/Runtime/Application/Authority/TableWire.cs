@@ -50,6 +50,14 @@ namespace ConsoleCards.Application.Authority
         private static readonly Dictionary<Type, FieldInfo[]> fieldsByType = new Dictionary<Type, FieldInfo[]>();
         private static readonly Dictionary<string, Type> typesByName = new Dictionary<string, Type>();
         private static readonly object gate = new object();
+        // R1 (doc 78): a type's written name is built once (it read the assembly name on every write).
+        private static readonly Dictionary<Type, string> namesByType = new Dictionary<Type, string>();
+        // R1 (doc 78): the table check hashes every piece every 3 s; it reuses one buffer instead of a new stream,
+        // writer and byte array per piece. Main thread only in practice; locked all the same.
+        private static readonly object hashGate = new object();
+        private static readonly MemoryStream hashBuffer = new MemoryStream(1024);
+        private static readonly BinaryWriter hashBinary = new BinaryWriter(hashBuffer, System.Text.Encoding.UTF8, true);
+        private static readonly Writer hashWriter = new Writer(hashBinary);
 
         /// <summary>Writes <paramref name="value"/> (and everything it holds) as bytes, gzipped when asked.</summary>
         public static byte[] Write(object value, bool compress)
@@ -71,6 +79,28 @@ namespace ConsoleCards.Application.Authority
                     }
 
                     return packed.ToArray();
+                }
+            }
+        }
+
+        /// <summary>
+        /// R1 (doc 78): <see cref="Hash"/> of the bytes <see cref="Write"/> would give for <paramref name="value"/> (not
+        /// compressed), written into a reused buffer: the same number, without a new stream and array each time.
+        /// </summary>
+        public static ulong HashOf(object value)
+        {
+            lock (hashGate)
+            {
+                hashBuffer.SetLength(0);
+                try
+                {
+                    hashWriter.Value(value);
+                    hashBinary.Flush();
+                    return Hash(hashBuffer.GetBuffer(), 0, (int)hashBuffer.Length);
+                }
+                finally
+                {
+                    hashWriter.Reset(); // keeps no reference to the table between checks
                 }
             }
         }
@@ -167,7 +197,16 @@ namespace ConsoleCards.Application.Authority
             return false;
         }
 
-        private static string NameOf(Type type) => type.FullName + ", " + type.Assembly.GetName().Name;
+        private static string NameOf(Type type)
+        {
+            lock (gate)
+            {
+                if (namesByType.TryGetValue(type, out string cached)) return cached;
+                string name = type.FullName + ", " + type.Assembly.GetName().Name;
+                namesByType[type] = name;
+                return name;
+            }
+        }
 
         private static Type TypeNamed(string name)
         {
@@ -223,6 +262,13 @@ namespace ConsoleCards.Application.Authority
             internal Writer(BinaryWriter output)
             {
                 this.output = output;
+            }
+
+            // R1: ready for another value (the hash writer is reused).
+            internal void Reset()
+            {
+                seen.Clear();
+                types.Clear();
             }
 
             internal void Value(object value)

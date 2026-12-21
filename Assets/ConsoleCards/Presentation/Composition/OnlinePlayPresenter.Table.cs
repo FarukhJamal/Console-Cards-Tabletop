@@ -57,7 +57,7 @@ namespace ConsoleCards.Presentation.Composition
     /// messages numbered so nothing is applied twice or out of order.</item>
     /// <item>What a game does outside the command door (Trap Floor's turns, a floor collapsing) and drawings are sent
     /// as the whole table (the computer of the player who did it sends it, a moment after).</item>
-    /// <item>Pieces held in a hand are shown moving on the other computers ten times a second; the piece's physics runs
+    /// <item>Pieces held in a hand or thrown are shown moving on the other computers twenty times a second; the piece's physics runs
     /// on the computer of the player who moves it, and its resting place is sent as a command.</item>
     /// <item>Every few seconds the host sends a check of its table; a joined computer whose table differs (two players
     /// grabbed the same card at the same moment, a lost message) asks for the whole table, so tables never stay apart.</item>
@@ -68,11 +68,15 @@ namespace ConsoleCards.Presentation.Composition
     internal sealed partial class OnlinePlayPresenter
     {
         private const float PushDelaySeconds = 0.25f;
-        private const float PoseSeconds = 0.1f;
+        private const float PoseSeconds = 0.05f; // R5 (D12): 20 a second
         private const float CheckSeconds = 3f;
         private const float GapSeconds = 4f;
         private const float TableRequestRepeatSeconds = 6f;
         private const int MaxPoses = 32;
+        // R4 (doc 78): host → the computer that asked, in order with the host's commands: "that command was not run"
+        // (its id, a verdict code, the host's revision). The small answer to a refused request instead of the whole table.
+        private const byte MsgRefused = 35;
+        private const float RequestAnswerSeconds = 10f;
 
         private bool sharedTable;
         private bool applying;
@@ -97,10 +101,27 @@ namespace ConsoleCards.Presentation.Composition
         private int mismatches;
         private Action<AuthoritativeActionAcceptance> acceptanceHandler;
         private Action<object> localCommandHandler;
+        private Action<object> localRequestHandler; // R4
+        private Func<object, bool> predictsCheck; // R4
+        // R4, a joined computer: how far this table's revision is ahead of the host's for a known reason (a move made
+        // here that the host refused), and whether that has to be measured again at the next exact check.
+        private long revisionLead;
+        private bool leadRebase;
+        // R4 fix 5: the requests sent from here, oldest first, with the time each was sent. An answered one is dropped
+        // from the front when the timer looks (TickTable); only the oldest unanswered one is timed, so answers to other
+        // requests never hide a lost one.
+        private readonly List<CommandId> requestIds = new List<CommandId>(8);
+        private readonly List<float> requestTimes = new List<float>(8);
+        private int diagRevisionMismatches;
+        private int diagRequestsRefused;
         private Func<PlayerId, bool> playerCheck;
         private readonly TabletopObjectId[] poseIds = new TabletopObjectId[MaxPoses];
         private readonly Vector3[] posePositions = new Vector3[MaxPoses];
         private readonly Quaternion[] poseRotations = new Quaternion[MaxPoses];
+        private readonly Vector3[] poseVelocities = new Vector3[MaxPoses]; // R5: pose message v2
+        private readonly PlayerId[] poseControllers = new PlayerId[MaxPoses]; // review W1: whose piece each pose is
+        private uint poseSequence; // R5: this computer's pose messages, numbered
+        private int poseTicks;
         private static readonly System.Random SeedRandom = new System.Random();
 
         // P-CAM: the guest came from the room to a new game's table; the opening camera move plays once it is here.
@@ -139,7 +160,22 @@ namespace ConsoleCards.Presentation.Composition
                 door.LocalCommandAccepted += localCommandHandler;
             }
 
+            // R4 (doc 78, "one writer for rules"): a joined computer runs at once only what moves a piece; every other
+            // command it makes is a request to the host. The host (and offline) run everything, as before.
+            if (localRequestHandler == null)
+            {
+                localRequestHandler = OnLocalRequest;
+                door.LocalCommandRequested += localRequestHandler;
+            }
+
+            if (predictsCheck == null) predictsCheck = PredictsHere;
+            door.PredictsLocally = asHost ? null : predictsCheck;
+            revisionLead = 0L;
+            leadRebase = false;
             door.ForgetAppliedCommands();
+            host.TrapFloorGame?.ForgetRequestTails(); // R4 fix 3: nothing asked in an earlier session is still waited for
+            requestIds.Clear(); // R4 fix 5
+            requestTimes.Clear();
             awaitingHostDice.Clear(); // AUTH-DICE
             dirty = false;
             matchReplaced = false;
@@ -158,8 +194,11 @@ namespace ConsoleCards.Presentation.Composition
             {
                 door.Mode = TableReplicationMode.Offline;
                 door.IsLocalPlayer = null;
+                door.PredictsLocally = null; // R4
                 door.ForgetAppliedCommands();
             }
+
+            host.TrapFloorGame?.ForgetRequestTails(); // R4 fix 3: the host will not answer any more
 
             if (trackedMatch != null && acceptanceHandler != null) trackedMatch.AuthoritativeActionAccepted -= acceptanceHandler;
             trackedMatch = null;
@@ -280,10 +319,16 @@ namespace ConsoleCards.Presentation.Composition
                 && host.activeSession.Selection.Kind == TabletopSessionKind.GameTemplate
                 && host.activeSession.Selection.GameTemplateId.Equals(selection.GameTemplateId))
             {
-                BeginMessage(MsgDeal);
-                WriteGuid(selection.GameTemplateId.Value);
-                writer.Write(host.trapFloorNextFloorIndex);
-                SendToHost();
+                // R4 (doc 78): Trap Floor's next deal is asked with a command of the table's stream
+                // (TrapFloorDealNextCommand); another game keeps the deal message.
+                if (!host.TrapFloorGame.AskHostForNextDeal(host.trapFloorNextFloorIndex))
+                {
+                    BeginMessage(MsgDeal);
+                    WriteGuid(selection.GameTemplateId.Value);
+                    writer.Write(host.trapFloorNextFloorIndex);
+                    SendToHost();
+                }
+
                 host.ShowMessage("Asked the host to deal the table for everyone.");
             }
             else
@@ -412,6 +457,20 @@ namespace ConsoleCards.Presentation.Composition
                 }
 
                 if (awaitingTable && now - lastTableRequest > TableRequestRepeatSeconds) RequestTable("still waiting for the table", WholeTableCause.StillWaiting);
+                // R4: every request is answered (the command itself, a refusal, or a table). One left without an answer
+                // was lost: the host's table says what is true.
+                while (requestIds.Count > 0 && !Replicated.IsRequestPending(requestIds[0]))
+                {
+                    requestIds.RemoveAt(0); // answered (its command, a refusal or a whole table)
+                    requestTimes.RemoveAt(0);
+                }
+
+                if (!awaitingTable && requestIds.Count > 0 && now - requestTimes[0] > RequestAnswerSeconds)
+                {
+                    for (int i = 0; i < requestTimes.Count; i++) requestTimes[i] = now; // asked once; again only after another wait
+                    Debug.LogWarning($"[Online] {Replicated.PendingRequestCount} request(s) made here got no answer from the host in {RequestAnswerSeconds:0} s.");
+                    RequestTable("a request got no answer", WholeTableCause.RequestUnanswered);
+                }
             }
             else
             {
@@ -441,10 +500,14 @@ namespace ConsoleCards.Presentation.Composition
 
             if (now >= nextPoseAt)
             {
-                nextPoseAt = now + PoseSeconds;
+                // R5 (D12): twenty a second on average (the next time is counted from the last one, not from this frame).
+                nextPoseAt = now - nextPoseAt > PoseSeconds ? now + PoseSeconds : nextPoseAt + PoseSeconds;
                 SendPoses();
-                SendHeldCard(); // LIVE-HELD: a card held out of a deck, hand or Console
-                SendHand(); // HANDS-1: where this player's pointer is
+                if ((poseTicks++ & 1) == 0) // the two below keep their ten a second
+                {
+                    SendHeldCard(); // LIVE-HELD: a card held out of a deck, hand or Console
+                    SendHand(); // HANDS-1: where this player's pointer is
+                }
             }
 
             if (hosting && now >= nextCheckAt)
@@ -498,6 +561,15 @@ namespace ConsoleCards.Presentation.Composition
         {
             CensusDirty(callerFile, callerLine, censusKind); // N1 (test builds with netdiag.txt only)
             if (!sharedTable || applying || dirty) return;
+            if (!hosting)
+            {
+                // R4 (doc 78, "guests never push whole tables"): a joined computer has nothing to send for a change made
+                // outside the command door; the host is the only writer of the rules. If such a change did happen here,
+                // the exact check after the host's next command finds it and the host's table sets this one right.
+                if (host.matchState != null) lastRevision = host.matchState.Revision;
+                return;
+            }
+
             dirty = true;
             dirtyAt = Time.unscaledTime;
         }
@@ -507,8 +579,7 @@ namespace ConsoleCards.Presentation.Composition
             if (host.matchState == null) return;
             census.DirtyCycleEnded(); // N1
             if (hosting) syncedMarks = host.TableMarks; // N2a: every joined computer gets these drawings with it
-            if (hosting) BroadcastTable(null, cause);
-            else if (!awaitingTable) PushTableToHost(cause);
+            if (hosting) BroadcastTable(null, cause); // R4: a joined computer never sends its table
             lastRevision = host.matchState.Revision;
         }
 
@@ -539,7 +610,7 @@ namespace ConsoleCards.Presentation.Composition
 
             if (hosting)
             {
-                BeginOrdered(MsgCommand);
+                BeginHostCommand(Replicated.HandingOnLast && !Replicated.InsideCommand);
                 writer.Write(payload);
                 BroadcastPrepared(null);
             }
@@ -556,6 +627,133 @@ namespace ConsoleCards.Presentation.Composition
                 DiagCommandSent(command); // NET-DIAG
                 SendOrderedToHost(MsgCommand, payload);
             }
+        }
+
+        // R4: a host command's message: its number, then the host's revision after it when every computer that replayed
+        // the same commands has that revision too (-1: not known for this one), then the command.
+        private void BeginHostCommand(bool exactRevision)
+        {
+            BeginOrdered(MsgCommand);
+            writer.Write(exactRevision && !dirty && host.matchState != null ? host.matchState.Revision : -1L); // fix 10: not while a whole table waits to go out
+        }
+
+        /// <summary>
+        /// R4 (doc 78): what a joined computer still runs on its own table at once, before the host has seen it: the
+        /// table's own handling of pieces (dragging and throwing a piece, a card moved, turned or drawn, the table
+        /// tools; the host checks each as before). While the host's table is being put here everything runs here (the
+        /// table's own set-up). A game's rule command is a request: it is not run here.
+        /// </summary>
+        private bool PredictsHere(object command) => applying || !IsRuleCommand(command);
+
+        private static readonly Dictionary<Type, bool> ruleCommandTypes = new Dictionary<Type, bool>(64);
+
+        /// <summary>
+        /// R4: a game's rule command (every command a game cartridge defines: its namespace is under
+        /// ConsoleCards.Games). The answer is kept per type, so asking allocates nothing after the first time.
+        /// </summary>
+        internal static bool IsRuleCommand(object command)
+        {
+            if (command == null) return false;
+            Type type = command.GetType();
+            if (ruleCommandTypes.TryGetValue(type, out bool rule)) return rule;
+            string space = type.Namespace;
+            rule = space != null && space.StartsWith("ConsoleCards.Games.", StringComparison.Ordinal);
+            ruleCommandTypes[type] = rule;
+            return rule;
+        }
+
+        // R4: a command made here that this table does not run itself: sent to the host, in order with the others.
+        private void OnLocalRequest(object command)
+        {
+            CommandId id = Replicated.ContextOf(command).Id;
+            if (!sharedTable || hosting || session == null)
+            {
+                Replicated.TakeRefusal(id);
+                return;
+            }
+
+            byte[] payload;
+            try
+            {
+                payload = TableWire.Write(command, false);
+            }
+            catch (Exception exception)
+            {
+                Debug.LogWarning($"[Online] {command.GetType().Name} could not be sent to the host ({exception.Message}); nothing was changed.");
+                Replicated.TakeRefusal(id);
+                return;
+            }
+
+            requestIds.Add(id); // R4 fix 5: timed from now until it is answered (before the send: a failed send is timed too)
+            requestTimes.Add(Time.unscaledTime);
+            DiagCommandSent(command); // NET-DIAG
+            SendOrderedToHost(MsgCommand, payload);
+        }
+
+        // R4: host → the computer that asked: its command was not run (no whole table: nothing changed on its table).
+        private void SendRefused(Member member, object command, byte verdict)
+        {
+            if (member == null || !member.Connected || member.Connection < 0) return;
+            CommandId id = Replicated.ContextOf(command).Id;
+            if (id.IsEmpty) return;
+            BeginOrdered(MsgRefused);
+            WriteGuid(id.Value);
+            writer.Write(verdict);
+            writer.Write(!dirty && host.matchState != null ? host.matchState.Revision : -1L); // no exact revision while a whole table waits
+            SendPrepared(member);
+        }
+
+        // R4: verdict codes of MsgRefused (diagnostics only; the notice says it in words).
+        private const byte RefusedByPolicy = 1;
+        private const byte RefusedByTable = 2;
+
+        private void ClientRefused(byte[] message)
+        {
+            if (!sharedTable || hosting || message.Length < 9 + 16 + 1 + 8) return;
+            BinaryReader reader = Reader(message);
+            reader.ReadBytes(9);
+            CommandId id = new CommandId(ReadGuid(reader));
+            byte verdict = reader.ReadByte();
+            long hostRevision = reader.ReadInt64();
+            if (awaitingTable) return; // the whole table that is coming answers everything
+            int kind = Replicated.TakeRefusal(id);
+            DiagCommandDropped(id); // NET-DIAG
+            if (kind == 0) return;
+            diagRequestsRefused++;
+            if (kind == 2)
+            {
+                // A move this table made at once and the host did not: this table is one change ahead until the host's
+                // record of the piece (or its table) has set it right. The exact check measures from there.
+                leadRebase = true;
+                return;
+            }
+
+            Debug.Log($"[Online] The host did not run a request made here ({(verdict == RefusedByPolicy ? "refused by its checks" : "it did not fit its table")}); nothing changed on this table.");
+            host.TrapFloorGame.RefreshAfterRefusedRequest();
+            CheckHostRevision(hostRevision, "a refused request");
+        }
+
+        // R4 (doc 78, the exact check): after a command from the host, with nothing made here still unconfirmed, this
+        // table has run the same commands as the host's and so has the same revision. The first difference asks for
+        // the whole table. False when it asked.
+        private bool CheckHostRevision(long hostRevision, string after)
+        {
+            if (hostRevision < 0L || hosting || !sharedTable || awaitingTable || applying || host.matchState == null
+                || waitingForContent != null || Replicated.UnconfirmedCount > 0)
+                return true;
+            long here = host.matchState.Revision;
+            if (leadRebase)
+            {
+                leadRebase = false;
+                revisionLead = here - hostRevision;
+                return true;
+            }
+
+            if (here - revisionLead == hostRevision) return true;
+            diagRevisionMismatches++;
+            Debug.LogWarning($"[Online] After {after} this table is at change {here - revisionLead}, the host's at {hostRevision}: asking for the host's table.");
+            RequestTable("this table's change count differed from the host's", WholeTableCause.RevisionMismatch);
+            return false;
         }
 
         // ---------- AUTH-DICE ----------
@@ -647,7 +845,16 @@ namespace ConsoleCards.Presentation.Composition
                 if (command is CommitPhysicalObjectCommand refusedHold)
                 {
                     ReturnRefusedHold(member, refusedHold);
+                    SendRefused(member, command, RefusedByPolicy); // R4: it stops counting as unconfirmed there
                     if (SendPieceCorrection(member, refusedHold.ObjectId)) return;
+                }
+
+                // R4 (doc 78): a refused request changed nothing on the sender's table: the small answer (and the notice
+                // above), no whole table. A refused move the sender made at once is set right as before.
+                if (IsRuleCommand(command))
+                {
+                    SendRefused(member, command, RefusedByPolicy);
+                    return;
                 }
 
                 if (refusalReconciliation.SendsTable(member.Player, command, Time.unscaledTime)) SendTable(member, WholeTableCause.CommandRefused);
@@ -656,13 +863,12 @@ namespace ConsoleCards.Presentation.Composition
 
             // AUTH-DICE (owner, 2026-11-06): in Full, a die a rule reads gets the host's own result; the command that is
             // run and sent on (to the thrower too, which turns its die to match) carries it.
-            byte[] rewrittenPayload = null;
             if (command is CommitPhysicalObjectCommand thrown
                 && host.TrapFloorGame.TryHostRulesDie(thrown, out CommitPhysicalObjectCommand hostResult))
             {
                 try
                 {
-                    rewrittenPayload = TableWire.Write(hostResult, false);
+                    TableWire.Write(hostResult, false); // it must be writable: it is sent on below (OnLocalCommand)
                     command = hostResult;
                 }
                 catch (Exception exception)
@@ -679,18 +885,21 @@ namespace ConsoleCards.Presentation.Composition
                 ? host.matchState.GetObject(physicalCommit.ObjectId).PhysicalState
                 : null;
             ReplayOutcome outcome = ReplayOutcome.Unknown;
-            host.RunWithCardSlide(AbilityCardMovedBy(command), () => (outcome = Replicated.Replay(command)) == ReplayOutcome.Accepted);
+            // R2/R3 (doc 78, "rule chains on the host"): the host's replay collects the command and the follow-ups the
+            // game makes to it here (the forced move and landing after a Spring or Crane) and hands them to
+            // OnLocalCommand in order when it ends: that sends each one to everyone once, the sender too (it knows its
+            // own command and skips it). The message is no longer sent on by hand.
+            int nestedBefore = Replicated.NestedHostReplays;
+            host.RunWithCardSlide(AbilityCardMovedBy(command), () => (outcome = Replicated.ReplayAsHost(command)) == ReplayOutcome.Accepted);
+            if (Replicated.NestedHostReplays != nestedBefore) // review R1: never expected; the command was still sent on
+                Debug.LogError($"[Authority] {command.GetType().Name} from {member.Name} was replayed inside another command: it was sent on without its follow-ups.");
             host.TrapFloorGame.AnnounceOutChanges(outBefore);
             if (outcome == ReplayOutcome.Accepted && physicalCommit != null) // P8A: where a held piece rested before its hold
                 heldReturn.NoteAccepted(host.matchState, physicalCommit.ObjectId, physicalBefore, physicalCommit.State);
             switch (outcome)
             {
                 case ReplayOutcome.Accepted:
-                    BeginOrdered(MsgCommand);
-                    if (rewrittenPayload != null) writer.Write(rewrittenPayload);
-                    else writer.Write(message, 9, message.Length - 9);
-                    BroadcastPrepared(null); // the sender too: it knows its own and skips it (a host die result it takes)
-                    break;
+                    break; // sent on by OnLocalCommand (above), with its follow-ups after it
                 case ReplayOutcome.OtherTable:
                     break; // made on a table replaced since; the new one is already on its way to them
                 default:
@@ -698,11 +907,25 @@ namespace ConsoleCards.Presentation.Composition
                     if (physicalCommit != null) // P8A: one piece is set right with that piece alone
                     {
                         ReturnRefusedHold(member, physicalCommit);
+                        SendRefused(member, command, RefusedByTable); // R4: it stops counting as unconfirmed there
                         if (SendPieceCorrection(member, physicalCommit.ObjectId))
                         {
                             LogReplayRefused(command, outcome, $"sending {member.Name} the host's record of that piece");
                             break;
                         }
+                    }
+                    else if (IsRuleCommand(command))
+                    {
+                        // R4 (doc 78): a request the host's table did not take changed nothing on the sender's table:
+                        // the small answer and a notice, no whole table.
+                        LogReplayRefused(command, outcome, $"telling {member.Name} it was not done (no whole table: a request)");
+                        SendRefused(member, command, RefusedByTable);
+                        string notDone = host.TrapFloorGame.RefusedRequestText(command)
+                            ?? "That could not be done: the host's table did not allow it.";
+                        if (!(lastNotice.TryGetValue(member.Player, out var told) && told.Text == notDone && Time.unscaledTime - told.At < 3f))
+                            SendNotice(member, notDone);
+                        lastNotice[member.Player] = (notDone, Time.unscaledTime);
+                        break;
                     }
 
                     bool sendTable = refusalReconciliation.SendsTable(member.Player, command, Time.unscaledTime); // P8A
@@ -749,6 +972,7 @@ namespace ConsoleCards.Presentation.Composition
             }
 
             BeginOrdered(MsgPiece);
+            writer.Write(host.matchState.Revision); // R4: the exact check measures from here
             writer.Write(payload);
             SendPrepared(member);
             pieceCorrectionsSent++;
@@ -761,8 +985,9 @@ namespace ConsoleCards.Presentation.Composition
         // Guest: the host refused a move of this piece made here; its record is the host's again. No rebuild.
         private void ClientPiece(byte[] message)
         {
-            if (!sharedTable || awaitingTable || host.matchState == null) return;
-            object read = TableWire.Read(message, 9, message.Length - 9, false);
+            if (!sharedTable || awaitingTable || host.matchState == null || message.Length < 17) return;
+            leadRebase = true; // R4: a move made here was refused; this table's lead is measured again at the next check
+            object read = TableWire.Read(message, 17, message.Length - 17, false);
             if (!(read is PieceCorrection correction) || !correction.ApplyTo(host.matchState))
             {
                 RequestTable("a piece the host set right is not loose here", WholeTableCause.PieceMissing);
@@ -793,7 +1018,7 @@ namespace ConsoleCards.Presentation.Composition
             if (!held)
             {
                 byte[] settled = TableWire.Write(putBack, false);
-                BeginOrdered(MsgCommand);
+                BeginHostCommand(false); // R4: the refused sender does not get it, so no exact revision goes with it
                 writer.Write(settled);
                 BroadcastPrepared(member);
                 Debug.Log($"[Authority] {member.Name}'s piece rolled on to a refused place: stopped where the host last accepted it, on every computer.");
@@ -802,7 +1027,7 @@ namespace ConsoleCards.Presentation.Composition
 
             heldReturn.NoteReturned(refused.ObjectId);
             byte[] payload = TableWire.Write(putBack, false);
-            BeginOrdered(MsgCommand);
+            BeginHostCommand(false); // R4: as above
             writer.Write(payload);
             BroadcastPrepared(member); // every other computer; the refused sender gets the host's record of the piece
             string kind = host.matchState.GetObject(refused.ObjectId).Kind.ToString();
@@ -843,20 +1068,33 @@ namespace ConsoleCards.Presentation.Composition
 
         private void ClientCommand(byte[] message)
         {
-            if (!sharedTable || awaitingTable) return;
-            object command = TableWire.Read(message, 9, message.Length - 9, false);
+            if (!sharedTable || awaitingTable || message.Length < 17) return;
+            long hostRevision = BitConverter.ToInt64(message, 9); // R4: the host's revision after it (-1: not given)
+            object command = TableWire.Read(message, 17, message.Length - 17, false);
             List<PlayerId> outBefore = host.TrapFloorGame.OutPlayersNow(); // NOTICE-REMOTE
             ReplayOutcome outcome = ReplayOutcome.Unknown;
             host.RunWithCardSlide(AbilityCardMovedBy(command), () => (outcome = Replicated.Replay(command)) == ReplayOutcome.Accepted);
             host.TrapFloorGame.AnnounceOutChanges(outBefore);
             if (outcome == ReplayOutcome.AlreadyApplied) DiagCommandConfirmed(command); // NET-DIAG
+            if (outcome == ReplayOutcome.Accepted && Replicated.LastReplayWasOwnRequest)
+            {
+                DiagCommandConfirmed(command); // R4: this computer's own request came back and was run here now
+            }
+
+            // R4: what the player's own action goes on to do on this screen once its command is the table's (the part
+            // that ran right after the command when it was run here at once).
+            if (outcome == ReplayOutcome.Accepted) host.TrapFloorGame.RunRequestTails();
             if (outcome == ReplayOutcome.AlreadyApplied && command is CommitPhysicalObjectCommand own)
                 TakeHostDieResult(own); // AUTH-DICE: our own throw came back; a rules die shows the host's result
             if (outcome == ReplayOutcome.Rejected || outcome == ReplayOutcome.Unknown)
             {
                 LogReplayRefused(command, outcome, "asking the host for the whole table");
                 RequestTable("a change from the host did not fit this table", WholeTableCause.ReplayFailed);
+                return;
             }
+
+            if (outcome == ReplayOutcome.Accepted || outcome == ReplayOutcome.AlreadyApplied)
+                CheckHostRevision(hostRevision, "a command from the host"); // R4: the exact check
         }
 
         // P8A STAGE-A PHY-5 (owner, 2026-11-13): a replayed command that did not fit says what it was and why, before the
@@ -907,6 +1145,7 @@ namespace ConsoleCards.Presentation.Composition
         private byte[] TablePayload()
         {
             if (host.activeSession == null || host.matchState == null) return null;
+            long timed = DiagStart(); // R1 (doc 78): how long packing a whole table takes on this computer
             try
             {
                 // M1a filtering (owner, 2026-11-05): a payment in progress names cards chosen from a Hand. No other
@@ -921,6 +1160,10 @@ namespace ConsoleCards.Presentation.Composition
             {
                 Debug.LogError($"[Online] The table could not be packed to send: {exception}");
                 return null;
+            }
+            finally
+            {
+                DiagEnd(timed, "packing a whole table");
             }
         }
 
@@ -1009,109 +1252,14 @@ namespace ConsoleCards.Presentation.Composition
 
         private bool resetReadyAfterTable;
 
-        private void PushTableToHost(WholeTableCause cause)
-        {
-            byte[] payload = TablePayload();
-            if (payload == null) return;
-            DiagTableOut(payload.Length, true, cause); // NET-DIAG
-            SendOrderedToHost(MsgTable, payload);
-        }
-
-        // A joined computer's table (after a game step it made): the host takes it and sends it to the others.
+        // R4 (doc 78, "guests never push whole tables"): a joined computer no longer sends its table, and the host
+        // takes none. A table that still arrives from a joined computer (an older copy cannot join: the protocol
+        // number differs) changes nothing here; the sender's table is set right with the host's.
         private void HostPush(Member member, byte[] message)
         {
-            if (!sharedTable) return;
-            if (member == null || member.Player == Guid.Empty)
-            {
-                // AUTH-1 (authority audit, 2026-11-05): a computer that only watches never replaces the table.
-                if (member != null) SendTable(member, WholeTableCause.PushRejected);
-                return;
-            }
-
-            OnlineTablePacket packet = TableWire.Read(message, 9, message.Length - 9, true) as OnlineTablePacket;
-            if (packet == null || packet.Setup == null) return;
-            if (host.matchState == null || packet.Setup.MatchId != host.matchState.Id.Value)
-            {
-                SendTable(member, WholeTableCause.PushRejected); // made on an older table
-                return;
-            }
-
-            DiagTableIn(message.Length); // M0 NET-DIAG: a guest's push counts as a table in on the host too
-            int ignored = KeepHostPieces(packet, member); // AUTH-PUSH
-            if (ApplyPacket(packet))
-            {
-                BroadcastTable(member, WholeTableCause.PushRelay);
-                if (ignored > 0) SendTable(member, WholeTableCause.PieceRestore); // its pieces are set back to the host's
-            }
-            else
-            {
-                SendTable(member, WholeTableCause.PushRejected);
-            }
-        }
-
-        // AUTH-PUSH (2026-11-06): pieces and piles change only through commands the host checked. A joined computer's
-        // pushed table brings only the game's rules state (turns, eliminations, Keys, statuses) and drawings; its pieces
-        // and piles are replaced by the host's own before it is applied. Returns how many it tried to change.
-        private int KeepHostPieces(OnlineTablePacket packet, Member member)
-        {
-            if (packet.Snapshot == null || host.matchState == null) return 0;
-            int changes = 0;
-            try
-            {
-                MatchState mine = GameTemplateInitialSnapshot.Capture(host.matchState).Restore(Math.Max(1L, host.matchState.Revision));
-                MatchState theirs = packet.Snapshot.Match.Restore(Math.Max(1L, packet.Setup.Revision));
-                List<string> notes = new List<string>(4);
-                changes = TablePushGuard.CountPieceChanges(mine, theirs, notes);
-                if (changes > 0)
-                {
-                    Debug.Log($"[Authority] A table pushed by {member.Name} changed {changes} piece(s) or pile(s) outside the host-checked "
-                        + $"commands ({string.Join("; ", notes)}); the host's pieces were kept.");
-                }
-            }
-            catch (Exception exception)
-            {
-                Debug.LogWarning($"[Authority] A pushed table could not be compared ({exception.Message}); the host's pieces were kept.");
-            }
-
-            int rulesRefused = 0;
-            ICartridgeUndoState rules = KeepHostRules(packet.Snapshot.GameState, member, ref rulesRefused); // AUTH-RULES
-            packet.Snapshot = SessionUndoSnapshot.Capture(
-                host.matchState,
-                rules,
-                null,
-                host.TableMarks); // N2a: drawings come only as checked changes (MsgMarks); a push never replaces them
-            packet.Setup.Revision = Math.Max(host.matchState.Revision, packet.Setup.Revision);
-            return changes + rulesRefused;
-        }
-
-        // AUTH-RULES-2 (owner, 2026-11-06): the game's rules state in a pushed table is never taken. Every rules step comes
-        // as a command the host replayed (AUTH-EFFECTS), so the host's own state already holds it; a push that differs is
-        // logged and the sender is set right (TrapFloorRulesPushGuard).
-        private ICartridgeUndoState KeepHostRules(ICartridgeUndoState pushed, Member member, ref int refusedCount)
-        {
-            if (host.trapFloorTemplate == null) return pushed; // another game: no rules state of Trap Floor's
-            List<string> refused = new List<string>(4);
-            ICartridgeUndoState merged;
-            try
-            {
-                merged = host.TrapFloorGame.HostMergePushedRules(pushed, new PlayerId(member.Player), refused);
-            }
-            catch (Exception exception)
-            {
-                Debug.LogWarning($"[Authority] A pushed rules state could not be checked ({exception.Message}); the host's was kept.");
-                refusedCount++;
-                return host.TrapFloorGame.CaptureUndoState();
-            }
-
-            if (merged == null) return pushed;
-            if (refused.Count > 0)
-            {
-                refusedCount += refused.Count;
-                Debug.Log($"[Authority] A table pushed by {member.Name} tried to change rules state the host does not take from a push "
-                    + $"({string.Join("; ", refused)}); the host's values were kept.");
-            }
-
-            return merged;
+            if (!sharedTable || member == null) return;
+            Debug.LogWarning($"[Authority] Refused a whole table from {member.Name}: only the host's table is sent.");
+            SendTable(member, WholeTableCause.PushRejected);
         }
 
         private void ClientTable(byte[] message)
@@ -1147,6 +1295,19 @@ namespace ConsoleCards.Presentation.Composition
 
         // Puts another computer's table here: dealt again when it is another table, then shown as it is now.
         private bool ApplyPacket(OnlineTablePacket packet)
+        {
+            long timed = DiagStart(); // R1 (doc 78): how long putting a whole table on this computer takes
+            try
+            {
+                return ApplyPacketTimed(packet);
+            }
+            finally
+            {
+                DiagEnd(timed, "putting a whole table on this computer");
+            }
+        }
+
+        private bool ApplyPacketTimed(OnlineTablePacket packet)
         {
             OnlineTableSetup setup = packet.Setup;
             if (setup == null || packet.Snapshot == null) return false;
@@ -1207,6 +1368,10 @@ namespace ConsoleCards.Presentation.Composition
             }
 
             Replicated.ForgetAppliedCommands();
+            host.TrapFloorGame.ForgetRequestTails(); // R4: the whole table answers everything asked before it
+            if (ok && !hosting) host.TrapFloorGame.MirrorTurnFieldsAfterHostTable(); // R4 fix 3
+            revisionLead = 0L; // R4: the host's table, the host's revision
+            leadRebase = false;
             DiagTableApplyEnd(ok); // M0 NET-DIAG
             awaitingHostDice.Clear(); // AUTH-DICE: the table now holds the host's results
             dirty = false;
@@ -1379,10 +1544,14 @@ namespace ConsoleCards.Presentation.Composition
         private void SendChecks()
         {
             if (host.matchState == null || !AnyClientConnected(null)) return;
+            // R4 fix 10: a whole table is about to go out (a change made outside the command door): a check now would
+            // name a revision the joined tables cannot have yet, and each would ask for a second table.
+            if (dirty) return;
             ulong hash = TableHash();
             BeginOrdered(MsgCheck);
             WriteGuid(host.matchState.Id.Value);
             writer.Write(hash);
+            writer.Write(host.matchState.Revision); // R4
             BroadcastPrepared(null);
         }
 
@@ -1392,6 +1561,7 @@ namespace ConsoleCards.Presentation.Composition
             reader.ReadBytes(9);
             Guid match = ReadGuid(reader);
             ulong hash = reader.ReadUInt64();
+            long hostRevision = message.Length >= 9 + 16 + 8 + 8 ? reader.ReadInt64() : -1L; // R4
             if (awaitingTable || dirty || applying || Replicated.UnconfirmedCount > 0 || waitingForContent != null || !sharedTable)
             {
                 mismatches = 0;
@@ -1411,24 +1581,26 @@ namespace ConsoleCards.Presentation.Composition
                 return;
             }
 
-            if (TableHash() == hash)
-            {
-                mismatches = 0;
-                return;
-            }
-
+            // R4 (doc 78): with one writer for the rules, the first difference is a real one (the check is in order with
+        // the host's commands and nothing made here is unconfirmed): the revision first, then the table and the game's
+        // rules state (pending decisions included: GameStateHash).
+            mismatches = 0;
+            if (!CheckHostRevision(hostRevision, "the host's table check")) return;
+            if (TableHash() == hash) return;
             diagHashMismatches++; // NET-DIAG
-            if (++mismatches >= 2)
-            {
-                mismatches = 0;
-                RequestTable("this table differed from the host's", WholeTableCause.HashMismatch);
-            }
+            RequestTable("this table differed from the host's", WholeTableCause.HashMismatch);
         }
 
         // AUTH-5 (authority audit, 2026-11-05): the check also covers the game's public state (Trap Floor: whose turn,
         // the phase, who is out, collapsed tiles, keys, floor won or lost), so tables whose turn went apart are
         // noticed and sent again. Nothing private is in it.
-        private ulong TableHash() => MatchHash(host.matchState) + (host.GameStateHash() * 41UL);
+        private ulong TableHash()
+        {
+            long timed = DiagStart(); // R1 (doc 78)
+            ulong hash = MatchHash(host.matchState) + (host.GameStateHash() * 41UL);
+            DiagEnd(timed, "the table check's hash");
+            return hash;
+        }
 
         // The table's state as one number, whatever order its parts were added in on each computer.
         // P8A STAGE-A PHY-3: the same record hash the regression tests compare (Runtime TableStateHash).
@@ -1436,29 +1608,29 @@ namespace ConsoleCards.Presentation.Composition
 
         // ---------- pieces in a hand ----------
 
+        // R5 (D12), pose message v2: type, the sender's message number (uint), the sender's clock in milliseconds when
+        // the poses were read (uint), how many (byte), then per piece: id (16 bytes), the player who moves it (16
+        // bytes), position (3 floats), rotation (4 floats), linear velocity (3 floats). The number and the clock are
+        // those of the computer that moves the pieces; the host passes them on unchanged. An older build reads another
+        // layout: Protocol was raised with it.
+        // Review W1: the player is what a receiver matches against the piece's controller, so a pose of the player who
+        // moved the piece BEFORE never enters the new controller's stream. From a guest the host does not believe the
+        // written player: it writes the player of the connection the pose came on (the pose was checked against it).
+        private const int PoseHeadBytes = 10;
+        private const int PoseEntryBytes = 72;
+        private const int PoseNumbersAt = 32; // in an entry, after the two ids
+
+        // Review R1: a followed piece the host has heard nothing of for this long is taken over by the host.
+        private const double SilentControllerSeconds = 3d;
+
         private void SendPoses()
         {
             LocalPhysicalObjectAuthority physics = host.physicalAuthority;
             if (physics == null) return;
-            int count = physics.CopyHeldPoses(poseIds, posePositions, poseRotations);
+            if (hosting) HostSettleSilentPiece(physics); // review R1
+            int count = physics.CopyStreamedPoses(poseIds, poseControllers, posePositions, poseRotations, poseVelocities);
             if (count == 0) return;
-            BeginMessage(MsgPoses);
-            writer.Write((byte)count);
-            for (int i = 0; i < count; i++)
-            {
-                WriteGuid(poseIds[i].Value);
-                Vector3 p = posePositions[i];
-                Quaternion r = poseRotations[i];
-                writer.Write(p.x);
-                writer.Write(p.y);
-                writer.Write(p.z);
-                writer.Write(r.x);
-                writer.Write(r.y);
-                writer.Write(r.z);
-                writer.Write(r.w);
-            }
-
-            Flush();
+            WritePoses(++poseSequence, PoseClockMs(), count, poseIds, poseControllers, posePositions, poseRotations, poseVelocities);
             if (!hosting)
             {
                 session.SendToHost(outStream.GetBuffer(), 0, (int)outStream.Length);
@@ -1474,6 +1646,121 @@ namespace ConsoleCards.Presentation.Composition
             }
         }
 
+        // The clock a pose is stamped with: the time of the physics step the bodies were last moved in.
+        private static uint PoseClockMs() => unchecked((uint)(long)(Time.fixedUnscaledTimeAsDouble * 1000d));
+
+        private void WritePoses(uint sequence, uint clockMs, int count, TabletopObjectId[] ids, PlayerId[] controllers,
+            Vector3[] positions, Quaternion[] rotations, Vector3[] velocities)
+        {
+            BeginMessage(MsgPoses);
+            writer.Write(sequence);
+            writer.Write(clockMs);
+            writer.Write((byte)count);
+            for (int i = 0; i < count; i++)
+            {
+                WriteGuid(ids[i].Value);
+                WriteGuid(controllers[i].Value);
+                Vector3 p = positions[i];
+                Quaternion r = rotations[i];
+                Vector3 v = velocities[i];
+                writer.Write(p.x);
+                writer.Write(p.y);
+                writer.Write(p.z);
+                writer.Write(r.x);
+                writer.Write(r.y);
+                writer.Write(r.z);
+                writer.Write(r.w);
+                writer.Write(v.x);
+                writer.Write(v.y);
+                writer.Write(v.z);
+            }
+
+            Flush();
+        }
+
+        // Reads a pose message's head without allocating. False: too short to be one. The count is cut to what the
+        // message really holds, so a cut-off message gives the whole poses it has and no more.
+        private static bool ReadPoseHead(byte[] data, out uint sequence, out uint clockMs, out int count, out bool cutOff)
+        {
+            sequence = clockMs = 0u;
+            count = 0;
+            cutOff = false;
+            if (data == null || data.Length < PoseHeadBytes) return false;
+            sequence = BitConverter.ToUInt32(data, 1);
+            clockMs = BitConverter.ToUInt32(data, 5);
+            int said = Math.Min((int)data[9], MaxPoses);
+            count = Math.Min(said, (data.Length - PoseHeadBytes) / PoseEntryBytes);
+            cutOff = count < said;
+            return true;
+        }
+
+        private static float PoseFloat(byte[] data, int entry, int index) =>
+            BitConverter.ToSingle(data, PoseHeadBytes + (entry * PoseEntryBytes) + PoseNumbersAt + (index * 4));
+
+        private static PlayerId PoseController(byte[] data, int entry) =>
+            new PlayerId(new Guid(new ReadOnlySpan<byte>(data, PoseHeadBytes + (entry * PoseEntryBytes) + 16, 16)));
+
+        // Review R1 (host). The simplest rule that always ends: the HOST alone resolves a piece whose player's computer
+        // went silent (left, lost its connection, or is stuck): no pose and no accepted state for it for
+        // SilentControllerSeconds. A piece in a hand streams twenty poses a second even when held still, and a flying
+        // one adds a checkpoint every quarter second, so that silence means nobody is moving it.
+        //   1. Still held on the host's table: the hold is ended in the holder's name (the only player the table lets
+        //      end a hold; the same door HeldReturnPolicy's put-back uses), as a Dynamic state where the host shows it,
+        //      sent to every computer.
+        //   2. The host's own player then takes it there with no speed (an ordinary commit of the host, no Undo step).
+        //      From then on it is the host's piece: it falls under the host's physics, the host streams it, and the
+        //      host's usual settle commits its rest. Every other computer follows the host's poses and eases onto
+        //      that rest; the follow of the silent player ends when the host's state arrives.
+        // A guest never starts simulating another player's piece by itself: it would be a second physics owner, and
+        // the host's rest comes within a few seconds anyway. (When the room is gone and play goes on offline, every
+        // piece is this computer's: PhysicalLooseObject.Tick applies it as its own.) One piece per call.
+        private void HostSettleSilentPiece(LocalPhysicalObjectAuthority physics)
+        {
+            MatchState match = host.matchState;
+            if (match == null || !sharedTable || applying || Replicated.InsideCommand) return;
+            if (!physics.TryFindSilentRemote(SilentControllerSeconds, out TabletopObjectId id, out PlayerId controller)) return;
+            if (controller.IsEmpty || !match.ContainsObject(id)) return;
+            TabletopObjectState piece = match.GetObject(id);
+            PhysicalObjectState state = piece.PhysicalState;
+            if (state == null || !piece.ContainerId.IsEmpty) return;
+            if (state.Mode == PhysicalObjectMode.Held && state.ControllingPlayerId == controller)
+            {
+                CommitPhysicalObjectCommand letGo = new CommitPhysicalObjectCommand(
+                    new CommandContext(CommandId.New(), match.Id, controller, match.Revision),
+                    id,
+                    new PhysicalObjectState(state.Position, state.Rotation, default, default, PhysicalObjectMode.Dynamic, controller),
+                    piece.PhysicalRevision);
+                if (Replicated.Replay(letGo) != ReplayOutcome.Accepted)
+                {
+                    NoteSilentPiece(id, "its hold could not be ended here (" + Replicated.LastReplayRefusal + ")");
+                    return;
+                }
+
+                byte[] payload = TableWire.Write(letGo, false);
+                BeginHostCommand(false); // R4 wire: a host command carries the revision field (-1: the take-over follows at once)
+                writer.Write(payload);
+                BroadcastPrepared(null);
+            }
+
+            bool taken = physics.TakeOverSilentRemote(id);
+            NoteSilentPiece(id, taken
+                ? "the host took it where it was shown; it falls and rests under the host's physics"
+                : "the host's table refused the host's take-over; tried again while it stays silent");
+        }
+
+        private float silentPieceLogAt = -1f;
+
+        private void NoteSilentPiece(TabletopObjectId id, string what)
+        {
+            if (Time.unscaledTime < silentPieceLogAt) return;
+            silentPieceLogAt = Time.unscaledTime + 2f;
+            Debug.Log($"[Authority] R5: nothing came for a moving piece ({id.Value.ToString("N").Substring(24)}) for "
+                + $"{SilentControllerSeconds:0} s, its player's computer is gone or stuck: {what}.");
+        }
+
+        private static TabletopObjectId PoseId(byte[] data, int entry) =>
+            new TabletopObjectId(new Guid(new ReadOnlySpan<byte>(data, PoseHeadBytes + (entry * PoseEntryBytes), 16)));
+
         private void RefuseFromWatcher(Member member, byte type)
         {
             refusedFromWatchers++;
@@ -1488,15 +1775,13 @@ namespace ConsoleCards.Presentation.Composition
             LocalPhysicalObjectAuthority physics = host.physicalAuthority;
             if (physics == null || !sharedTable || applying) return;
             DiagPoses(Time.unscaledTime); // NET-DIAG
-            BinaryReader reader = Reader(message);
-            reader.ReadByte();
-            int count = Math.Min((int)reader.ReadByte(), MaxPoses);
+            if (!ReadPoseHead(message, out uint sequence, out uint clockMs, out int count, out _)) return;
             for (int i = 0; i < count; i++)
             {
-                TabletopObjectId id = new TabletopObjectId(ReadGuid(reader));
-                Vector3 position = new Vector3(reader.ReadSingle(), reader.ReadSingle(), reader.ReadSingle());
-                Quaternion rotation = new Quaternion(reader.ReadSingle(), reader.ReadSingle(), reader.ReadSingle(), reader.ReadSingle());
-                physics.FollowRemote(id, position, rotation);
+                Vector3 position = new Vector3(PoseFloat(message, i, 0), PoseFloat(message, i, 1), PoseFloat(message, i, 2));
+                Quaternion rotation = new Quaternion(PoseFloat(message, i, 3), PoseFloat(message, i, 4), PoseFloat(message, i, 5), PoseFloat(message, i, 6));
+                Vector3 velocity = new Vector3(PoseFloat(message, i, 7), PoseFloat(message, i, 8), PoseFloat(message, i, 9));
+                physics.FollowRemote(PoseId(message, i), PoseController(message, i), sequence, clockMs, position, rotation, velocity);
             }
         }
 
@@ -1508,6 +1793,15 @@ namespace ConsoleCards.Presentation.Composition
         private readonly TabletopObjectId[] relayIds = new TabletopObjectId[MaxPoses];
         private readonly Vector3[] relayPositions = new Vector3[MaxPoses];
         private readonly Quaternion[] relayRotations = new Quaternion[MaxPoses];
+        private readonly Vector3[] relayVelocities = new Vector3[MaxPoses]; // R5: pose message v2
+        private readonly PlayerId[] relayControllers = new PlayerId[MaxPoses]; // review W1
+
+        private bool RestsUnder(TabletopObjectId id, PlayerId player)
+        {
+            PhysicalObjectState state = host.matchState.GetObject(id).PhysicalState; // NotHeld: the piece is on this table
+            return state != null && state.ControllingPlayerId == player
+                && (state.Mode == PhysicalObjectMode.Sleeping || state.Mode == PhysicalObjectMode.SleepingUnresolved);
+        }
         private int refusedPoses;
         private int refusedPosesLogged;
         private float refusedPosesLogAt = -1f;
@@ -1521,51 +1815,44 @@ namespace ConsoleCards.Presentation.Composition
             DiagPoses(Time.unscaledTime); // NET-DIAG
             PlayerId sender = member == null || member.Player == Guid.Empty ? PlayerId.Empty : new PlayerId(member.Player);
             int kept = 0;
-            try
+            if (!ReadPoseHead(data, out uint sequence, out uint clockMs, out int count, out bool cutOff))
             {
-                BinaryReader reader = Reader(data);
-                reader.ReadByte();
-                int count = Math.Min((int)reader.ReadByte(), MaxPoses);
-                for (int i = 0; i < count; i++)
+                NotePoseRefused(member, PoseRelayVerdict.InvalidPose);
+                return;
+            }
+
+            for (int i = 0; i < count; i++)
+            {
+                TabletopObjectId id = PoseId(data, i);
+                float px = PoseFloat(data, i, 0), py = PoseFloat(data, i, 1), pz = PoseFloat(data, i, 2);
+                float rx = PoseFloat(data, i, 3), ry = PoseFloat(data, i, 4), rz = PoseFloat(data, i, 5), rw = PoseFloat(data, i, 6);
+                float vx = PoseFloat(data, i, 7), vy = PoseFloat(data, i, 8), vz = PoseFloat(data, i, 9);
+                PoseRelayVerdict verdict = PoseRelayPolicy.CheckStream(host.matchState, sender, id, px, py, pz, rx, ry, rz, rw, vx, vy, vz);
+                if (verdict != PoseRelayVerdict.Allowed)
                 {
-                    TabletopObjectId id = new TabletopObjectId(ReadGuid(reader));
-                    float px = reader.ReadSingle(), py = reader.ReadSingle(), pz = reader.ReadSingle();
-                    float rx = reader.ReadSingle(), ry = reader.ReadSingle(), rz = reader.ReadSingle(), rw = reader.ReadSingle();
-                    PoseRelayVerdict verdict = PoseRelayPolicy.Check(host.matchState, sender, id, px, py, pz, rx, ry, rz, rw);
-                    if (verdict != PoseRelayVerdict.Allowed)
-                    {
-                        NotePoseRefused(member, verdict);
-                        continue;
-                    }
-
-                    relayIds[kept] = id;
-                    relayPositions[kept] = new Vector3(px, py, pz);
-                    relayRotations[kept] = new Quaternion(rx, ry, rz, rw);
-                    kept++;
+                    // Review W5b: the last poses of a throw arrive after its rest was accepted. Expected, not a
+                    // warning: the piece is at rest on the host's table under this very player. Dropped silently.
+                    if (verdict != PoseRelayVerdict.NotHeld || !RestsUnder(id, sender)) NotePoseRefused(member, verdict);
+                    continue;
                 }
-            }
-            catch (EndOfStreamException)
-            {
-                NotePoseRefused(member, PoseRelayVerdict.InvalidPose); // a cut-off message: what was read and checked is kept
+
+                relayIds[kept] = id;
+                relayPositions[kept] = new Vector3(px, py, pz);
+                relayRotations[kept] = new Quaternion(rx, ry, rz, rw);
+                relayVelocities[kept] = new Vector3(vx, vy, vz);
+                kept++;
             }
 
+            if (cutOff) NotePoseRefused(member, PoseRelayVerdict.InvalidPose); // a cut-off message: what was read and checked is kept
             if (kept == 0) return;
-            for (int i = 0; i < kept; i++) physics.FollowRemote(relayIds[i], relayPositions[i], relayRotations[i]);
-            BeginMessage(MsgPoses);
-            writer.Write((byte)kept);
             for (int i = 0; i < kept; i++)
             {
-                WriteGuid(relayIds[i].Value);
-                writer.Write(relayPositions[i].x);
-                writer.Write(relayPositions[i].y);
-                writer.Write(relayPositions[i].z);
-                writer.Write(relayRotations[i].x);
-                writer.Write(relayRotations[i].y);
-                writer.Write(relayRotations[i].z);
-                writer.Write(relayRotations[i].w);
+                relayControllers[i] = sender; // review W1: the connection's player, never what the message said
+                physics.FollowRemote(relayIds[i], sender, sequence, clockMs, relayPositions[i], relayRotations[i], relayVelocities[i]);
             }
 
-            Flush();
+            // Passed on with the sender's own number and clock: the other computers order and time the poses by them.
+            WritePoses(sequence, clockMs, kept, relayIds, relayControllers, relayPositions, relayRotations, relayVelocities);
             for (int i = 0; i < members.Count; i++)
             {
                 Member other = members[i];
@@ -1643,6 +1930,7 @@ namespace ConsoleCards.Presentation.Composition
                 case MsgRuleSet: // audit C-6
                 case MsgMarks: // N2a
                 case MsgTurnOutcome: // N3b
+                case MsgRefused: // R4
                     ReceiveOrdered(clientInbox, data, null);
                     break;
                 case MsgRuleVote: // audit C-6
@@ -1727,8 +2015,7 @@ namespace ConsoleCards.Presentation.Composition
                         if (from == null) ClientCheck(data);
                         break;
                     case MsgEndTurn:
-                        if (from != null) HostEndTurn(from, data); // AUTH-ET
-                        break;
+                        break; // R4: no longer used (End Turn is a command of the table's stream)
                     case MsgPiece:
                         if (from == null) ClientPiece(data); // P8A
                         break;
@@ -1748,6 +2035,9 @@ namespace ConsoleCards.Presentation.Composition
                         break;
                     case MsgTurnOutcome:
                         if (from == null) ClientTurnOutcome(data); // N3b: only the host's counts
+                        break;
+                    case MsgRefused:
+                        if (from == null) ClientRefused(data); // R4: only the host's counts
                         break;
                 }
             }

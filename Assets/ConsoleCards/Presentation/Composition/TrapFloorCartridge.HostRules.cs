@@ -759,6 +759,9 @@ namespace ConsoleCards.Presentation.Composition
             }
         }
 
+        // R4 fix 2: true only while the host of a shared table runs a forced step for a seat (HostForceRun).
+        private bool hostForcedStep;
+
         // Runs one forced step as the seat (the host acts for it as for a joined computer's End Turn), then tells everyone.
         // The notice and the log line say what the host did; a step the game refused says why instead.
         private void HostForceRun(PlayerId seat, string logLine, string notice, Action step)
@@ -769,7 +772,18 @@ namespace ConsoleCards.Presentation.Composition
             lastFloorTurnRefusal = null;
             if (host.IsOnlineTable)
             {
-                if (!host.Online.RunHostForced(seat, step)) { host.ShowMessage("Only the host can do that."); return; }
+                bool ran;
+                hostForcedStep = true; // R4 fix 2: Reminders does not ask the host to press again for a forced step
+                try
+                {
+                    ran = host.Online.RunHostForced(seat, step);
+                }
+                finally
+                {
+                    hostForcedStep = false;
+                }
+
+                if (!ran) { host.ShowMessage("Only the host can do that."); return; }
             }
             else
             {

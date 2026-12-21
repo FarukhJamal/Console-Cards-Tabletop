@@ -32,8 +32,7 @@ namespace ConsoleCards.Application.Authority
             ulong sum = (ulong)items.Count;
             foreach (KeyValuePair<TKey, TValue> item in items)
             {
-                byte[] bytes = TableWire.Write(item.Value, false);
-                ulong hash = TableWire.Hash(bytes, 0, bytes.Length);
+                ulong hash = TableWire.HashOf(item.Value); // R1 (doc 78): same bytes, a reused buffer
                 hash ^= hash >> 33;
                 hash *= 0xFF51AFD7ED558CCDUL;
                 hash ^= hash >> 33;

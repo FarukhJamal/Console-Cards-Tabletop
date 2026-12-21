@@ -878,7 +878,7 @@ namespace ConsoleCards.Presentation.Composition
 
             if (!IsAbilityOfferTurn())
             {
-                if (deck.Count < AbilityOfferSize && AbilityDiscardCount() > 0) RefillAbilityDeckFromDiscard(deck);
+                if (deck.Count < AbilityOfferSize && AbilityDiscardCount() > 0 && RefillAbilityDeckFromDiscard(deck)) return false; // R4: asked of the host
                 PickTopOfAbilityDeck(deck);
                 abilityOfferTurnState = host.trapFloorTurnState;
                 abilityOfferRound = host.trapFloorTurnState.CurrentRound;
@@ -970,7 +970,7 @@ namespace ConsoleCards.Presentation.Composition
             if (!IsAbilityOfferTurn())
             {
                 // TABLE-1: when the Ability deck runs out, the discard pile is shuffled into it.
-                if (deck.Count < AbilityOfferSize && AbilityDiscardCount() > 0) RefillAbilityDeckFromDiscard(deck);
+                if (deck.Count < AbilityOfferSize && AbilityDiscardCount() > 0 && RefillAbilityDeckFromDiscard(deck)) return; // R4: asked of the host
 
                 PickTopOfAbilityDeck(deck);
 
@@ -1183,7 +1183,9 @@ namespace ConsoleCards.Presentation.Composition
                 : 0;
 
         // Every card of the Ability discard pile back into the Ability deck, then the deck is shuffled (one Undo step).
-        private void RefillAbilityDeckFromDiscard(ContainerState deck)
+        // R4 (doc 78): true when the refill was asked of the host (a joined computer): nothing is drawn until the host
+        // has refilled and shuffled the deck; the player draws again.
+        private bool RefillAbilityDeckFromDiscard(ContainerState deck)
         {
             // Owner, 2026-12-20 (Draw 3 listed 2 of the 3 drawn cards): one command clears the cards' last owner and keeps
             // the cards that are not the deck's own on the discard pile (TrapFloorAbilityDeckRefill).
@@ -1194,7 +1196,13 @@ namespace ConsoleCards.Presentation.Composition
             {
                 CommandResult refilled = host.TableAuthority.Submit<TrapFloorRefillAbilityDeckCommand, CommandResult>(
                     new TrapFloorRefillAbilityDeckCommand(host.CreateCommandContext()));
-                if (!refilled.Succeeded) return;
+                if (!refilled.Succeeded && SentToHost)
+                {
+                    host.ShowMessage("The Ability deck ran out: the host shuffles the used Abilities back into it. Draw again in a moment.");
+                    return true;
+                }
+
+                if (!refilled.Succeeded) return false;
                 host.ViewSync.SyncContainer(discardId);
                 host.ViewSync.SyncContainer(deck.Id);
                 if (deck.Count > 1) host.ShuffleDeck(deck.Id);
@@ -1205,6 +1213,7 @@ namespace ConsoleCards.Presentation.Composition
             }
 
             host.ShowMessage($"The Ability deck ran out: {deck.Count - before} used Abilities were shuffled back into it.");
+            return false;
         }
 
         // TABLE-1 (owner, 2026-10-21): a used Ability goes on the Ability discard pile, a moment after it was used

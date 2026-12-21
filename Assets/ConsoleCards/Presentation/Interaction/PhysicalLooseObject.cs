@@ -430,6 +430,16 @@ namespace ConsoleCards.Presentation.Interaction
         /// <summary>MP-2: the player whose computer simulates and commits this piece.</summary>
         public PlayerId Controller => actor;
 
+        /// <summary>
+        /// R5: let go and still moving under this computer's physics: its accepted state is Dynamic, it has a
+        /// controller, and the body is simulated here (not held, not gliding, not held still).
+        /// </summary>
+        internal bool IsMovingFree =>
+            !held && !gliding && body != null && !body.isKinematic && applied != null
+            && applied.Mode == PhysicalObjectMode.Dynamic && !applied.ControllingPlayerId.IsEmpty
+            && applied.ControllingPlayerId == actor
+            && view != null && view.IsBound && ReferenceEquals(applied, view.BoundState.PhysicalState);
+
         public bool IsGliding => gliding;
 
         /// <summary>POL-5: 0..1, how hard a shaken die wobbles (Shift held = 1).</summary>
@@ -488,6 +498,8 @@ namespace ConsoleCards.Presentation.Interaction
             hasSettledPose = false;
             hasHeldPose = false;
             missingRecoveryPoseReported = false;
+            remoteFollowing = false; // R5
+            remotePoses?.Reset();
             if (PhysicalCollider == null) throw new InvalidOperationException("Loose physics requires an enabled collider on the wrapper or its visual child.");
             physicalCollider = PhysicalCollider;
             if (physicalCollider.sharedMaterial == null)
@@ -533,7 +545,23 @@ namespace ConsoleCards.Presentation.Interaction
             bool sampleDeliberateRotation = held && stateHeld && deliberateRotationPending;
             bool preserveHeldAnchor = held && hasPointerAnchor;
             Vector3 heldAnchorWorld = preserveHeldAnchor ? GrabAnchorWorld() : Vector3.zero;
-            if (!stateHeld && !held) NoteRemoteSnap(state); // NET-DIAG (doc 37 R1), before the jump below
+            // R5: a piece in another computer's hand or flight is shown from its streamed poses, not from this accepted
+            // state: a later Held state (a turn in the hand), the release and the 0.25 s checkpoints do not move it here
+            // (they only say where to go if the poses stop). A hold's beginning and a first application are placed
+            // as before.
+            bool remoteMove = WantsRemoteFollow(state, stateHeld);
+            bool keepShownPose = remoteMove && applied != null && (remoteFollowing || !stateHeld);
+            // R5 (work item 5): the accepted rest of a piece that was shown from another computer's poses is not
+            // jumped to: the piece eases there from where it is shown (the glide below, ~0.15 s). Everything else is
+            // placed as before: this computer's own pieces, a hold's beginning, a rest that follows a rest, an
+            // out-of-play pawn, and a rest too far from the shown place to be the end of that movement.
+            bool easeToRest = remoteFollowing && !remoteMove && !authority.ControlsHere(state)
+                && (state.Mode == PhysicalObjectMode.Sleeping || state.Mode == PhysicalObjectMode.SleepingUnresolved)
+                && !authority.IsPieceOutOfPlay(view.ObjectId)
+                && (Vector(state.Position) - body.position).sqrMagnitude <= RemoteRestEaseMaxDistance * RemoteRestEaseMaxDistance;
+            Vector3 shownPosition = body.position;
+            Quaternion shownRotation = body.rotation;
+            if ((!stateHeld && !held && !keepShownPose) || easeToRest) NoteRemoteSnap(state, easeToRest); // NET-DIAG (doc 37 R1), before the jump below
             int diagFaceBefore = DiagDieFaceBeforeRest(state); // M0 NET-DIAG: -1 unless a die comes to rest here (diagnostics on)
             applied = state;
             if (gliding && body != null) body.detectCollisions = glideRestoreCollisions; // P7 (s158): see GlideFrom
@@ -541,8 +569,11 @@ namespace ConsoleCards.Presentation.Interaction
             actor = state.ControllingPlayerId;
             if (state.Mode != PhysicalObjectMode.Sleeping && state.Mode != PhysicalObjectMode.SleepingUnresolved)
                 frozenAfterRecovery = false;
-            body.position = Vector(state.Position);
-            body.rotation = Rotation(state.Rotation);
+            if (!keepShownPose) // R5
+            {
+                body.position = Vector(state.Position);
+                body.rotation = Rotation(state.Rotation);
+            }
             if (sampleDeliberateRotation)
             {
                 releaseMotion.SampleDeliberateRotation(body.rotation, Time.unscaledTime);
@@ -557,7 +588,7 @@ namespace ConsoleCards.Presentation.Interaction
                 carryOrientationTarget = ResolveCarryOrientation();
                 heldBaseRotation = body.rotation;
             }
-            transform.SetPositionAndRotation(body.position, body.rotation);
+            if (!keepShownPose) transform.SetPositionAndRotation(body.position, body.rotation); // R5
             if (diagFaceBefore >= 0) NoteDieRest(state, diagFaceBefore); // M0 NET-DIAG
             held = stateHeld;
 
@@ -568,14 +599,18 @@ namespace ConsoleCards.Presentation.Interaction
             // PHY-1 REMOTE-REST (doc 15, "one physics owner per piece"): a resting piece another computer's player
             // controls is not simulated here. Only its controller commits it, so a local nudge could only be snapped
             // back (the pawn correction loop, ~140 a second) or refused (the "Commit refused" spam). It is held still at
-            // the accepted resting place; a moving state from its controller is still simulated between checkpoints,
-            // and picking it up here makes it dynamic again (BeginHold).
+            // the accepted resting place; a moving state from its controller is shown from that computer's poses (R5,
+            // below), and picking it up here makes it dynamic again (BeginHold).
             remoteRest = !held && !locked && authority != null && !authority.ControlsHere(state)
                 && (state.Mode == PhysicalObjectMode.Sleeping || state.Mode == PhysicalObjectMode.SleepingUnresolved);
-            body.isKinematic = locked || frozenAfterRecovery || outOfPlayRest || remoteRest;
-            body.useGravity = !held && !locked && !frozenAfterRecovery && !outOfPlayRest && !remoteRest;
+            // R5: so is a moving piece another computer's player controls: it is moved to that computer's streamed poses
+            // (StepRemoteFollow), never simulated here. Kinematic, so nothing here can push it off what its player sees.
+            body.isKinematic = locked || frozenAfterRecovery || outOfPlayRest || remoteRest || remoteMove;
+            body.useGravity = !held && !locked && !frozenAfterRecovery && !outOfPlayRest && !remoteRest && !remoteMove;
             body.detectCollisions = true;
             if (held) ApplyHeldPhysics(); else RestoreProfilePhysics();
+            if (remoteMove) BeginRemoteFollow(state); else EndRemoteFollow(); // R5
+            authority?.RefreshRemoteContacts(this); // review W3: nothing to do unless some piece is shown from remote poses
             if (!body.isKinematic)
             {
                 if (!held)
@@ -591,6 +626,8 @@ namespace ConsoleCards.Presentation.Interaction
             dynamicFrames = 0;
             restTimer = 0f;
             RecordAcceptedPose(state);
+            // R5 (work item 5): the accepted rest is applied (state, body, contacts); only the picture eases onto it.
+            if (easeToRest) GlideFrom(shownPosition, shownRotation, RemoteRestEaseSeconds, 0f);
         }
 
         // NET-DIAG (doc 37 R1, test-only use): how far a piece that was moving here under another computer's control jumps
@@ -600,17 +637,28 @@ namespace ConsoleCards.Presentation.Interaction
         private static float remoteSnapSum;
         private static float remoteSnapLargest;
         private static int remoteFaceChanges;
+        // R5: rests of another computer's piece that were eased onto (not jumped to), and how far the picture was off.
+        private static int remoteEases;
+        private static float remoteEaseSum;
+        private static float remoteEaseLargest;
 
-        private void NoteRemoteSnap(PhysicalObjectState state)
+        private void NoteRemoteSnap(PhysicalObjectState state, bool eased)
         {
-            if (body == null || authority == null || applied == null || applied.Mode != PhysicalObjectMode.Dynamic
+            if (body == null || authority == null || applied == null
+                || (applied.Mode != PhysicalObjectMode.Dynamic && !eased)
                 || authority.ControlsHere(state))
             {
                 return;
             }
 
             float jump = Vector3.Distance(body.position, Vector(state.Position));
-            if (jump >= ConsoleCards.Application.Authority.NetDiagnosticsSwitch.LargeCorrectionUnits
+            if (eased)
+            {
+                remoteEases++;
+                remoteEaseSum += jump;
+                if (jump > remoteEaseLargest) remoteEaseLargest = jump;
+            }
+            else if (jump >= ConsoleCards.Application.Authority.NetDiagnosticsSwitch.LargeCorrectionUnits
                 && ConsoleCards.Application.Authority.NetDiagnosticsSwitch.Enabled)
             {
                 // M0 (doc 37 §11 D): one line per large correction, with the piece as it was here and as it was accepted.
@@ -622,9 +670,13 @@ namespace ConsoleCards.Presentation.Interaction
                     + $"revision {view.BoundState.PhysicalRevision}, controller here {(authority.ControlsHere(state) ? "yes" : "no")}.");
             }
 
-            remoteSnaps++;
-            remoteSnapSum += jump;
-            if (jump > remoteSnapLargest) remoteSnapLargest = jump;
+            if (!eased)
+            {
+                remoteSnaps++;
+                remoteSnapSum += jump;
+                if (jump > remoteSnapLargest) remoteSnapLargest = jump;
+            }
+
             if (state.Mode == PhysicalObjectMode.Sleeping && view is DieView die && die.DieState != null
                 && die.TryResolvePhysicalValue(out int shownHere) && shownHere != die.DieState.CurrentValue)
             {
@@ -663,6 +715,18 @@ namespace ConsoleCards.Presentation.Interaction
 
         private string DiagShortId() => view != null && view.IsBound ? view.ObjectId.Value.ToString("N").Substring(24) : "?";
 
+        /// <summary>R5 NET-DIAG: rests of other computers' pieces eased onto since the last call, and late poses dropped.</summary>
+        internal static void TakeRemoteEaseStats(out int eases, out float average, out float largest, out int posesDropped)
+        {
+            eases = remoteEases;
+            average = remoteEases > 0 ? remoteEaseSum / remoteEases : 0f;
+            largest = remoteEaseLargest;
+            posesDropped = remotePosesDropped;
+            remoteEases = 0;
+            remoteEaseSum = remoteEaseLargest = 0f;
+            remotePosesDropped = 0;
+        }
+
         internal static void TakeRemoteSnapStats(out int snaps, out float average, out float largest, out int faceChanges)
         {
             snaps = remoteSnaps;
@@ -679,6 +743,7 @@ namespace ConsoleCards.Presentation.Interaction
             if (body == null) return;
             held = false;
             authority?.SetCarryCollisions(this, false); // B07
+            EndRemoteFollow(); // R5
             hasPointerAnchor = false;
             hasSupportHeight = false;
             heldWithoutSupport = false;
@@ -734,6 +799,7 @@ namespace ConsoleCards.Presentation.Interaction
             held = true;
             frozenAfterRecovery = false;
             remoteRest = false; // PHY-1: picked up here, it moves here
+            EndRemoteFollow(); // R5: taken out of another player's throw, it is this computer's piece now
 
             // Contained cards are positioned by presentation (transform) while kinematic; make sure the
             // physics pose matches the visible pose before the body becomes dynamic.
@@ -784,16 +850,213 @@ namespace ConsoleCards.Presentation.Interaction
         }
 
         /// <summary>
-        /// MP-2: another computer's player carries this piece: it chases the pose they hold it at (sent ten times a
-        /// second), with the same collisions as a piece held here. False when it is not held.
+        /// MP-2: another computer's player carries this piece (or, R5, threw it and it still flies): a pose they
+        /// streamed for it (twenty a second) is kept for showing. False when this piece is not following another
+        /// computer, or when the pose is older than one already taken.
         /// </summary>
-        internal bool FollowRemote(Vector3 position, Quaternion rotation)
+        internal bool FollowRemote(PlayerId sender, uint sequence, uint timeMs, Vector3 position, Quaternion rotation, Vector3 velocity)
         {
-            if (!held || body == null) return false;
-            heldTargetPosition = position;
-            heldBaseRotation = rotation;
-            hasHeldTarget = true;
+            if (!remoteFollowing || body == null || remotePoses == null) return false;
+            // Review W1: a pose of the player who moved this piece BEFORE (it was thrown, then another player took it)
+            // can arrive after the new controller's state. It is not this stream's: its numbers and clock are another
+            // computer's, and taking it made every pose of the new controller look late.
+            if (sender != remoteFollowFrom)
+            {
+                remotePosesDropped++;
+                return false;
+            }
+
+            if (!remotePoses.Add(sequence, timeMs, Time.fixedUnscaledTimeAsDouble, position, rotation, velocity))
+            {
+                remotePosesDropped++;
+                return false;
+            }
+
             return true;
+        }
+
+        // ---------- R5: a moving piece another computer's player controls (owner decisions D1, D12) ----------
+        // CONTACT RULE (work item 7; the conservative choice, no claiming of knocked pieces): on every computer a piece
+        // is moved by physics only if this computer's player controls it.
+        //   - Another player's piece at rest is solid here (kinematic, PHY-1 REMOTE-REST): this player's thrown die
+        //     bounces off it and it does not move, here or anywhere. Nothing is left moved on one screen only.
+        //   - Another player's piece in a hand or in flight is only shown here and passes through the loose pieces
+        //     (SetRemoteCollisions): what it hit was decided on its own player's computer.
+        //   - This player's own resting pieces hit by this player's own throw move, are streamed and are committed by
+        //     this computer as before (a pawn knocked with no player action still goes back: IsKnockedFromRest).
+        // So a throw never has to take over a piece another player controls, and the host never has to refuse one.
+        // The computer of the player who holds or threw a piece simulates it, exactly as before, and streams its pose.
+        // Every other computer only SHOWS it: the body is held kinematic (no gravity, no simulation here) and moved in
+        // FixedUpdate to the streamed poses, about a tenth of a second behind, between the two poses around that
+        // moment (RemotePoseBuffer). Nothing of this runs for a piece this computer controls, or offline / hot-seat
+        // (IsLocalPlayer is null there), so the holder's own feel is untouched.
+        private const float RemoteBlendInSeconds = 0.15f;   // a piece that starts following eases onto the stream
+        private const float RemoteFallbackRate = 12f;       // 1/s: towards the accepted state while no poses come
+        private const float RemoteRestEaseSeconds = 0.15f;  // onto the accepted rest from where the piece was shown
+        private const float RemoteRestEaseMaxDistance = 3f; // further than this is not the end of that movement: placed
+
+        private RemotePoseBuffer remotePoses;   // made once, the first time this piece follows another computer
+        private bool remoteFollowing;
+        private PlayerId remoteFollowFrom;
+        private double remoteFollowSince;
+        private Vector3 remoteFallbackPosition;     // the latest accepted moving state: shown while no poses come
+        private Quaternion remoteFallbackRotation;
+        private double remoteFallbackAt;
+        private static int remotePosesDropped;
+        // A piece shown this way touches nothing here, so it would land without a sound: a sudden stop of its fall in
+        // the shown motion is reported as an impact (sounds and the landing puff), as a simulated landing is.
+        private const float RemoteImpactFallSpeed = 0.5f;   // falling at least this fast before…
+        private const float RemoteImpactMinChange = 3f;     // …and losing this much downward speed in one step (gravity alone: ~1.5)
+        private bool remoteHasShownVelocity;
+        private Vector3 remoteShownVelocity;
+        private bool remoteOnStream; // the last step showed a streamed pose (not the accepted state while poses were missing)
+
+        /// <summary>R5: true while this piece is shown from another computer's streamed poses (not simulated here).</summary>
+        public bool IsFollowingRemote => remoteFollowing;
+
+        // Online only, and only a piece in a hand or in flight that another computer's player controls.
+        private bool WantsRemoteFollow(PhysicalObjectState state, bool stateHeld) =>
+            authority != null && authority.IsLocalPlayer != null && state != null && !view.BoundState.IsUserLocked
+            && (stateHeld || state.Mode == PhysicalObjectMode.Dynamic) && !authority.ControlsHere(state);
+
+        private void BeginRemoteFollow(PhysicalObjectState state)
+        {
+            if (remotePoses == null) remotePoses = new RemotePoseBuffer();
+            double now = Time.fixedUnscaledTimeAsDouble;
+            bool started = false;
+            if (!remoteFollowing || remoteFollowFrom != state.ControllingPlayerId)
+            {
+                // Every follow starts with nothing known of its sender (review W1): another computer numbers and times
+                // its poses its own way, and the same one may have started again (a rejoin) since it last moved this.
+                remotePoses.Reset();
+                remoteFollowSince = now;
+                remoteOnStream = false;
+                remoteHasShownVelocity = false;
+                started = true;
+            }
+
+            remoteFollowing = true;
+            authority.SetRemoteCollisions(this, true); // work item 4: it shoves nothing on this computer
+            if (started) WakeBodiesTouching(); // review R2
+            remoteFollowFrom = state.ControllingPlayerId;
+            remoteFallbackPosition = Vector(state.Position);
+            remoteFallbackRotation = Rotation(state.Rotation);
+            remoteFallbackAt = now;
+        }
+
+        private void EndRemoteFollow()
+        {
+            if (!remoteFollowing) return;
+            remoteFollowing = false;
+            remotePoses?.Clear();
+            authority?.SetRemoteCollisions(this, false);
+        }
+
+        // Review R2: switching contacts off does not wake a sleeping body, so a piece asleep ON this one (a die on a card
+        // another computer picks up) would stay in the air. What touches this piece when the follow begins is woken
+        // once; it then falls or stays by its own physics. Event-time only, shared buffer, no allocation.
+        private void WakeBodiesTouching()
+        {
+            if (physicalCollider == null) return;
+            Bounds bounds = physicalCollider.bounds;
+            int count = Physics.OverlapBoxNonAlloc(bounds.center, bounds.extents + (Vector3.one * 0.05f), recoveryOverlapBuffer,
+                Quaternion.identity, ~0, QueryTriggerInteraction.Ignore);
+            for (int i = 0; i < count; i++)
+            {
+                Rigidbody other = recoveryOverlapBuffer[i] != null ? recoveryOverlapBuffer[i].attachedRigidbody : null;
+                if (other != null && other != body && !other.isKinematic) other.WakeUp();
+            }
+        }
+
+        /// <summary>Review R1: how long (seconds) nothing has come for this followed piece: no pose and no accepted state. 0 when not followed.</summary>
+        internal double RemoteSilence(double now)
+        {
+            if (!remoteFollowing) return 0d;
+            double last = remotePoses != null && remotePoses.LastArrival > remoteFallbackAt ? remotePoses.LastArrival : remoteFallbackAt;
+            return now - last;
+        }
+
+        /// <summary>
+        /// Review R1 (host): the computer that moved this piece has gone silent. This computer's player takes it where it
+        /// is shown, with no speed: one Dynamic commit through the door (no Undo step), after which it is an ordinary
+        /// piece of this computer: it falls, rests and is committed by the usual settle. False when the table refuses.
+        /// </summary>
+        internal bool TakeOverFromRemote()
+        {
+            if (!remoteFollowing || held || body == null || !OwnsLooseTransform) return false;
+            PlayerId previous = actor;
+            actor = authority.Actor;
+            userActionActive = false;
+            compoundActionActive = false;
+            if (!Commit(State(body.position, body.rotation, Vector3.zero, Vector3.zero, PhysicalObjectMode.Dynamic, actor),
+                    null, AuthoritativeActionRecordMode.None))
+            {
+                actor = previous;
+                return false;
+            }
+
+            cockedNudges = 0;
+            applied = null;
+            ApplyAccepted(); // this computer controls it now: the follow ends, the body is dynamic with gravity
+            return true;
+        }
+
+        // FixedUpdate, kinematic body: no allocation, no simulation. MovePosition keeps the body's own smoothing
+        // between physics steps, as the glide does.
+        private void StepRemoteFollow()
+        {
+            if (body == null || !body.isKinematic || remotePoses == null) return;
+            double now = Time.fixedUnscaledTimeAsDouble;
+            Vector3 position = remoteFallbackPosition;
+            Quaternion rotation = remoteFallbackRotation;
+            // Poses that stopped coming while accepted states still do (a lost stream): the accepted state is shown.
+            bool streamed = remotePoses.Count > 0
+                && remotePoses.LastArrival + RemotePoseBuffer.SilentSeconds >= remoteFallbackAt
+                && remotePoses.TrySample(now, out position, out rotation);
+            bool streamedNow = streamed;
+            if (!streamed)
+            {
+                float k = 1f - Mathf.Exp(-RemoteFallbackRate * Time.fixedDeltaTime);
+                position = Vector3.Lerp(body.position, remoteFallbackPosition, k);
+                rotation = Quaternion.Slerp(body.rotation, remoteFallbackRotation, k);
+            }
+            else
+            {
+                // Review W2: the ease onto the stream starts whenever the stream is taken up (the follow's first pose,
+                // and again after poses were missing and the accepted state was shown meanwhile), not once per follow.
+                if (!remoteOnStream) remoteFollowSince = now;
+                float blend = (float)(now - remoteFollowSince) / RemoteBlendInSeconds;
+                if (blend < 1f)
+                {
+                    float k = Mathf.Lerp(0.25f, 1f, Mathf.Clamp01(blend));
+                    position = Vector3.Lerp(body.position, position, k);
+                    rotation = Quaternion.Slerp(body.rotation, rotation, k);
+                    remoteOnStream = true;
+                    streamed = false; // easing on: not the piece's own motion yet
+                }
+                else
+                {
+                    remoteOnStream = true;
+                    // Review W5a: only motion read BETWEEN two poses is the piece's own. Past the newest pose (a stall)
+                    // the shown speed drops because the carrying-on stops, which is no landing.
+                    streamed = remotePoses.LastSampleBetweenPoses;
+                }
+            }
+
+            if (!streamedNow) remoteOnStream = false;
+            Vector3 shownVelocity = (position - body.position) / Mathf.Max(0.0001f, Time.fixedDeltaTime);
+            if (streamed && !held && remoteHasShownVelocity && Impact != null
+                && remoteShownVelocity.y < -RemoteImpactFallSpeed
+                && shownVelocity.y - remoteShownVelocity.y > RemoteImpactMinChange)
+            {
+                Impact(this, (shownVelocity - remoteShownVelocity).magnitude, position);
+            }
+
+            remoteHasShownVelocity = streamed;
+            remoteShownVelocity = shownVelocity;
+
+            body.MovePosition(position);
+            body.MoveRotation(rotation);
         }
 
         internal void PreparePointerAnchor(Vector2 screenPosition)
@@ -906,6 +1169,12 @@ namespace ConsoleCards.Presentation.Interaction
             if (gliding)
             {
                 StepGlide();
+                return;
+            }
+
+            if (remoteFollowing)
+            {
+                StepRemoteFollow(); // R5: another computer's piece is shown here, not chased or simulated
                 return;
             }
 
@@ -1286,7 +1555,22 @@ namespace ConsoleCards.Presentation.Interaction
             if (corrections.Count > 0 && Time.unscaledTime - corrections.WindowStart >= CorrectionWindowSeconds) FlushCorrections(); // PHY-1
             Synchronize();
             RefreshOutOfPlayRest();
+            // Review R1: the player this piece followed is played here now (the room closed and play goes on offline,
+            // or that player's computer left for good and the host plays the seat). Nobody will stream or rest it:
+            // its accepted state is applied again as this computer's own, so it falls and settles here. A hold
+            // nobody's pointer has is not a hold (HOLD-RESTORE in ApplyAccepted).
+            if (remoteFollowing && OwnsLooseTransform && authority.ControlsHere(view.BoundState.PhysicalState))
+            {
+                held = false;
+                applied = null;
+                ApplyAccepted();
+            }
+
             if (!OwnsLooseTransform || held || body.isKinematic) return;
+            // R5 (work item 6): a piece shown from another computer's poses is never settled, recovered, nudged or
+            // committed from here (it is kinematic, so the line above already returned; said outright so that it does
+            // not depend on that). Only its controller's computer does those, and its accepted states come back here.
+            if (remoteFollowing) return;
             if (body.position.y < recoveryHeight)
             {
                 // Owner, 2026-11-14 (live: a card that fell on the host kept falling and jumping back on the guest): only
@@ -1296,8 +1580,9 @@ namespace ConsoleCards.Presentation.Interaction
                 RecoverOutOfBounds();
                 return;
             } // NaN height never recovers
-            // PHY-1 REMOTE-REST: a moving piece another computer's player controls is simulated here between its
-            // controller's accepted states, but never committed from here (each try was refused: "Commit refused" notes).
+            // PHY-1 REMOTE-REST: a moving piece another computer's player controls is never committed from here (each
+            // try was refused: "Commit refused" notes). R5: it is not simulated here any more either (see above); this
+            // line stays as the guard for a body left dynamic for any other reason.
             if (!authority.ControlsHere(view.BoundState.PhysicalState)) return;
             dynamicFrames++;
 
@@ -1777,8 +2062,7 @@ namespace ConsoleCards.Presentation.Interaction
             // the authority check, so a computer that does not control the piece logged commits it never made). Refused
             // commits are logged where they are refused (LocalPhysicalObjectAuthority.Commit).
             PhysicalObjectState bound = view.BoundState.PhysicalState;
-            string boundMode = bound?.Mode.ToString();
-            string appliedNote = applied == null ? "none" : ReferenceEquals(applied, bound) ? "same" : applied.Mode + " elsewhere";
+            string appliedNote = null; // R1 (doc 78): the note's text is built only when it is written (was every commit)
             float far = 0f;
             if (bound != null && state != null && !userActionActive && !compoundActionActive && !held)
             {
@@ -1786,6 +2070,8 @@ namespace ConsoleCards.Presentation.Interaction
                 far = dx * dx + dy * dy + dz * dz > 0.09f ? Mathf.Sqrt(dx * dx + dy * dy + dz * dz) : 0f;
             }
 
+            PhysicalObjectMode boundMode = bound != null ? bound.Mode : default;
+            if (far > 0f) appliedNote = applied == null ? "none" : ReferenceEquals(applied, bound) ? "same" : applied.Mode + " elsewhere";
             if (!authority.Commit(view, state, value, recordMode)) return false;
             if (far > 0f)
             {
@@ -2148,5 +2434,183 @@ namespace ConsoleCards.Presentation.Interaction
 
         public static Vector3 Vector(PhysicalVector3 p) => new Vector3(p.X, p.Y, p.Z);
         public static Quaternion Rotation(PhysicalRotation q) => new Quaternion(q.X, q.Y, q.Z, q.W);
+    }
+
+    /// <summary>
+    /// R5 (D12): the poses another computer streamed for one piece, kept for showing it a little behind (an
+    /// interpolation buffer). A fixed array made once; nothing is allocated when a pose is added or read. Pure: it reads
+    /// no clock and touches no body.
+    /// <para>Each pose carries its sender's message number and the sender's clock (milliseconds). A pose whose number
+    /// is not newer than the last one taken is dropped (late or repeated). The sender's clock is tied to this
+    /// computer's by a slowly following offset, so the poses are replayed with the sender's own spacing whatever the
+    /// spacing they arrived with.</para>
+    /// </summary>
+    internal sealed class RemotePoseBuffer
+    {
+        public const int Capacity = 8;                     // 0.4 s of poses at 20 a second
+        public const float DelaySeconds = 0.1f;            // shown this far behind the newest pose's moment
+        public const float MaxExtrapolateSeconds = 0.1f;   // past the newest pose, its velocity carries on this long
+        public const float SilentSeconds = 0.3f;           // no pose for this long: the stream counts as stopped
+        private const float OffsetFollow = 0.1f;           // how fast the clock offset follows each new pose
+        private const double OffsetRestartSeconds = 1d;    // a clock this far off is another clock: start again
+        private const int RestartBehind = 600;             // a number this far behind is a sender that started again
+        private const double RestartSilenceSeconds = 1d;   // …and so is any lower number after this long with no pose taken
+
+        private struct Sample
+        {
+            public float Time;       // sender seconds since the first pose of this clock
+            public Vector3 Position;
+            public Quaternion Rotation;
+            public Vector3 Velocity;
+        }
+
+        private readonly Sample[] samples = new Sample[Capacity];
+        private int first;
+        private int count;
+        private bool hasSequence;
+        private uint sequence;
+        private bool hasClock;
+        private uint clockBase;
+        private double offset; // this computer's time = sender seconds + offset
+
+        public int Count => count;
+
+        /// <summary>When the last pose was taken (the caller's clock); very long ago when none was.</summary>
+        public double LastArrival { get; private set; } = double.NegativeInfinity;
+
+        /// <summary>True when the last TrySample read between two kept poses (not before the oldest or past the newest).</summary>
+        public bool LastSampleBetweenPoses { get; private set; }
+
+        /// <summary>Forgets the poses (the piece stopped or starts again); the sender's numbering and clock are kept.</summary>
+        public void Clear()
+        {
+            first = 0;
+            count = 0;
+            LastArrival = double.NegativeInfinity;
+        }
+
+        /// <summary>Forgets everything: another computer will stream this piece.</summary>
+        public void Reset()
+        {
+            Clear();
+            hasSequence = false;
+            hasClock = false;
+        }
+
+        /// <summary>Takes one pose. False: its number is not newer than the last one taken (dropped).</summary>
+        public bool Add(uint poseSequence, uint clockMs, double now, Vector3 position, Quaternion rotation, Vector3 velocity)
+        {
+            if (hasSequence)
+            {
+                int ahead = unchecked((int)(poseSequence - sequence));
+                // Late or repeated. Not when nothing was taken for a while (review W1): then a lower number is a
+                // sender that started numbering again, and waiting for it to pass the old number froze the piece.
+                if (ahead <= 0 && ahead > -RestartBehind && now - LastArrival < RestartSilenceSeconds) return false;
+                if (ahead <= 0) { Clear(); hasClock = false; } // its sender started numbering again
+            }
+
+            hasSequence = true;
+            sequence = poseSequence;
+            if (!hasClock)
+            {
+                hasClock = true;
+                clockBase = clockMs;
+                offset = now;
+                first = 0;
+                count = 0;
+            }
+
+            float time = unchecked((int)(clockMs - clockBase)) * 0.001f;
+            double arrivedOffset = now - time;
+            if (Math.Abs(arrivedOffset - offset) > OffsetRestartSeconds)
+            {
+                // The sender's clock jumped (or this one did): the poses kept no longer fit; start from this one.
+                clockBase = clockMs;
+                time = 0f;
+                offset = now;
+                first = 0;
+                count = 0;
+            }
+            else
+            {
+                offset += (arrivedOffset - offset) * OffsetFollow;
+            }
+
+            LastArrival = now;
+            if (count > 0)
+            {
+                int newest = (first + count - 1) % Capacity;
+                if (time <= samples[newest].Time)
+                {
+                    // The sender's physics had not stepped since its last pose: the newer message replaces it.
+                    samples[newest].Position = position;
+                    samples[newest].Rotation = rotation;
+                    samples[newest].Velocity = velocity;
+                    return true;
+                }
+            }
+
+            if (count == Capacity)
+            {
+                first = (first + 1) % Capacity;
+                count--;
+            }
+
+            int slot = (first + count) % Capacity;
+            samples[slot].Time = time;
+            samples[slot].Position = position;
+            samples[slot].Rotation = rotation;
+            samples[slot].Velocity = velocity;
+            count++;
+            return true;
+        }
+
+        /// <summary>
+        /// Where the piece is shown now: between the two poses around (now - DelaySeconds) on the sender's clock;
+        /// before the oldest, the oldest; past the newest, the newest carried on by its velocity for a short while.
+        /// False when no pose is kept.
+        /// </summary>
+        public bool TrySample(double now, out Vector3 position, out Quaternion rotation)
+        {
+            LastSampleBetweenPoses = false;
+            if (count == 0)
+            {
+                position = default;
+                rotation = Quaternion.identity;
+                return false;
+            }
+
+            float time = (float)(now - offset) - DelaySeconds;
+            int newest = (first + count - 1) % Capacity;
+            if (time >= samples[newest].Time)
+            {
+                float ahead = Mathf.Min(time - samples[newest].Time, MaxExtrapolateSeconds);
+                position = samples[newest].Position + (samples[newest].Velocity * ahead);
+                rotation = samples[newest].Rotation;
+                return true;
+            }
+
+            if (time <= samples[first].Time)
+            {
+                position = samples[first].Position;
+                rotation = samples[first].Rotation;
+                return true;
+            }
+
+            int after = first;
+            for (int i = 1; i < count; i++)
+            {
+                after = (first + i) % Capacity;
+                if (samples[after].Time > time) break;
+            }
+
+            int before = (after + Capacity - 1) % Capacity;
+            float span = samples[after].Time - samples[before].Time;
+            float u = span > 0.000001f ? (time - samples[before].Time) / span : 1f;
+            position = Vector3.LerpUnclamped(samples[before].Position, samples[after].Position, u);
+            rotation = Quaternion.Slerp(samples[before].Rotation, samples[after].Rotation, u);
+            LastSampleBetweenPoses = true;
+            return true;
+        }
     }
 }

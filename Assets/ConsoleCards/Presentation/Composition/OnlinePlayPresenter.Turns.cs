@@ -232,6 +232,7 @@ namespace ConsoleCards.Presentation.Composition
             host.TrapFloorGame.AfterHostTurnOutcome(collapsedBefore, TurnKey() != turnBefore);
             host.TrapFloorGame.AnnounceOutChanges(outBefore);
             host.TrapFloorGame.RevalidateHintsAfterHostTable(); // REFUSAL-CORRECTION, as after a whole table
+            leadRebase = true; // R4: the outcome set this table's revision; the exact check measures from the next command
             mismatches = 0;
             Debug.Log($"[Online] The host's turn outcome is shown here (revision {host.matchState.Revision}, "
                 + $"{turnSummary.Created.Count} card views made, {turnSummary.Moved.Count} pieces moved).");

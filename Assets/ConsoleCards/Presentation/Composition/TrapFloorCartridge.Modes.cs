@@ -333,18 +333,18 @@ namespace ConsoleCards.Presentation.Composition
             {
                 if (WinMode == TrapFloorWinMode.TeamPlay && !TeamHasKey(active))
                 {
-                    host.FeedbackLine($"GRAND EXIT — locked: {TeamName(TeamOf(active))} needs a Key.", FeedbackSeverity.Warning);
+                    TellPlayer(active, $"GRAND EXIT — locked: {TeamName(TeamOf(active))} needs a Key.", FeedbackSeverity.Warning);
                     return;
                 }
                 else if (WinMode != TrapFloorWinMode.TeamPlay && !host.trapFloorObjectiveUseCase.HasClaimedKey(active))
                 {
-                    host.FeedbackLine("GRAND EXIT — locked: you need a Key of your own.", FeedbackSeverity.Warning);
+                    TellPlayer(active, "GRAND EXIT — locked: you need a Key of your own.", FeedbackSeverity.Warning);
                     return;
                 }
             }
             else if (!host.trapFloorObjectiveUseCase.HasClaimedKey(active))
             {
-                host.FeedbackLine("SECRET EXIT — you need a Key: land on a Key, then come back here.", FeedbackSeverity.Warning);
+                TellPlayer(active, "SECRET EXIT — you need a Key: land on a Key, then come back here.", FeedbackSeverity.Warning);
                 return;
             }
 
@@ -390,6 +390,7 @@ namespace ConsoleCards.Presentation.Composition
         // loses ("if there's no key for the player and you get stuck there, you lose automatically"). Event-time only.
         internal void EliminateStuckPlayers()
         {
+            if (!MakesRuleSteps) return; // R4 (doc 78): a rule step: the host makes it
             if (WinMode == TrapFloorWinMode.Survival
                 || host.trapFloorObjectiveState == null
                 || host.trapFloorTurnState == null
