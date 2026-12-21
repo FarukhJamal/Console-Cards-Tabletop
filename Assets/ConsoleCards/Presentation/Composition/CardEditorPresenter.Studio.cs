@@ -179,6 +179,12 @@ namespace ConsoleCards.Presentation.Composition
                 if (!IsUntouchedNewCard(editorDraft)) TrySaveEditorDraft(editorDraft, out _);
             }
 
+            if (EditorArt.GameArtIsLocked) // ART-LOCK: a shipped game's pictures are not replaced
+            {
+                ShowCardEditor(ContentArtService.GameArtLockedMessage);
+                return;
+            }
+
             if (!PictureFilePicker.TryPickFolder("Choose a folder of card pictures", out string folder))
             {
                 ShowCardEditor(string.Empty);

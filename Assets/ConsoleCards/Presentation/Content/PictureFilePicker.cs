@@ -15,10 +15,36 @@ namespace ConsoleCards.Presentation.Content
         public static bool IsAvailable => false;
 #endif
 
+        // ART-PLEDGE (owner, 2026-12-22: the art of your own games "should not be AI made"): the game can't tell, so
+        // before the first picture of a session the player agrees that they made it or may use it and that it is not
+        // AI-generated. Cancel chooses nothing.
+        public const string ArtPledgeTitle = "Your pictures";
+
+        public const string ArtPledgeText =
+            "Use only art you made yourself or have the right to use. AI-generated art is not allowed.\n\n"
+            + "Press OK to agree: I made this art or have the right to use it, and it is not AI-generated.";
+
+        private static bool artPledgeAgreed;
+
+        [UnityEngine.RuntimeInitializeOnLoadMethod(UnityEngine.RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ForgetArtPledge() => artPledgeAgreed = false;
+
+        private static bool AgreeToArtPledge()
+        {
+            if (artPledgeAgreed) return true;
+#if UNITY_EDITOR
+            artPledgeAgreed = UnityEditor.EditorUtility.DisplayDialog(ArtPledgeTitle, ArtPledgeText, "OK", "Cancel");
+#elif UNITY_STANDALONE_WIN
+            artPledgeAgreed = MessageBoxW(GetActiveWindow(), ArtPledgeText, ArtPledgeTitle, MbOkCancel | MbIconInformation) == IdOk;
+#endif
+            return artPledgeAgreed;
+        }
+
         /// <summary>Shows the file dialog (it blocks until closed). True with a path when a picture was chosen.</summary>
         public static bool TryPick(string title, out string path)
         {
             path = string.Empty;
+            if (!AgreeToArtPledge()) return false; // ART-PLEDGE
 #if UNITY_EDITOR
             path = UnityEditor.EditorUtility.OpenFilePanelWithFilters(
                 title,
@@ -39,6 +65,7 @@ namespace ConsoleCards.Presentation.Content
         public static bool TryPickFolder(string title, out string folder)
         {
             folder = string.Empty;
+            if (!AgreeToArtPledge()) return false; // ART-PLEDGE
 #if UNITY_EDITOR
             folder = UnityEditor.EditorUtility.OpenFolderPanel(title, string.Empty, string.Empty);
             return !string.IsNullOrEmpty(folder);
@@ -91,6 +118,13 @@ namespace ConsoleCards.Presentation.Content
 
         [DllImport("user32.dll")]
         private static extern IntPtr GetActiveWindow();
+
+        private const uint MbOkCancel = 0x00000001;
+        private const uint MbIconInformation = 0x00000040;
+        private const int IdOk = 1;
+
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+        private static extern int MessageBoxW(IntPtr owner, string text, string caption, uint type);
 
         private static bool TryPickWindows(string title, out string path)
         {

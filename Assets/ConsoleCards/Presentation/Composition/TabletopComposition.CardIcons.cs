@@ -64,7 +64,8 @@ namespace ConsoleCards.Presentation.Composition
             CardFrameStyle style = definition != null ? CardFrameStyleOf(definitionId) : null;
             CardFrameVariant variant = style != null ? style.Variant(definition.FrameVariant) : null;
             // Owner, 2026-11-21: a whole-card picture has its own frame, name and rules: nothing is drawn over it.
-            bool wholeCard = definition != null && definition.WholeCard;
+            // NOFRAME (owner, 2026-12-22: "I really don't need custom borders for Trap Floor or any"): every card is.
+            bool wholeCard = definition != null;
             bool framed = !wholeCard && variant != null && variant.ShowFrame;
             string icons = definition != null && !wholeCard ? definition.EdgeSymbolsText : string.Empty;
             Material[] materials = definition != null && (framed || icons.Length > 0)

@@ -22,6 +22,13 @@ namespace ConsoleCards.Editor.Content
             "Assets/3D Models/CARD/",
         };
 
+        // The games' card pictures (fronts, backs, avatars): each keeps its own shape (see OnPreprocessTexture).
+        private static readonly string[] CardPictureFolders =
+        {
+            "Assets/ConsoleCards/Content/Art/TrapFloor/",
+            "Assets/ConsoleCards/Content/Art/StandIn/",
+        };
+
         private void OnPreprocessTexture()
         {
             if (!IsCardArt(assetPath) || !(assetImporter is TextureImporter importer)) return;
@@ -34,15 +41,25 @@ namespace ConsoleCards.Editor.Content
             importer.mipMapBias = CardArtMipMapBias;
             importer.filterMode = FilterMode.Trilinear;
             importer.anisoLevel = CardArtAnisoLevel;
+            // Owner, 2026-12-22 (the Card Studio showed cards cut and too big): a card picture keeps its own shape. It
+            // is never rescaled to a power of two (1500 x 2100 became 1024 x 2048), its edges are not repeated, and
+            // its see-through corners take no colour from outside the card. Only the card picture folders: other art
+            // (felt, boards) may tile.
+            if (!IsIn(assetPath, CardPictureFolders)) return;
+            importer.npotScale = TextureImporterNPOTScale.None;
+            importer.wrapMode = TextureWrapMode.Clamp;
+            importer.alphaIsTransparency = true;
         }
 
-        private static bool IsCardArt(string path)
+        private static bool IsCardArt(string path) => IsIn(path, CardArtFolders);
+
+        private static bool IsIn(string path, string[] folders)
         {
             if (string.IsNullOrEmpty(path)) return false;
             string normalised = path.Replace('\\', '/');
-            for (int i = 0; i < CardArtFolders.Length; i++)
+            for (int i = 0; i < folders.Length; i++)
             {
-                if (normalised.StartsWith(CardArtFolders[i], System.StringComparison.OrdinalIgnoreCase)) return true;
+                if (normalised.StartsWith(folders[i], System.StringComparison.OrdinalIgnoreCase)) return true;
             }
 
             return false;

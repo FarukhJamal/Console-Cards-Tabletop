@@ -37,11 +37,23 @@ namespace ConsoleCards.Presentation.Content
                     return false;
                 }
 
+                // Owner, 2026-12-22 (the cartridge back looked small on its card): an empty see-through margin around
+                // the picture is not part of the card. It is cut off first, so the picture fills the card.
+                Texture2D trimmed = TrimClearMargin(picture);
+                bool wasTrimmed = trimmed != picture;
+                if (wasTrimmed)
+                {
+                    UnityEngine.Object.Destroy(picture);
+                    picture = trimmed;
+                }
+
                 int width = picture.width;
                 int height = picture.height;
-                if (aspect <= 0f || height <= 0 || Mathf.Abs(((float)width / height) - aspect) <= ShapeTolerance) return true;
+                bool rightShape = aspect <= 0f || height <= 0 || Mathf.Abs(((float)width / height) - aspect) <= ShapeTolerance;
+                if (rightShape && !wasTrimmed) return true;
 
-                shaped = fit ? Fit(picture, aspect) : Crop(picture, aspect);
+                // A trimmed picture is always made the card's exact shape, so it is never stretched even a little.
+                shaped = aspect <= 0f ? Crop(picture, (float)width / height) : fit ? Fit(picture, aspect) : Crop(picture, aspect);
                 string folder = Path.Combine(UnityEngine.Application.temporaryCachePath, "card-pictures");
                 Directory.CreateDirectory(folder);
                 shapedPath = Path.Combine(folder, (string.IsNullOrEmpty(name) ? "picture" : name) + ".png");
@@ -60,6 +72,40 @@ namespace ConsoleCards.Presentation.Content
                 if (picture != null) UnityEngine.Object.Destroy(picture);
                 if (shaped != null) UnityEngine.Object.Destroy(shaped);
             }
+        }
+
+        // The part of the picture inside its see-through margin (alpha 8 or less), or the picture itself when it has no
+        // such margin or is see-through all over.
+        private static Texture2D TrimClearMargin(Texture2D picture)
+        {
+            const byte Clear = 8;
+            int width = picture.width;
+            int height = picture.height;
+            Color32[] pixels = picture.GetPixels32();
+            int left = width;
+            int right = -1;
+            int bottom = height;
+            int top = -1;
+            for (int y = 0; y < height; y++)
+            {
+                int row = y * width;
+                for (int x = 0; x < width; x++)
+                {
+                    if (pixels[row + x].a <= Clear) continue;
+                    if (x < left) left = x;
+                    if (x > right) right = x;
+                    if (y < bottom) bottom = y;
+                    if (y > top) top = y;
+                }
+            }
+
+            if (right < 0 || (left == 0 && bottom == 0 && right == width - 1 && top == height - 1)) return picture;
+            int trimmedWidth = right - left + 1;
+            int trimmedHeight = top - bottom + 1;
+            Texture2D trimmed = new Texture2D(trimmedWidth, trimmedHeight, TextureFormat.RGBA32, false);
+            trimmed.SetPixels(picture.GetPixels(left, bottom, trimmedWidth, trimmedHeight));
+            trimmed.Apply(false);
+            return trimmed;
         }
 
         // The middle of the picture in the card's shape.

@@ -31,6 +31,7 @@ namespace ConsoleCards.Presentation.Content
     {
         private readonly List<ContentArtEntry> entries = new List<ContentArtEntry>();
         private readonly HashSet<string> entryKeys = new HashSet<string>(StringComparer.Ordinal);
+        private readonly HashSet<string> gameCardIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase); // ART-LOCK
         private List<ContentPackInfo> packs = new List<ContentPackInfo>();
         private ContentUploadIndex uploads = new ContentUploadIndex();
         private GameDefinition game;
@@ -49,6 +50,35 @@ namespace ConsoleCards.Presentation.Content
 
         // Doc 63 (owner, 2026-11-21): "Your cards" has no game edits in the project under it.
         private bool UsesGameData => GameDataStore != null && !PlayerLibrary.IsLibrary(GameId);
+
+        // ART-LOCK (owner, 2026-12-22: "we don't allow Trap Floor or the default games or the DLC games to change their
+        // art; you can only change the art for your own games"): a game that ships with the platform keeps its own
+        // pictures. A player's or a pack's picture for one of its keys, or a card change that points one of its cards at
+        // another picture, is not used. Only the project's game edits (StreamingAssets/GameData, made in the Unity editor)
+        // change them. "Your cards" (the player's own cards and games) is never locked.
+        private bool LocksGameArt => game != null && !PlayerLibrary.IsLibrary(GameId) && !Store.IsGameData;
+
+        /// <summary>What the player is told when they try to change a locked game's picture.</summary>
+        public const string GameArtLockedMessage =
+            "This game's pictures are part of the game and can't be changed. You can change the pictures of your own cards.";
+
+        /// <summary>True when the player may not change this game's own pictures (<see cref="LocksGameArt"/>).</summary>
+        public bool GameArtIsLocked => LocksGameArt;
+
+        private bool IsLockedKey(string normalizedKey) =>
+            LocksGameArt && (entryKeys.Contains(normalizedKey) || IsGameCardPictureKey(normalizedKey));
+
+        // ART-LOCK: "<game folder>/player/<card id>/front|back" where the id is one of the game's own cards: the key a
+        // card change gives that card's picture (PlayerContent.DefaultArtKey). A player's new card has an id of its own.
+        private bool IsGameCardPictureKey(string normalizedKey)
+        {
+            const string Marker = "/player/";
+            int start = normalizedKey.IndexOf(Marker, StringComparison.Ordinal);
+            if (start < 0) return false;
+            start += Marker.Length;
+            int end = normalizedKey.IndexOf('/', start);
+            return end > start && gameCardIds.Contains(normalizedKey.Substring(start, end - start));
+        }
 
         public ArtLibrary Library { get; } = new ArtLibrary();
         public ContentPackStore Store { get; }
@@ -78,9 +108,54 @@ namespace ConsoleCards.Presentation.Content
         {
             if (!HasGame) return new PlayerCardsFile();
             ContentPackInfo pack = ActivePack;
-            PlayerCardsFile under = UsesGameData ? GameDataStore.LoadCards(GameId) : null;
+            PlayerCardsFile gameData = UsesGameData ? GameDataStore.LoadCards(GameId) : null;
+            PlayerCardsFile under = gameData;
             if (pack != null) under = PlayerCardsFile.Merge(under, pack.Manifest.cards);
-            return PlayerCardsFile.Merge(under, Store.LoadCards(GameId));
+            PlayerCardsFile merged = PlayerCardsFile.Merge(under, Store.LoadCards(GameId));
+            if (LocksGameArt) KeepGameDataPictures(merged, gameData);
+            return merged;
+        }
+
+        // ART-LOCK: each change to one of the game's cards takes its pictures from the game's own edits only (none:
+        // the card's built-in pictures). The rest of the change (name, text, count, cost) is kept. Records are copied
+        // first, so a pack's cached cards are not changed.
+        private static void KeepGameDataPictures(PlayerCardsFile merged, PlayerCardsFile gameData)
+        {
+            for (int i = 0; i < merged.changes.Count; i++)
+            {
+                CardChangeRecord change = merged.changes[i];
+                if (change == null) continue;
+                CardChangeRecord own = FindChange(gameData, change.cardId);
+                bool front = own != null && own.changeFrontArt;
+                bool back = own != null && own.changeBackArt;
+                string frontKey = front ? own.frontArtKey : string.Empty;
+                string backKey = back ? own.backArtKey : string.Empty;
+                bool fit = own != null && own.fitPicture;
+                if (change.changeFrontArt == front && change.frontArtKey == frontKey
+                    && change.changeBackArt == back && change.backArtKey == backKey && change.fitPicture == fit)
+                {
+                    continue;
+                }
+
+                CardChangeRecord copy = JsonUtility.FromJson<CardChangeRecord>(JsonUtility.ToJson(change));
+                copy.changeFrontArt = front;
+                copy.frontArtKey = frontKey;
+                copy.changeBackArt = back;
+                copy.backArtKey = backKey;
+                copy.fitPicture = fit;
+                merged.changes[i] = copy;
+            }
+        }
+
+        private static CardChangeRecord FindChange(PlayerCardsFile file, string cardId)
+        {
+            for (int i = 0; file != null && file.changes != null && i < file.changes.Count; i++)
+            {
+                CardChangeRecord change = file.changes[i];
+                if (change != null && string.Equals(change.cardId, cardId, StringComparison.OrdinalIgnoreCase)) return change;
+            }
+
+            return null;
         }
 
         /// <summary>The decks: the active pack's with the player's own on top, as <see cref="LoadPlayerCards"/>.</summary>
@@ -125,6 +200,7 @@ namespace ConsoleCards.Presentation.Content
             Library.ClearBuiltIn();
             entries.Clear();
             entryKeys.Clear();
+            gameCardIds.Clear();
             packs.Clear();
             ActivePackId = string.Empty;
             uploads = new ContentUploadIndex();
@@ -183,6 +259,7 @@ namespace ConsoleCards.Presentation.Content
                 for (int i = 0; i < pack.Manifest.art.Count; i++)
                 {
                     ContentArtFile file = pack.Manifest.art[i];
+                    if (IsLockedKey(ArtLibrary.NormalizeKey(file.key))) continue; // ART-LOCK: the game keeps its own picture
                     if (LoadInto(ArtLayer.GamePack, pack.Folder, file, out string error))
                     {
                         loaded++;
@@ -242,6 +319,12 @@ namespace ConsoleCards.Presentation.Content
             if (game == null || normalized.Length == 0)
             {
                 message = "There is no picture to replace here.";
+                return false;
+            }
+
+            if (IsLockedKey(normalized))
+            {
+                message = GameArtLockedMessage; // ART-LOCK
                 return false;
             }
 
@@ -344,6 +427,7 @@ namespace ConsoleCards.Presentation.Content
                 {
                     CardDefinition card = cards[i];
                     if (card == null) continue;
+                    if (!string.IsNullOrEmpty(card.StableId)) gameCardIds.Add(card.StableId.Trim());
                     AddEntry(card.FrontArtworkReference, card.DisplayName, card.FrontArtwork);
                     AddEntry(card.BackArtworkReference, $"{card.DisplayName} (back)", card.BackArtwork);
                 }
@@ -384,6 +468,7 @@ namespace ConsoleCards.Presentation.Content
             for (int i = uploads.pictures.Count - 1; i >= 0; i--)
             {
                 ContentArtFile file = uploads.pictures[i];
+                if (IsLockedKey(ArtLibrary.NormalizeKey(file.key))) continue; // ART-LOCK: a picture saved before the lock
                 if (!LoadInto(ArtLayer.PlayerUpload, folder, file, out string error))
                 {
                     Debug.LogWarning($"[Content] Your picture for {file.key}: {error}");

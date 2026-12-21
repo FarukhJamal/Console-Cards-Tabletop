@@ -252,10 +252,12 @@ namespace ConsoleCards.Presentation.Composition
                 DeckSummary = EditorDeckSummary(gameName),
                 Rows = BuildEditorRows(),
                 Status = string.IsNullOrEmpty(status)
-                    ? ContentPackStore.InSomeoneElsesRoom ? CardEditorRoomHint : CardEditorHint
+                    ? ContentPackStore.InSomeoneElsesRoom ? CardEditorRoomHint
+                        : EditorArt.GameArtIsLocked ? ContentArtService.GameArtLockedMessage // ART-LOCK: why Replace is off
+                        : CardEditorHint
                     : status,
                 Saved = editorAutoSaved,
-                CanImport = PictureFilePicker.IsAvailable,
+                CanImport = PictureFilePicker.IsAvailable && !EditorArt.GameArtIsLocked, // ART-LOCK: not into a shipped game
                 ShowWorksLike = !EditingLibrary, // doc 63
             };
             editorLastStatus = status ?? string.Empty;
@@ -281,10 +283,16 @@ namespace ConsoleCards.Presentation.Composition
                     : draft.IsNew ? $"{model0.DisplayName} ({model0.Category})" : $"Itself ({model0.Category})";
                 model.CanChangeWorksLike = draft.IsNew && editorGameCards.Count > 1;
                 model.Front = DraftPicture(draft.FrontKey, model0, true);
-                model.Back = DraftPicture(draft.BackKey, model0, false);
-                model.CanChoosePictures = PictureFilePicker.IsAvailable;
-                model.CanClearFront = draft.IsNew ? draft.FrontKey.Length > 0 : !SameArtKey(draft.FrontKey, model0?.FrontArtworkReference);
-                model.CanClearBack = !SameArtKey(draft.BackKey, model0?.BackArtworkReference);
+                // Owner, 2026-12-22: at a Trap Floor table every card shows the game's shared back (BackArt), so the
+                // studio shows that back for the game's cards, as in play.
+                Texture2D sharedBack = EditorSharedBack();
+                model.Back = sharedBack != null ? sharedBack : DraftPicture(draft.BackKey, model0, false);
+                // ART-LOCK (owner, 2026-12-22): a shipped game's own cards keep their pictures; your new cards are yours.
+                bool picturesLocked = EditorArt.GameArtIsLocked && !draft.IsNew;
+                model.CanChoosePictures = PictureFilePicker.IsAvailable && !picturesLocked;
+                model.CanClearFront = !picturesLocked
+                    && (draft.IsNew ? draft.FrontKey.Length > 0 : !SameArtKey(draft.FrontKey, model0?.FrontArtworkReference));
+                model.CanClearBack = !picturesLocked && sharedBack == null && !SameArtKey(draft.BackKey, model0?.BackArtworkReference);
                 model.CanReset = true;
                 model.ResetText = draft.IsNew ? "Undo edits" : "Reset to the game's card";
                 model.CanDelete = draft.IsNew;
@@ -482,6 +490,12 @@ namespace ConsoleCards.Presentation.Composition
         {
             if (editorDraft == null) return;
             ApplyTyped(typed);
+            if (EditorArt.GameArtIsLocked && !editorDraft.IsNew) // ART-LOCK: the game's own card keeps its pictures
+            {
+                ShowCardEditor(ContentArtService.GameArtLockedMessage);
+                return;
+            }
+
             if (!PictureFilePicker.TryPick(front ? "Choose the card's front picture" : "Choose the card's back picture", out string path))
             {
                 ShowCardEditor(string.Empty);
@@ -504,6 +518,12 @@ namespace ConsoleCards.Presentation.Composition
         {
             if (editorDraft == null) return;
             ApplyTyped(typed);
+            if (EditorArt.GameArtIsLocked && !editorDraft.IsNew) // ART-LOCK
+            {
+                ShowCardEditor(ContentArtService.GameArtLockedMessage);
+                return;
+            }
+
             CardDefinition model = FindEditorGameCard(editorDraft.WorksLikeId);
             if (front)
             {
@@ -539,18 +559,16 @@ namespace ConsoleCards.Presentation.Composition
 
         internal void FillEditorFrame(CardEditorModel model, CardFrameStyle style, CardEditorDraft draft)
         {
-            CardFrameVariant variant = style != null ? style.Variant(draft.Frame) : null;
-            bool framed = !draft.WholeCard && variant != null && variant.ShowFrame; // a whole-card picture: no frame
-            model.FrameTexture = framed ? style.FrameTextureOf(variant) : null;
-            model.FrameColor = framed ? variant.FrameColor : Color.white;
-            model.SideTabTexture = framed ? style.SideTabTexture : null;
-            model.CornerTabTexture = framed ? style.CornerTabTexture : null;
-            model.TabColor = framed ? variant.TabColor : Color.white;
-            bool[] tabs = new bool[CardDefinition.EdgeIconCount];
-            for (int i = 0; i < tabs.Length; i++) tabs[i] = !draft.WholeCard && draft.Icons[i] != ConsoleSymbol.None;
-            model.TabShown = tabs;
-            model.FrameName = EditorFrameName(style, draft.Frame);
-            model.CanChangeFrame = style != null && style.Variants.Count > 0;
+            // NOFRAME (owner, 2026-12-22: "I really don't need custom borders for Trap Floor or any"): every card's picture
+            // is the whole card, as on the table (TabletopComposition.ApplyCardIcons): no frame, no tabs, nothing to pick.
+            model.FrameTexture = null;
+            model.FrameColor = Color.white;
+            model.SideTabTexture = null;
+            model.CornerTabTexture = null;
+            model.TabColor = Color.white;
+            model.TabShown = new bool[CardDefinition.EdgeIconCount];
+            model.FrameName = "No frame: the picture is the whole card";
+            model.CanChangeFrame = false;
         }
 
         internal static string EditorFrameName(CardFrameStyle style, string frame)
@@ -1168,6 +1186,17 @@ namespace ConsoleCards.Presentation.Composition
             }
 
             return EditorArt.Resolve(key, own);
+        }
+
+        // The back every card of the studio's game shows in play: its first board back (Trap Floor), else null.
+        private Texture2D EditorSharedBack()
+        {
+            GameDefinition game = editorGame;
+            if (game == null || EditingLibrary || game.BoardCardBacks == null || game.BoardCardBacks.Count == 0) return null;
+            string key = game.BoardCardBackReferences != null && game.BoardCardBackReferences.Count > 0
+                ? game.BoardCardBackReferences[0]
+                : string.Empty;
+            return key.Length > 0 ? EditorArt.Resolve(key, game.BoardCardBacks[0]) : game.BoardCardBacks[0];
         }
 
         internal CardDefinition FindEditorGameCard(string cardId)

@@ -378,6 +378,7 @@ namespace ConsoleCards.Presentation.UI
             backPreview.texture = model.Back;
             backPreview.color = model.Back != null ? Color.white : new Color(1f, 1f, 1f, 0.35f);
             frontBlankName.gameObject.SetActive(model.Front == null);
+            ShowBlankWord(backPreview, model.Back == null); // the back's "BACK" word was left over its picture
             chooseFrontButton.interactable = model.CanChoosePictures;
             chooseBackButton.interactable = model.CanChoosePictures;
             clearFrontButton.interactable = model.CanClearFront;
@@ -563,6 +564,15 @@ namespace ConsoleCards.Presentation.UI
                 if (faceFills != null && i < faceFills.Length && faceFills[i] != null) faceFills[i].color = whole == model.WholeCard ? tabOn : tabOff;
             }
 
+            // NOFRAME (owner, 2026-12-22): no card has a game frame, so "THE PICTURE IS" has nothing to choose.
+            if (faceButtons != null && faceButtons.Length > 0 && faceButtons[0] != null)
+            {
+                Transform faceRow = faceButtons[0].transform.parent;
+                if (faceRow != null && faceRow.gameObject.activeSelf) faceRow.gameObject.SetActive(false);
+                Transform faceTitle = faceRow != null && faceRow.parent != null ? faceRow.parent.Find("FaceTitle") : null;
+                if (faceTitle != null && faceTitle.gameObject.activeSelf) faceTitle.gameObject.SetActive(false);
+            }
+
             // A large card has the same shape; its pictures want 1.4 times the pixels.
             float scale = model.Large ? 1.4f : 1f;
             if (bestSizeLabel != null) bestSizeLabel.text = $"{Mathf.RoundToInt(bestSize.x * scale)} × {Mathf.RoundToInt(bestSize.y * scale)} px";
@@ -698,6 +708,13 @@ namespace ConsoleCards.Presentation.UI
             image.uvRect = shape > card
                 ? new Rect((1f - (card / shape)) * 0.5f, 0f, card / shape, 1f)
                 : new Rect(0f, (1f - (shape / card)) * 0.5f, 1f, shape / card);
+        }
+
+        // A preview slot's placeholder word (its "Blank" text), shown only while the slot has no picture.
+        private static void ShowBlankWord(RawImage preview, bool shown)
+        {
+            Transform blank = preview != null && preview.transform.parent != null ? preview.transform.parent.Find("Blank") : null;
+            if (blank != null && blank.gameObject.activeSelf != shown) blank.gameObject.SetActive(shown);
         }
 
         private bool RightShape(Texture picture)
