@@ -907,6 +907,7 @@ namespace ConsoleCards.Presentation.Composition
                 new TrapFloorSaveFromFallCommand(LocalContextFor(actor), player, hole, card));
             if (!saved.Succeeded) return false;
             AnnounceFallSaved(player, card, $"the floor collapsed under them at {tile}; they stay on the hole and step off next turn");
+            ShowSavedPopup(player, card, hole, false, PlayerId.Empty); // SAVEPOPUP
             return true;
         }
 
@@ -931,6 +932,7 @@ namespace ConsoleCards.Presentation.Composition
                 if (!saved.Succeeded) continue;
                 AnnounceFallSaved(player, lasso,
                     $"{FormatPlayerShortName(holder)} pulls them off the collapsing tile at {tile} to {holderTile}");
+                ShowSavedPopup(player, lasso, target, true, holder); // SAVEPOPUP
                 PullToLassoTile(player, target);
                 return true;
             }
@@ -948,10 +950,7 @@ namespace ConsoleCards.Presentation.Composition
 
         private void AnnounceFallSaved(PlayerId player, TabletopObjectId card, string why)
         {
-            string name = host.matchState.Cards.TryGetValue(card, out CardInstanceState state)
-                && host.TryGetAuthoredCardDefinition(state.BaseState.DefinitionId, out CardDefinition definition)
-                    ? definition.DisplayName
-                    : "An Ability";
+            string name = SaveCardName(card, "An Ability");
             string line = $"{name.ToUpperInvariant()} saves {FormatPlayerName(player).ToUpperInvariant()}: {why}.";
             host.FeedbackLine(line, FeedbackSeverity.Gain);
             // Owner, 2026-12-20 ("a tile collapsed under the player, but he was not eliminated"): a save is automatic, so it
@@ -967,11 +966,54 @@ namespace ConsoleCards.Presentation.Composition
         private void OnFallSaved(TrapFloorSaveFromFallCommand command, TrapFloorEffectResult result)
         {
             if (!result.Succeeded || !host.ViewSync.Ready || !host.Replicated.Replaying) return;
-            string line = $"{FormatPlayerName(command.PlayerId).ToUpperInvariant()} is saved from the fall.";
+            string name = SaveCardName(command.CardInstanceId, null); // SAVEPOPUP: the card is named here too
+            string line = name == null
+                ? $"{FormatPlayerName(command.PlayerId).ToUpperInvariant()} is saved from the fall."
+                : $"{name.ToUpperInvariant()} saves {FormatPlayerName(command.PlayerId).ToUpperInvariant()} from the fall.";
             host.FeedbackLine(line, FeedbackSeverity.Gain);
             host.runtimeUi?.ShowFeedbackMessage(line, FeedbackSeverity.Gain); // seen on every computer (2026-12-20)
+            ShowSavedPopup(command.PlayerId, command.CardInstanceId,
+                command.IsLasso ? command.TargetFloorCardId : command.HoleFloorCardId, command.IsLasso, command.LassoPlayerId);
             if (command.IsLasso) PullToLassoTile(command.PlayerId, command.TargetFloorCardId);
             RefreshTrapFloorStatusUi();
+        }
+
+        private string SaveCardName(TabletopObjectId card, string fallback) =>
+            host.matchState.Cards.TryGetValue(card, out CardInstanceState state)
+            && host.TryGetAuthoredCardDefinition(state.BaseState.DefinitionId, out CardDefinition definition)
+                ? definition.DisplayName
+                : fallback;
+
+        // SAVEPOPUP (owner, 2026-12-21: "there should be a pop-up that you have used Shield, so you are saved, because if
+        // there's not, it seems like a bug"): the saved player's own screen (every computer that plays them, hot-seat
+        // too) shows the card that saved them beside the tile, at every assist level, until Got it.
+        private void ShowSavedPopup(PlayerId player, TabletopObjectId card, TabletopObjectId tile, bool lasso, PlayerId holder)
+        {
+            if (host.runtimeUi == null || player.IsEmpty || !host.IsPlayerOnThisComputer(player)) return;
+            string name = SaveCardName(card, "Ability");
+            UnityEngine.Texture front = host.matchState.Cards.TryGetValue(card, out CardInstanceState state)
+                && host.TryGetAuthoredCardDefinition(state.BaseState.DefinitionId, out CardDefinition definition)
+                    ? host.FrontArt(definition)
+                    : null;
+            string body = lasso
+                ? $"The floor collapsed under {FormatPlayerName(player)}. {FormatPlayerShortName(holder)}'s {name} pulled them to "
+                    + "their tile, so they stay in."
+                : $"The floor collapsed under {FormatPlayerName(player)}. Their {name} saved them: they stay in, standing on the "
+                    + $"hole, and step off it on their next turn. The {name} is used.";
+            host.runtimeUi.ShowFocusedCardReveal(new FocusedCardRevealModel(
+                tile.IsEmpty ? card : tile,
+                host.CurrentBoardCardBack(),
+                front,
+                "SAVED FROM THE FALL",
+                name.ToUpperInvariant() + " USED",
+                name,
+                $"{FormatPlayerName(player)} is saved",
+                body,
+                "Got it",
+                CloseFocusedSearchReveal)
+            {
+                AlwaysAsk = true, // Free and Reminders too: a save the player did not see looks like a bug
+            });
         }
 
         // A use made on another computer: the tiles it turned over are turned here too.
