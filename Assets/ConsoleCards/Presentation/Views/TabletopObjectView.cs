@@ -185,6 +185,13 @@ namespace ConsoleCards.Presentation.Views
             transform.localScale = overlayBaseScale * scaleFactor;
         }
 
+        /// <summary>
+        /// The View's own local scale (TINY-CARD), whatever a slide or the screen hand shows it at this frame. Item 15
+        /// (7 Dec playtest, "a player's hand appeared far away"): a layout measured a card mid-slide at its screen-hand
+        /// size and stacked a whole hand in one spot.
+        /// </summary>
+        internal Vector3 RestingLocalScale => authoredScaleKnown ? authoredScale : BaseLocalScale;
+
         /// <summary>TINY-CARD: the View's own size, recorded once by the spawner after it sized the View.</summary>
         internal void RecordAuthoredScale()
         {

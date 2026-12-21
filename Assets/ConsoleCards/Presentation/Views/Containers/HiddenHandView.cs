@@ -213,6 +213,13 @@ namespace ConsoleCards.Presentation.Views.Containers
             if (collider is BoxCollider box)
             {
                 Vector3 size = Vector3.Scale(box.size, box.transform.lossyScale);
+                // Item 15 (7 Dec playtest): at a new round the collected cards slide from the screen hand, starting at its
+                // small size, in the same frame as the deal lays this row out. Measure the card at its own size, not the
+                // size that slide shows it at, or the row spacing shrinks and the whole hand stands in one spot.
+                Vector3 now = card.transform.localScale;
+                Vector3 own = card.RestingLocalScale;
+                if (Mathf.Abs(now.x) > 0.0001f && Mathf.Abs(now.z) > 0.0001f)
+                    size = new Vector3(size.x * (own.x / now.x), size.y, size.z * (own.z / now.z));
                 float a = Mathf.Abs(size.x);
                 float b = Mathf.Abs(size.z);
                 float side = longSide ? Mathf.Max(a, b) : Mathf.Min(a, b);
