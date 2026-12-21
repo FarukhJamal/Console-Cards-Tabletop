@@ -46,7 +46,7 @@ namespace ConsoleCards.Application.Authority
         FloorMismatch = 16,
         /// <summary>This computer's seat was wrong.</summary>
         SeatMismatch = 17,
-        /// <summary>A die result from the host did not come back.</summary>
+        /// <summary>A die result from the host did not come back. (R6: no longer raised; the number is kept.)</summary>
         DieResultMissing = 18,
         /// <summary>A piece the host set right is not loose here.</summary>
         PieceMissing = 19,

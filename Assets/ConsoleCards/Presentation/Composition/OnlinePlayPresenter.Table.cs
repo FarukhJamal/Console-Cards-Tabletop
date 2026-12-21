@@ -180,7 +180,6 @@ namespace ConsoleCards.Presentation.Composition
             host.TrapFloorGame?.ForgetRequestTails(); // R4 fix 3: nothing asked in an earlier session is still waited for
             requestIds.Clear(); // R4 fix 5
             requestTimes.Clear();
-            awaitingHostDice.Clear(); // AUTH-DICE
             dirty = false;
             matchReplaced = false;
             awaitingTable = false;
@@ -615,14 +614,6 @@ namespace ConsoleCards.Presentation.Composition
             }
             else
             {
-                if (command is CommitPhysicalObjectCommand thrown
-                    && thrown.SettledDieValue.HasValue
-                    && host.TrapFloorGame.IsRulesDie(thrown.ObjectId))
-                {
-                    // AUTH-DICE: the game reads this die only once the host's result is back (TickLate waits for it).
-                    awaitingHostDice[thrown.Context.Id] = Time.unscaledTime;
-                }
-
                 DiagCommandSent(command); // NET-DIAG
                 SendCommandToHost(payload);
             }
@@ -847,45 +838,6 @@ namespace ConsoleCards.Presentation.Composition
             Debug.LogWarning($"[Online] After {after} this table is at change {here - revisionLead}, the host's at {hostRevision}: asking for the host's table.");
             RequestTable("this table's change count differed from the host's", WholeTableCause.RevisionMismatch);
             return false;
-        }
-
-        // ---------- AUTH-DICE ----------
-
-        private readonly Dictionary<CommandId, float> awaitingHostDice = new Dictionary<CommandId, float>();
-        private const float HostDieWaitSeconds = 4f;
-
-        /// <summary>
-        /// A joined computer threw a die a rule reads (Full) and the host's result is not back yet. The game does not read
-        /// the die meanwhile, so it never acts on a face the host then replaces.
-        /// </summary>
-        internal bool RulesDiceAwaitingHost
-        {
-            get
-            {
-                if (awaitingHostDice.Count == 0) return false;
-                float now = Time.unscaledTime;
-                List<CommandId> late = null;
-                foreach (KeyValuePair<CommandId, float> pair in awaitingHostDice)
-                {
-                    if (now - pair.Value > HostDieWaitSeconds) (late ??= new List<CommandId>()).Add(pair.Key);
-                }
-
-                if (late != null)
-                {
-                    for (int i = 0; i < late.Count; i++) awaitingHostDice.Remove(late[i]);
-                    Debug.LogWarning("[Authority] The host's die result did not come back in time; asking for the table.");
-                    RequestTable("a die result from the host did not come back", WholeTableCause.DieResultMissing);
-                }
-
-                return awaitingHostDice.Count > 0;
-            }
-        }
-
-        private void TakeHostDieResult(CommitPhysicalObjectCommand echoed)
-        {
-            bool waited = awaitingHostDice.Remove(echoed.Context.Id);
-            if (!waited || !echoed.SettledDieValue.HasValue) return;
-            host.TakeHostDieResult(echoed);
         }
 
         private void HostCommand(Member member, byte[] message)
@@ -1171,8 +1123,6 @@ namespace ConsoleCards.Presentation.Composition
             // R4: what the player's own action goes on to do on this screen once its command is the table's (the part
             // that ran right after the command when it was run here at once).
             if (outcome == ReplayOutcome.Accepted) host.TrapFloorGame.RunRequestTails();
-            if (outcome == ReplayOutcome.AlreadyApplied && command is CommitPhysicalObjectCommand own)
-                TakeHostDieResult(own); // AUTH-DICE: our own throw came back; a rules die shows the host's result
             if (outcome == ReplayOutcome.Rejected || outcome == ReplayOutcome.Unknown)
             {
                 LogReplayRefused(command, outcome, "asking the host for the whole table");
@@ -1460,7 +1410,6 @@ namespace ConsoleCards.Presentation.Composition
             revisionLead = 0L; // R4: the host's table, the host's revision
             leadRebase = false;
             DiagTableApplyEnd(ok); // M0 NET-DIAG
-            awaitingHostDice.Clear(); // AUTH-DICE: the table now holds the host's results
             dirty = false;
             matchReplaced = false;
             // RESYNC-1 (owner, 2026-11-25: "next floor did not start on the client"): a table that could not be shown is asked

@@ -8235,9 +8235,6 @@ namespace ConsoleCards.Presentation.Composition
         {
             TickTurnFlow(); // R4: a next deal a joined computer asked for (one field check)
             host.RefreshBoardCardBacksIfRoundChanged(); // the floor's backs change with the round
-            // AUTH-DICE (Full, joined computer): a die a rule reads was thrown here; nothing reads the dice until the host's
-            // result for it is back, so no collapse, Crane or Blind direction acts on a face the host then replaces.
-            if (host.RulesDiceAwaitingHost) return;
             // CRANE-1 first: while the Crane waits for its roll, the floor dice belong to it (owner, 2026-10-30: the
             // Crane roll was taken as a collapse roll and showed the collapse popup).
             TickAskedCraneOnThisScreen(); // R2/R3: a roll asked for this screen's player by the host
