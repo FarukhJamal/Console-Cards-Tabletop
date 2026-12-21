@@ -145,7 +145,7 @@ namespace ConsoleCards.Presentation.UI
 
             setupPanel.SetActive(!showRules);
             setupNote.SetActive(!showRules);
-            start.gameObject.SetActive(!showRules);
+            start.gameObject.SetActive(true); // owner, 2026-12-21: START on both tabs (Setup and How to play)
             start.interactable = model.CanStart;
             rulesPanel.SetActive(showRules);
             setupTab.image.color = showRules ? activeTab : idleTab;
