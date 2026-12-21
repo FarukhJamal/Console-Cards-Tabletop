@@ -365,6 +365,19 @@ namespace ConsoleCards.Presentation.Composition
             CollapseRollMadeByAPlayer(out DieState x, out DieState y)
             && FloorDiceReadPauseOver(x.BaseState.PhysicalRevision, y.BaseState.PhysicalRevision);
 
+        // BLINDUI (owner, 2026-12-21: rolled twice on A, then on B, and the Collapse popup came up on A): online, the
+        // popup of a waiting collapse is on the computer whose player threw the roll it reads (the rules let that player
+        // press Collapse, TrapFloorCollapseUseCase), so a roll again by another player moves it there. Before that roll,
+        // and offline / hot-seat / a private session, it stays with the collapse's actor as before. Every computer gives
+        // the same answer (accepted dice and rules state). Per frame: a few dictionary lookups, no allocation.
+        private PlayerId CollapsePopupActor()
+        {
+            PlayerId actor = host.physicalFloorCollapseActor;
+            if (!host.IsOnlineTable || UsesLegacyRuleChains || !CollapseRollMadeByAPlayer(out DieState x, out DieState y)) return actor;
+            PlayerId thrower = TrapFloorPendingRollRules.CollapseRollThrower(host.trapFloorCollapseState, x, y);
+            return !thrower.IsEmpty && IsTurnParticipant(thrower) ? thrower : actor;
+        }
+
         // End Floor Turn waits for a rolled tile's Collapse only while that button is really there (review W3).
         // On the screen of the collapse's actor: this screen's own popup, exactly as before. On another computer (the
         // host ending the floor turn while a joined player is the actor): what that player's screen shows is worked out
@@ -373,7 +386,7 @@ namespace ConsoleCards.Presentation.Composition
         {
             tile = default;
             TrapFloorCollapseState collapse = host.trapFloorCollapseState;
-            if (collapse == null || !collapse.IsCollapsePending || host.PlaysOnThisScreen(collapse.PendingActorPlayerId)
+            if (collapse == null || !collapse.IsCollapsePending || host.PlaysOnThisScreen(CollapsePopupActor()) // BLINDUI
                 || UsesLegacyRuleChains)
             {
                 if (collapsePreviewId.IsEmpty || !host.physicalFloorCollapsePending) return false;

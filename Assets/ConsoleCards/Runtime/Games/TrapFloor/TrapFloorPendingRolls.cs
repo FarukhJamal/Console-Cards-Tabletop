@@ -115,6 +115,19 @@ namespace ConsoleCards.Games.TrapFloor
             && RolledSince(xAxisDie, collapse.PendingXAxisRevision)
             && RolledSince(yAxisDie, collapse.PendingYAxisRevision);
 
+        /// <summary>
+        /// BLINDUI (owner, 2026-12-21): who threw the roll a waiting collapse reads: the player of the column die's rest
+        /// (every physics commit carries its own player), or of the row die's when only the row die was asked again.
+        /// Empty when not known. Its Collapse popup shows on that player's computer, and that player may press Collapse.
+        /// </summary>
+        public static PlayerId CollapseRollThrower(TrapFloorCollapseState collapse, DieState xAxisDie, DieState yAxisDie)
+        {
+            if (collapse == null) return PlayerId.Empty;
+            DieState die = collapse.PendingXAxisRevision < 0 && collapse.PendingYAxisRevision >= 0 ? yAxisDie : xAxisDie;
+            PhysicalObjectState physical = die != null ? die.BaseState.PhysicalState : null;
+            return physical != null ? physical.ControllingPlayerId : PlayerId.Empty;
+        }
+
         /// <summary>True when the d4 asked for this Blind status lies still with a state accepted after the ask.</summary>
         public static bool IsBlindRollMade(TrapFloorBlindStatusState status, DieState die) =>
             status != null && !status.IsDirectionResolved && status.IsRollAsked && RolledSince(die, status.RollAskedRevision);

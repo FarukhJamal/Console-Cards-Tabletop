@@ -461,7 +461,8 @@ namespace ConsoleCards.Games.TrapFloor
             TrapFloorCollapseError error = Validate(matchState, command, command?.Context ?? default);
             if (error != TrapFloorCollapseError.None) return Failure(error);
             if (!state.IsCollapsePending) return Failure(TrapFloorCollapseError.CollapseNotPending);
-            if (state.PendingActorPlayerId != command.Context.RequestedByPlayerId)
+            if (state.PendingActorPlayerId != command.Context.RequestedByPlayerId
+                && !ThrewTheAskedRoll(matchState, command.Context.RequestedByPlayerId))
                 return Failure(TrapFloorCollapseError.PendingActorMismatch);
             if (!TryGetOfficialDice(matchState, out DieState xAxisDie, out DieState yAxisDie))
                 return Failure(TrapFloorCollapseError.OfficialDiceMissing);
@@ -594,6 +595,16 @@ namespace ConsoleCards.Games.TrapFloor
 
         // DICE-1 (owner, 2026-10-21): the players roll the dice themselves after the collapse begins, so a die
         // lying on the table (not held) can be used; the result counts once the dice have moved since the begin.
+        // BLINDUI (owner, 2026-12-21: the popup showed on the computer of the first thrower, not of the one who just
+        // threw): the player who threw the roll the waiting collapse asked for may press its Collapse too.
+        private bool ThrewTheAskedRoll(MatchState matchState, PlayerId requester)
+        {
+            return !requester.IsEmpty
+                && TryGetOfficialDice(matchState, out DieState xAxisDie, out DieState yAxisDie)
+                && TrapFloorPendingRollRules.IsCollapseRollMade(state, xAxisDie, yAxisDie)
+                && TrapFloorPendingRollRules.CollapseRollThrower(state, xAxisDie, yAxisDie) == requester;
+        }
+
         private static bool CanUseLaunchedDie(DieState die)
         {
             PhysicalObjectState physical = die.BaseState.PhysicalState;

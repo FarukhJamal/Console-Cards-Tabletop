@@ -1269,8 +1269,11 @@ namespace ConsoleCards.Presentation.Composition
 
             // AUTH-4 (authority audit, 2026-11-05): a collapse begun on another computer is finished there; a throw here
             // would be sent for a player this computer does not play and never run.
-            if (!host.IsPlayerOnThisComputer(host.physicalFloorCollapseActor))
+            PlayerId popupActor = CollapsePopupActor(); // BLINDUI: online, the player who threw this roll
+            if (!host.IsPlayerOnThisComputer(popupActor))
             {
+                // BLINDUI: another player threw again: this screen's popup of the earlier roll closes; the mark stays.
+                if (!collapsePreviewId.IsEmpty && !collapseAskedOfHost) ResetCollapsePreview();
                 MarkCollapseTargetForSpectator(); // COLLAPSE-MARK: every other computer shows the marked tile too
                 return;
             }
@@ -1311,7 +1314,7 @@ namespace ConsoleCards.Presentation.Composition
 
             ResetCollapsePreview();
             TrapFloorResolveCollapseCommand resolve = new TrapFloorResolveCollapseCommand(
-                host.CreateCommandContext(host.physicalFloorCollapseActor));
+                host.CreateCommandContext(popupActor)); // BLINDUI: the collapse's actor, or online the player who threw
             TrapFloorCollapseResult submitted = host.TableAuthority.Submit<TrapFloorResolveCollapseCommand, TrapFloorCollapseResult>(resolve);
             // R4 (doc 78): a joined computer's Collapse is the host's to make. What follows on this screen (the tile's
             // look, the messages) runs when it comes back; the falls and saves are made by the host after it.
@@ -1422,6 +1425,7 @@ namespace ConsoleCards.Presentation.Composition
             if (host.trapFloorTurnState == null || host.trapFloorTurnService == null || host.trapFloorTemplate == null) return;
             if (!MakesRuleSteps) return; // R4 (doc 78): falls and saves are rule steps: the host makes them (OnCollapseResolved there)
             bool anyOut = false;
+            int stoodThere = 0; // COLLAPSEOUT: what the collapse did to who stood there is written to the log (event-time)
             host.SessionService.BeginUndoBatch();
             try
             {
@@ -1444,13 +1448,29 @@ namespace ConsoleCards.Presentation.Composition
                     PlayerId actor = host.physicalFloorCollapseActor.IsEmpty
                         ? host.trapFloorTurnState.FloorOperatorPlayerId
                         : host.physicalFloorCollapseActor;
-                    if (TrySaveFromCollapse(player, collapsedTile, actor.IsEmpty ? player : actor)) continue; // step 5
+                    stoodThere++;
+                    if (TrySaveFromCollapse(player, collapsedTile, actor.IsEmpty ? player : actor)) // step 5
+                    {
+                        // Never which card (the players are told on screen): only that a save kept the player in.
+                        Debug.Log($"[Collapse] Tile {collapsedTile}: {FormatPlayerName(player)} stood on it and is SAVED by an "
+                            + "Ability (stays in).", host);
+                        continue;
+                    }
+
                     TrapFloorTurnAdvanceResult knocked = SubmitElimination( // AUTH-EFFECTS: every table sees the hole itself
                         player,
                         TrapFloorEliminationReason.Fell,
                         actor.IsEmpty ? player : actor);
-                    if (!knocked.Succeeded) continue;
+                    if (!knocked.Succeeded)
+                    {
+                        Debug.LogWarning($"[Collapse] Tile {collapsedTile}: {FormatPlayerName(player)} stood on it, but the fall "
+                            + $"was refused ({knocked.Error}): the player stays in.", host);
+                        continue;
+                    }
+
                     anyOut = true;
+                    Debug.Log($"[Collapse] Tile {collapsedTile}: {FormatPlayerName(player)} stood on it and is OUT for this floor"
+                        + (host.trapFloorTurnState.IsCurrentFloorFailed ? "; nobody is left: the floor ends." : "."), host);
                     host.FeedbackLine(
                         $"{FormatPlayerName(player).ToUpperInvariant()} fell with the collapsing floor at {collapsedTile}: ELIMINATED for this floor.",
                         FeedbackSeverity.Loss);
@@ -1461,6 +1481,7 @@ namespace ConsoleCards.Presentation.Composition
                 host.SessionService.EndUndoBatch();
             }
 
+            if (stoodThere == 0) Debug.Log($"[Collapse] Tile {collapsedTile}: no pawn of a player still in stood on it.", host);
             if (!anyOut) return;
             if (host.trapFloorTurnState.IsCurrentFloorFailed)
             {
@@ -1665,7 +1686,7 @@ namespace ConsoleCards.Presentation.Composition
                 FloorPopupArt(floor, out _, out front);
             }
 
-            ShowRevealFor(host.physicalFloorCollapseActor, new FocusedCardRevealModel(
+            ShowRevealFor(CollapsePopupActor(), new FocusedCardRevealModel( // BLINDUI
                 floorCardId,
                 host.CurrentBoardCardBack(),
                 front,
