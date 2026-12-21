@@ -723,6 +723,15 @@ namespace ConsoleCards.Presentation.Composition
                 }
             }
 
+            if (Time.unscaledTime < craneHoleUntil)
+            {
+                // CRANEARROW: a Crane/Spring that dropped the pawn on a hole: the arrow and marker show the hole for a moment.
+                boardFeedbackTargets.Clear();
+                boardFeedbackTargets.Add(craneHoleAt);
+                boardFeedback.ShowTargets(boardFeedbackTargets, craneHoleColour, true, craneHoleFrom);
+                return;
+            }
+
             if (pickTargets != null && pickTargets.Count > 0)
             {
                 // A pick in progress: its tiles are the Targets (no path: the player chooses one).
@@ -733,6 +742,22 @@ namespace ConsoleCards.Presentation.Composition
             }
 
             boardFeedback.ShowTargets(boardFeedbackTargets, colour, pawnFound, pawnPosition); // Rush and Dodge tiles are Targets
+        }
+
+        // CRANEARROW: the lit tile + arrow of a launch that sent the pawn onto a hole (the player is then out, so no move is
+        // owed and no guidance exists). Kept for a moment here and drawn by RefreshTrapFloorBoardFeedback on every computer.
+        private const float CraneHoleShownSeconds = 1.5f;
+        private Vector3 craneHoleFrom;
+        private Vector3 craneHoleAt;
+        private Color craneHoleColour;
+        private float craneHoleUntil;
+
+        internal void ShowCraneHoleTarget(Vector3 from, Vector3 at, Color colour)
+        {
+            craneHoleFrom = from;
+            craneHoleAt = at;
+            craneHoleColour = colour;
+            craneHoleUntil = Time.unscaledTime + CraneHoleShownSeconds;
         }
 
         // The table positions of these floor tiles (each frame: no allocation).

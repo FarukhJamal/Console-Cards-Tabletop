@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using ConsoleCards.Application.Results;
 using ConsoleCards.Application.UseCases;
+using ConsoleCards.Core.Coordinates;
 using ConsoleCards.Core.Domain;
 using ConsoleCards.Core.Domain.Dice;
 using ConsoleCards.Core.Domain.Match;
@@ -132,8 +133,10 @@ namespace ConsoleCards.Presentation.Composition
         // On a joined computer, for a launch the host made in this screen's player's name: what it did is said here.
         private void OnTrapLaunched(TrapFloorLaunchTrapCommand command, TrapFloorLaunchResult result)
         {
-            if (!result.Succeeded || !host.ViewSync.Ready || host.trapFloorTemplate == null || UsesLegacyRuleChains) return;
+            if (!result.Succeeded || !host.ViewSync.Ready || host.trapFloorTemplate == null) return;
             PlayerId player = command.Context.RequestedByPlayerId;
+            if (result.IsEliminated && result.TargetOnGrid) ShowLaunchHoleTarget(player, result); // CRANEARROW: every computer
+            if (UsesLegacyRuleChains) return;
             bool moves = !result.IsEliminated && result.SavedByCardId.IsEmpty
                 && !result.TargetFloorCardId.IsEmpty && result.TargetFloorCardId != command.FloorCardId;
             if (host.IsOnlineTable && host.IsRulesAuthority && host.Replicated.InHostReplay)
@@ -158,6 +161,38 @@ namespace ConsoleCards.Presentation.Composition
                     ? $"{trapName} — your pawn is sent to the lit tile ({result.TargetX},{result.TargetY})."
                     : $"{trapName} — move your pawn to the lit tile ({result.TargetX},{result.TargetY}). A face-down tile there flips when you land.",
                 FeedbackSeverity.Info);
+        }
+
+        // CRANEARROW: a launch onto a hole eliminates at once, so no lit tile or arrow was ever begun (it is begun only for
+        // a tile to move to). Show the arrow from the pawn to the hole's cell, as for any other drop, on every computer
+        // (this runs for each accepted launch: offline, the host, and a joined computer's replay).
+        private void ShowLaunchHoleTarget(PlayerId player, TrapFloorLaunchResult result)
+        {
+            if (host.coordinateConverter == null
+                || !host.EnsureBoardFeedback()
+                || !TryGetTrapFloorPlayerSetup(player, out TrapFloorPlayerSetupDefinition setup)
+                || !host.trapFloorTemplate.TryGetCellPosition(
+                    host.matchState, new TrapFloorCoordinate(result.TargetX, result.TargetY), out TableCoordinate cell))
+            {
+                return;
+            }
+
+            Vector3 from = Vector3.zero;
+            bool pawnFound = false;
+            for (int i = 0; i < host.Registry.pawnViews.Count && !pawnFound; i++)
+            {
+                PawnView pawnView = host.Registry.pawnViews[i];
+                if (pawnView != null && pawnView.IsBound && pawnView.ObjectId == setup.PawnId)
+                {
+                    from = pawnView.transform.position;
+                    pawnFound = true;
+                }
+            }
+
+            if (!pawnFound) return;
+            Vector3 at = host.coordinateConverter.ToWorldPosition(cell);
+            at.y = from.y; // the pawn stands on the tiles' surface
+            host.ShowCraneHoleTarget(from, at, host.FeedbackColour(player));
         }
 
         private string LaunchTrapName(TabletopObjectId trapId) =>
