@@ -76,6 +76,10 @@ namespace ConsoleCards.Presentation.Composition
         // R4 (doc 78): host → the computer that asked, in order with the host's commands: "that command was not run"
         // (its id, a verdict code, the host's revision). The small answer to a refused request instead of the whole table.
         private const byte MsgRefused = 35;
+        // DRAWFIX (owner test, 2026-12-21): joined computer → host, in order with its commands: several commands this
+        // computer ran as one step (a Draw 3 deal, its return to the deck), for the host to run one after another with
+        // nothing of its own in between. [int count] then per command [int length][the bytes of a MsgCommand].
+        private const byte MsgCommands = 36;
         private const float RequestAnswerSeconds = 10f;
 
         private bool sharedTable;
@@ -199,6 +203,7 @@ namespace ConsoleCards.Presentation.Composition
             }
 
             host.TrapFloorGame?.ForgetRequestTails(); // R4 fix 3: the host will not answer any more
+            commandGroup.Clear(); // DRAWFIX: nothing is owed to a host any more
 
             if (trackedMatch != null && acceptanceHandler != null) trackedMatch.AuthoritativeActionAccepted -= acceptanceHandler;
             trackedMatch = null;
@@ -625,7 +630,101 @@ namespace ConsoleCards.Presentation.Composition
                 }
 
                 DiagCommandSent(command); // NET-DIAG
-                SendOrderedToHost(MsgCommand, payload);
+                SendCommandToHost(payload);
+            }
+        }
+
+        // DRAWFIX (owner test, 2026-12-21: every Draw 3 and every Skip Buy Phase by a joined player ended in "Replay
+        // Rejected: CommitPhysicalObjectCommand ... from the host ... Conflict" and a whole table). Root cause: a step a
+        // joined computer runs at once as several commands (per card: out of the deck, face up, locked; later: freed,
+        // face down, back into the deck) went to the host as one message per command, and the transport hands those over
+        // a few per tenth of a second. Between them the host's own physics committed states for that card (its first
+        // place and a checkpoint while it was not locked yet; its rest once it was freed), and the host's order put
+        // those commits in the middle of the step. The joined computer had already run the whole step, so there the card
+        // was locked with a state, or back in the deck, and CommitPhysicalObjectUseCase refused the host's commit.
+        // Such a step now goes to the host as one message and the host runs its commands one after another in one call,
+        // as the joined computer did: the host's physics sees the card only as the step leaves it, exactly as when the
+        // host's own player draws. Offline and on the host nothing is sent from here, so nothing changes there.
+        private readonly List<byte[]> commandGroup = new List<byte[]>(16);
+        private int commandGroupDepth;
+
+        /// <summary>
+        /// DRAWFIX: from here to <see cref="EndCommandGroup"/> the commands and requests a joined computer makes go to
+        /// the host together, in their order, and the host runs them without a physics step of its own in between.
+        /// Calls may nest; every Begin needs its End (use try/finally). Does nothing offline and on the host.
+        /// </summary>
+        internal void BeginCommandGroup() => commandGroupDepth++;
+
+        internal void EndCommandGroup()
+        {
+            if (commandGroupDepth > 0) commandGroupDepth--;
+            if (commandGroupDepth == 0) SendCommandGroup();
+        }
+
+        private void SendCommandToHost(byte[] payload)
+        {
+            if (commandGroupDepth > 0)
+            {
+                commandGroup.Add(payload);
+                return;
+            }
+
+            SendOrderedToHost(MsgCommand, payload);
+        }
+
+        // Also called before any other numbered message to the host, so the order made here is the order sent.
+        private void SendCommandGroup()
+        {
+            int count = commandGroup.Count;
+            if (count == 0) return;
+            if (!sharedTable || hosting || session == null)
+            {
+                commandGroup.Clear(); // the table stopped being shared meanwhile: nothing is owed to a host
+                return;
+            }
+
+            if (count == 1)
+            {
+                byte[] only = commandGroup[0];
+                commandGroup.Clear();
+                SendOrderedToHost(MsgCommand, only);
+                return;
+            }
+
+            BeginOrdered(MsgCommands);
+            writer.Write(count);
+            for (int i = 0; i < count; i++)
+            {
+                writer.Write(commandGroup[i].Length);
+                writer.Write(commandGroup[i]);
+            }
+
+            commandGroup.Clear(); // before the send: SendOrderedToHost's own check finds nothing left to send first
+            Flush();
+            WriteSeq(outStream.GetBuffer(), ++clientSeq);
+            session.SendToHost(outStream.GetBuffer(), 0, (int)outStream.Length);
+        }
+
+        // DRAWFIX: host. Each command of the step is checked, run and sent on exactly as if it had come alone
+        // (HostCommand); only the host's own Update (its physics commits) no longer falls between two of them.
+        private void HostCommands(Member member, byte[] message)
+        {
+            if (message.Length < 13) return;
+            int count = BitConverter.ToInt32(message, 9);
+            int at = 13;
+            for (int i = 0; i < count; i++)
+            {
+                if (at + 4 > message.Length) throw new InvalidDataException("A group of commands ends early.");
+                int length = BitConverter.ToInt32(message, at);
+                at += 4;
+                if (length <= 0 || length > message.Length - at) throw new InvalidDataException("A group of commands ends early.");
+                byte[] one = new byte[9 + length]; // a MsgCommand as HostCommand reads it (its number is not read there)
+                one[0] = MsgCommand;
+                Buffer.BlockCopy(message, at, one, 9, length);
+                at += length;
+                long diagStart = System.Diagnostics.Stopwatch.GetTimestamp(); // M0 NET-DIAG: host stage of a confirm
+                HostCommand(member, one);
+                DiagHostCommand(diagStart);
             }
         }
 
@@ -687,7 +786,7 @@ namespace ConsoleCards.Presentation.Composition
             requestIds.Add(id); // R4 fix 5: timed from now until it is answered (before the send: a failed send is timed too)
             requestTimes.Add(Time.unscaledTime);
             DiagCommandSent(command); // NET-DIAG
-            SendOrderedToHost(MsgCommand, payload);
+            SendCommandToHost(payload);
         }
 
         // R4: host → the computer that asked: its command was not run (no whole table: nothing changed on its table).
@@ -1890,6 +1989,7 @@ namespace ConsoleCards.Presentation.Composition
             switch (type)
             {
                 case MsgCommand:
+                case MsgCommands: // DRAWFIX: several commands made as one step
                 case MsgTable:
                 case MsgEndTurn: // AUTH-ET: in order with the sender's commands
                 case MsgBoardGrid: // P-2a: in order with the sender's commands
@@ -2007,6 +2107,9 @@ namespace ConsoleCards.Presentation.Composition
                         }
                         else ClientCommand(data);
                         break;
+                    case MsgCommands:
+                        if (from != null) HostCommands(from, data); // DRAWFIX: only a joined computer sends these
+                        break;
                     case MsgTable:
                         if (from != null) HostPush(from, data);
                         else ClientTable(data);
@@ -2067,6 +2170,7 @@ namespace ConsoleCards.Presentation.Composition
 
         private void SendOrderedToHost(byte type, byte[] payload)
         {
+            if (commandGroup.Count > 0) SendCommandGroup(); // DRAWFIX: what was made before this goes before it
             BeginOrdered(type);
             writer.Write(payload);
             Flush();

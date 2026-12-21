@@ -535,6 +535,10 @@ namespace ConsoleCards.Presentation.Composition
             bool batch = !host.undoBatchActive;
             if (batch) host.SessionService.BeginUndoBatch();
             dealingAbilityOffer = true; // DRAW3-DEAL: see SyncDrawWithTable
+            // DRAWFIX (owner test, 2026-12-21): a joined computer sends the whole deal to the host as one step. Sent one
+            // command at a time, the host's physics committed a first place for each card before its lock arrived, and
+            // that commit did not fit this computer's table, where the card was already locked (a whole table every draw).
+            host.BeginCommandGroup();
             try
             {
                 for (int i = 0; i < abilityOffer.Count; i++)
@@ -571,6 +575,7 @@ namespace ConsoleCards.Presentation.Composition
             }
             finally
             {
+                host.EndCommandGroup();
                 dealingAbilityOffer = false;
                 if (batch) host.SessionService.EndUndoBatch();
             }
@@ -771,6 +776,10 @@ namespace ConsoleCards.Presentation.Composition
             int returned = 0;
             bool batch = !host.undoBatchActive;
             if (batch) host.SessionService.BeginUndoBatch();
+            // DRAWFIX (owner test, 2026-12-21): one step for the host too (see DealAbilityOffer): freed, face down and back
+            // in the deck with no physics step of the host's between them (its rest for the freed card did not fit this
+            // computer's table, where the card was already in the deck: a whole table at every Skip Buy Phase).
+            host.BeginCommandGroup();
             try
             {
                 foreach (TabletopObjectId cardId in dealtOffer)
@@ -788,6 +797,7 @@ namespace ConsoleCards.Presentation.Composition
             }
             finally
             {
+                host.EndCommandGroup();
                 if (batch) host.SessionService.EndUndoBatch();
             }
 

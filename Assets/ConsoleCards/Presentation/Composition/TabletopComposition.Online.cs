@@ -83,6 +83,14 @@ namespace ConsoleCards.Presentation.Composition
         /// <summary>True while this table is shared with other computers.</summary>
         internal bool IsOnlineTable => online != null && online.TableShared;
 
+        /// <summary>
+        /// DRAWFIX: the commands made between these two calls are one step: a joined computer sends them to the host
+        /// together and the host runs them with nothing of its own in between. Nothing happens offline or on the host.
+        /// </summary>
+        internal void BeginCommandGroup() => online?.BeginCommandGroup();
+
+        internal void EndCommandGroup() => online?.EndCommandGroup();
+
         /// <summary>AUTH-ET: on a joined computer the End Turn request goes to the host; false offline and on the host.</summary>
         internal bool TrySendEndTurnToHost(ConsoleCards.Games.TrapFloor.TrapFloorEndTurnRequest request) =>
             online != null && online.TrySendEndTurnRequest(request);
