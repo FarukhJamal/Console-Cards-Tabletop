@@ -81,7 +81,11 @@ namespace ConsoleCards.Games.TrapFloor
         {
             if (f == null) throw new ArgumentNullException(nameof(f));
             if (!f.FullRules || f.PawnOwner.IsEmpty) return TrapFloorHostMoveVerdict.Allowed; // tabletop freedom
-            if (Nullable.Equals(f.Target, f.Current)) return TrapFloorHostMoveVerdict.Allowed; // settling in place
+            // Settling in place. Off the floor (no tile before or after) only the owner's pawn settles: another computer
+            // moving a pawn that waits beside the board was let through here (owner's 7 Dec playtest, item 02: "another
+            // player could move it"). On a tile, a piece coming to rest where it was is never a move.
+            if (Nullable.Equals(f.Target, f.Current) && (f.Target.HasValue || f.Sender == f.PawnOwner))
+                return TrapFloorHostMoveVerdict.Allowed;
             if (f.Sender != f.PawnOwner) return TrapFloorHostMoveVerdict.NotYourPawn;
             // P8A (owner, 2026-11-13: a guest's escape left the turn stuck): an escaped player's own computer sets their pawn
             // beside the board, off the floor, as part of the escape; that is the only place it may go once they are out.
