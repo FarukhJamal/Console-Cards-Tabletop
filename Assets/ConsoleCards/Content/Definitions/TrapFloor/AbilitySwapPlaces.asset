@@ -37,3 +37,4 @@ MonoBehaviour:
   consoleBehavior: 1
   tags: [trap-floor, ability, check, reaction, provisional-input-cost]
   effectMetadata: trap-floor-ability-check
+  edgeSymbols: 0000000003000000000000000000000000000000000000000000000000000000

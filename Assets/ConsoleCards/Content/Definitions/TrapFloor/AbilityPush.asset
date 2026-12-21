@@ -28,3 +28,4 @@ MonoBehaviour:
   consoleBehavior: 1
   tags: [trap-floor, ability, push, action, cost-pending]
   effectMetadata: trap-floor-ability-push
+  edgeSymbols: 0000000003000000000000000000000000000000000000000000000000000000

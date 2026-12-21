@@ -228,6 +228,8 @@ namespace ConsoleCards.Presentation.Composition
                     ChoosePicture = (front, typed) => { ChooseEditorPicture(front, typed); AutoSaveAfterChange(); },
                     ClearPicture = (front, typed) => { ClearEditorPicture(front, typed); AutoSaveAfterChange(); },
                     CycleIcon = (place, typed) => { CycleEditorIcon(place, typed); AutoSaveAfterChange(); },
+                    CycleSign = (step, typed) => { CycleEditorSign(step, typed); AutoSaveAfterChange(); },
+                    CycleSignPlace = (step, typed) => { CycleEditorSignPlace(step, typed); AutoSaveAfterChange(); },
                     CycleFrame = (step, typed) => { CycleEditorFrame(step, typed); AutoSaveAfterChange(); },
                     AutoSave = AutoSaveEditorCard,
                     SetSize = (large, typed) => { SetEditorSize(large, typed); AutoSaveAfterChange(); },
@@ -300,7 +302,11 @@ namespace ConsoleCards.Presentation.Composition
                 CardFrameStyle frameStyle = EditorFrameStyle;
                 model.IconAtlas = frameStyle != null && frameStyle.SymbolAtlas != null ? frameStyle.SymbolAtlas : CardIconAtlas.Texture;
                 model.IconCells = EditorIconCells(draft);
-                model.CanChangeIcons = true;
+                model.CanChangeIcons = !picturesLocked;
+                int signPlace = SignPlace(draft.Icons);
+                model.SignName = signPlace < 0 ? "None: any slot" : draft.Icons[signPlace].ToString();
+                model.SignPlace = signPlace < 0 ? "-" : IconPlaceName((CardIconPlace)signPlace);
+                model.CanChangeSign = !picturesLocked; // the sign belongs to the art: locked with it
                 FillEditorFrame(model, frameStyle, draft);
                 model.Large = draft.Large;
                 model.FitPicture = draft.FitPicture;
@@ -549,7 +555,64 @@ namespace ConsoleCards.Presentation.Composition
             string where = IconPlaceName((CardIconPlace)place);
             ShowCardEditor(next == ConsoleSymbol.None
                 ? $"No icon at the {where}."
-                : $"{next} at the {where}: the card fits Console slots marked {next} and turns so this icon points outward.");
+                : $"{next} at the {where}: the card fits Console slots marked {next} and turns so this icon faces the mat.");
+        }
+
+        // SIGN-1 (owner, 2026-12-22): a card's Console sign is data, not drawn (the art prints it): one symbol on one
+        // edge or corner, kept in the card's icon places (ICON-1), so snapping and saving are unchanged. No sign: the
+        // card fits any Console slot.
+        internal void CycleEditorSign(int step, CardEditorTyped typed)
+        {
+            if (editorDraft == null || SignLocked()) return;
+            ApplyTyped(typed);
+            int place = SignPlace(editorDraft.Icons);
+            ConsoleSymbol current = place < 0 ? ConsoleSymbol.None : editorDraft.Icons[place];
+            ConsoleSymbol next = (ConsoleSymbol)(((((int)current + step) % IconChoiceCount) + IconChoiceCount) % IconChoiceCount);
+            SetSign(editorDraft.Icons, place < 0 ? (int)CardIconPlace.Right : place, next);
+            ShowCardEditor(next == ConsoleSymbol.None
+                ? "No sign: the card fits any Console slot."
+                : $"{next} sign: the card snaps only to Console slots marked {next}, its sign facing the mat.");
+        }
+
+        internal void CycleEditorSignPlace(int step, CardEditorTyped typed)
+        {
+            if (editorDraft == null || SignLocked()) return;
+            ApplyTyped(typed);
+            int place = SignPlace(editorDraft.Icons);
+            if (place < 0)
+            {
+                ShowCardEditor("Choose a sign first: with none, the card fits any Console slot.");
+                return;
+            }
+
+            int count = CardDefinition.EdgeIconCount;
+            int next = (((place + step) % count) + count) % count;
+            SetSign(editorDraft.Icons, next, editorDraft.Icons[place]);
+            ShowCardEditor($"The sign is on the {IconPlaceName((CardIconPlace)next)}.");
+        }
+
+        private bool SignLocked()
+        {
+            if (!EditorArt.GameArtIsLocked || editorDraft.IsNew) return false;
+            ShowCardEditor(ContentArtService.GameArtLockedMessage);
+            return true;
+        }
+
+        // The first icon place with a symbol, or -1.
+        internal static int SignPlace(ConsoleSymbol[] icons)
+        {
+            for (int i = 0; icons != null && i < icons.Length; i++)
+            {
+                if (icons[i] != ConsoleSymbol.None) return i;
+            }
+
+            return -1;
+        }
+
+        private static void SetSign(ConsoleSymbol[] icons, int place, ConsoleSymbol symbol)
+        {
+            for (int i = 0; i < icons.Length; i++) icons[i] = ConsoleSymbol.None;
+            if (place >= 0 && place < icons.Length) icons[place] = symbol;
         }
 
         // ---------- frame (FRAME-1) ----------

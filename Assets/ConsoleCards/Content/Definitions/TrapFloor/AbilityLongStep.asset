@@ -40,3 +40,4 @@ MonoBehaviour:
   consoleBehavior: 1
   tags: [trap-floor, ability, rush, run, action]
   effectMetadata: trap-floor-ability-rush
+  edgeSymbols: 0000000003000000000000000000000000000000000000000000000000000000

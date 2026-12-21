@@ -147,6 +147,11 @@ namespace ConsoleCards.Presentation.UI
         public bool[] TabShown = Array.Empty<bool>();
         public string FrameName = string.Empty;
         public bool CanChangeFrame;
+
+        /// <summary>SIGN-1: the card's Console sign (data only, the art prints it) and the edge it is on.</summary>
+        public string SignName = string.Empty;
+        public string SignPlace = string.Empty;
+        public bool CanChangeSign;
     }
 
     /// <summary>The card editor's actions, supplied by the game. Each carries what is typed now.</summary>
@@ -165,6 +170,9 @@ namespace ConsoleCards.Presentation.UI
         public Action<int, CardEditorTyped> CycleIcon;
         /// <summary>The frame variant picker: -1 previous, +1 next (FRAME-1).</summary>
         public Action<int, CardEditorTyped> CycleFrame;
+        /// <summary>SIGN-1: the Console sign's symbol (-1/+1, None first) and the edge it is on (-1/+1).</summary>
+        public Action<int, CardEditorTyped> CycleSign;
+        public Action<int, CardEditorTyped> CycleSignPlace;
         public Action<CardEditorTyped> Save;
         /// <summary>Auto-save: writes the card as typed (no panel refresh); true when it was saved.</summary>
         public Func<CardEditorTyped, bool> AutoSave;
@@ -223,6 +231,13 @@ namespace ConsoleCards.Presentation.UI
         [SerializeField] private Button framePrevious;
         [SerializeField] private Button frameNext;
         [SerializeField] private Text frameLabel;
+        [Tooltip("Optional (SIGN-1): GAME DATA's Console sign: its symbol and the edge it is on, each with ‹ ›.")]
+        [SerializeField] private Button signPrevious;
+        [SerializeField] private Button signNext;
+        [SerializeField] private Text signLabel;
+        [SerializeField] private Button signPlacePrevious;
+        [SerializeField] private Button signPlaceNext;
+        [SerializeField] private Text signPlaceLabel;
 
         [Header("Fields")]
         [SerializeField] private Text headingLabel;
@@ -409,6 +424,10 @@ namespace ConsoleCards.Presentation.UI
             saveButton.onClick.AddListener(HandleSave);
             if (framePrevious != null) framePrevious.onClick.AddListener(HandlePreviousFrame);
             if (frameNext != null) frameNext.onClick.AddListener(HandleNextFrame);
+            if (signPrevious != null) signPrevious.onClick.AddListener(() => actions?.CycleSign?.Invoke(-1, Typed()));
+            if (signNext != null) signNext.onClick.AddListener(() => actions?.CycleSign?.Invoke(1, Typed()));
+            if (signPlacePrevious != null) signPlacePrevious.onClick.AddListener(() => actions?.CycleSignPlace?.Invoke(-1, Typed()));
+            if (signPlaceNext != null) signPlaceNext.onClick.AddListener(() => actions?.CycleSignPlace?.Invoke(1, Typed()));
             for (int i = 0; iconButtons != null && i < iconButtons.Length; i++)
             {
                 if (iconButtons[i] == null) continue;
@@ -872,6 +891,12 @@ namespace ConsoleCards.Presentation.UI
             if (frameLabel != null) frameLabel.text = model.FrameName;
             if (framePrevious != null) framePrevious.interactable = model.CanChangeFrame;
             if (frameNext != null) frameNext.interactable = model.CanChangeFrame;
+            if (signLabel != null) signLabel.text = model.SignName;
+            if (signPlaceLabel != null) signPlaceLabel.text = model.SignPlace;
+            if (signPrevious != null) signPrevious.interactable = model.CanChangeSign;
+            if (signNext != null) signNext.interactable = model.CanChangeSign;
+            if (signPlacePrevious != null) signPlacePrevious.interactable = model.CanChangeSign;
+            if (signPlaceNext != null) signPlaceNext.interactable = model.CanChangeSign;
         }
 
         private void ReleaseRows()
@@ -910,6 +935,10 @@ namespace ConsoleCards.Presentation.UI
             for (int i = 0; iconButtons != null && i < iconButtons.Length; i++) Clear(iconButtons[i]);
             Clear(framePrevious);
             Clear(frameNext);
+            Clear(signPrevious);
+            Clear(signNext);
+            Clear(signPlacePrevious);
+            Clear(signPlaceNext);
             if (nameInput != null) nameInput.onValueChanged.RemoveAllListeners();
             if (descriptionInput != null) descriptionInput.onValueChanged.RemoveAllListeners();
             if (costInput != null) costInput.onValueChanged.RemoveAllListeners();

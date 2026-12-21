@@ -709,9 +709,10 @@ namespace ConsoleCards.Presentation.Composition
             consoleCardTurn ?? (consoleCardTurn = CardTurnInSlot);
 
         // How far a card turns in a Console slot on top of the slot orientation: the turn (0/180 in a long slot, any
-        // quarter turn in a square one) that points the card's icon matching the slot's symbol most outward on the
-        // mat. Edge slots point out across their edge, corner slots out through their corner. 0 when the card has no
-        // matching icon (a card matched by its Console symbol alone keeps the slot orientation).
+        // quarter turn in a square one) that points the card's icon matching the slot's symbol most toward the mat's
+        // middle. SIGN-1 (owner, 2026-12-22): the sign printed on the card's edge faces the mat, so a Star on an
+        // Ability's right edge keeps the card upright in the left Star slot. 0 when the card has no matching icon (a
+        // card matched by its Console symbol alone keeps the slot orientation).
         private float CardTurnInSlot(CardView card, ConsoleSlotView slot)
         {
             // A landscape card (owner, 2026-10-23) is already wide: in a landscape slot it lies straight, picture upright.
@@ -746,7 +747,7 @@ namespace ConsoleCards.Presentation.Composition
                         continue;
                     }
 
-                    float score = Vector3.Dot(relative * CardIconDirections[place], outward);
+                    float score = -Vector3.Dot(relative * CardIconDirections[place], outward); // toward the mat
                     if (score > bestScore + 0.001f)
                     {
                         bestScore = score;

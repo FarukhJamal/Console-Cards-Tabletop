@@ -40,3 +40,4 @@ MonoBehaviour:
   consoleBehavior: 1
   tags: [trap-floor, ability, disarm, arm-and-disarm, action]
   effectMetadata: trap-floor-ability-disarm
+  edgeSymbols: 0000000003000000000000000000000000000000000000000000000000000000

@@ -43,3 +43,4 @@ MonoBehaviour:
   consoleBehavior: 1
   tags: [trap-floor, ability, shield, reaction]
   effectMetadata: trap-floor-ability-shield
+  edgeSymbols: 0000000003000000000000000000000000000000000000000000000000000000

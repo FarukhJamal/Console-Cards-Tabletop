@@ -116,9 +116,9 @@ namespace ConsoleCards.Presentation.Content
             return merged;
         }
 
-        // ART-LOCK: each change to one of the game's cards takes its pictures from the game's own edits only (none:
-        // the card's built-in pictures). The rest of the change (name, text, count, cost) is kept. Records are copied
-        // first, so a pack's cached cards are not changed.
+        // ART-LOCK: each change to one of the game's cards takes its pictures, and its Console sign (SIGN-1: printed
+        // in the art), from the game's own edits only (none: the card's built-in ones). The rest of the change (name,
+        // text, count, cost) is kept. Records are copied first, so a pack's cached cards are not changed.
         private static void KeepGameDataPictures(PlayerCardsFile merged, PlayerCardsFile gameData)
         {
             for (int i = 0; i < merged.changes.Count; i++)
@@ -131,8 +131,11 @@ namespace ConsoleCards.Presentation.Content
                 string frontKey = front ? own.frontArtKey : string.Empty;
                 string backKey = back ? own.backArtKey : string.Empty;
                 bool fit = own != null && own.fitPicture;
+                bool icons = own != null && own.changeIcons;
+                string iconText = icons ? own.icons : string.Empty;
                 if (change.changeFrontArt == front && change.frontArtKey == frontKey
-                    && change.changeBackArt == back && change.backArtKey == backKey && change.fitPicture == fit)
+                    && change.changeBackArt == back && change.backArtKey == backKey && change.fitPicture == fit
+                    && change.changeIcons == icons && change.icons == iconText)
                 {
                     continue;
                 }
@@ -143,6 +146,8 @@ namespace ConsoleCards.Presentation.Content
                 copy.changeBackArt = back;
                 copy.backArtKey = backKey;
                 copy.fitPicture = fit;
+                copy.changeIcons = icons;
+                copy.icons = iconText;
                 merged.changes[i] = copy;
             }
         }

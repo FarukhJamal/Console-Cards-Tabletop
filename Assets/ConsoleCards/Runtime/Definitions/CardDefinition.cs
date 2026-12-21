@@ -56,7 +56,7 @@ namespace ConsoleCards.Definitions
         [SerializeField] private ConsoleSymbol consoleSymbol;
         [Tooltip("Icons printed small on the card front (ICON-1), one per place: Top, Right, Bottom, Left, then the "
             + "corners Top right, Bottom right, Bottom left, Top left. A card fits a Console slot whose symbol is any of "
-            + "them, and turns so that icon points outward on the mat.")]
+            + "them, and turns so that icon faces the mat (SIGN-1).")]
         [SerializeField] private ConsoleSymbol[] edgeSymbols = new ConsoleSymbol[EdgeIconCount];
         [Tooltip("The frame variant of the game's Card Frame Style this card uses (FRAME-1), by its ID. Empty: the "
             + "game's default frame.")]

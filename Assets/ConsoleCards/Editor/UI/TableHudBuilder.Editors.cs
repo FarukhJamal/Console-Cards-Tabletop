@@ -54,6 +54,7 @@ namespace ConsoleCards.Editor.UI
             Save<CardEditorRowView>(StudioRowPath, "CardStudioRow10", BuildStudioRow);
             Save<CardEditorDeckRowView>(StudioDeckRowPath, "CardStudioDeckRow10", BuildStudioDeckRow);
             Save<CardEditorPanelView>(StudioPath, "CardStudio10", BuildStudio);
+            AddSignRow(StudioPath); // SIGN-1: a studio made before the Console sign row gets it
             Save<DeckEditorCardRowView>(DeckTilePath, "DeckBuilderTile11", BuildDeckTile);
             Save<DeckEditorPanelView>(DecksPath, "DeckBuilder11", BuildDeckBuilder);
             foreach (string path in paths) MarkBuild(path, EditorsLabel);
@@ -188,7 +189,7 @@ namespace ConsoleCards.Editor.UI
             }
 
             Text consoleNote = Txt(inConsole, "Note", 20, 478, 500, 40, medium, 12, Muted, TextAnchor.MiddleCenter,
-                "In a Console slot: the card turns so its icons point outward.");
+                ConsoleNoteWords);
             consoleNote.horizontalOverflow = HorizontalWrapMode.Wrap;
             onTable.gameObject.SetActive(false);
             inConsole.gameObject.SetActive(false);
@@ -296,6 +297,7 @@ namespace ConsoleCards.Editor.UI
             so.FindProperty("nextGameButton").objectReferenceValue = nextGame;
             so.FindProperty("gameLabel").objectReferenceValue = game;
             so.FindProperty("deckSummaryLabel").objectReferenceValue = summary;
+            BuildSignRow(data, so);
             so.FindProperty("newCardButton").objectReferenceValue = newCard;
             so.FindProperty("rowsRoot").objectReferenceValue = rows;
             so.FindProperty("scroll").objectReferenceValue = cardsScroll;
@@ -362,6 +364,64 @@ namespace ConsoleCards.Editor.UI
             so.FindProperty("tableCards").objectReferenceValue = tableCards;
             so.FindProperty("consoleCardHolder").objectReferenceValue = consoleHolder;
             so.ApplyModifiedPropertiesWithoutUndo();
+        }
+
+        private const string ConsoleNoteWords = "In a Console slot: the card turns so its sign faces the mat.";
+
+        // SIGN-1 (owner, 2026-12-22): GAME DATA's Console sign: ‹ symbol › and ‹ edge ›. The sign is data only; the
+        // card's art prints it.
+        private static void BuildSignRow(RectTransform data, SerializedObject so)
+        {
+            Txt(data, "SignTitle", 0, 292, 362, 16, bold, 11, Muted, TextAnchor.MiddleLeft, "CONSOLE SIGN (PRINTED IN THE ART)");
+            Button previous = Btn(data, "SignPrevious", 0, 310, 34, 34, "‹", 13);
+            Text sign = Txt(data, "Sign", 38, 310, 104, 34, bold, 13, Words, TextAnchor.MiddleCenter, "None");
+            Button next = Btn(data, "SignNext", 146, 310, 34, 34, "›", 13);
+            Button placePrevious = Btn(data, "SignPlacePrevious", 188, 310, 34, 34, "‹", 13);
+            Text place = Txt(data, "SignPlace", 226, 310, 98, 34, bold, 12, Words, TextAnchor.MiddleCenter, "-");
+            place.resizeTextForBestFit = true;
+            place.resizeTextMinSize = 9;
+            place.resizeTextMaxSize = Mathf.RoundToInt(12 * P);
+            Button placeNext = Btn(data, "SignPlaceNext", 328, 310, 34, 34, "›", 13);
+            so.FindProperty("signPrevious").objectReferenceValue = previous;
+            so.FindProperty("signNext").objectReferenceValue = next;
+            so.FindProperty("signLabel").objectReferenceValue = sign;
+            so.FindProperty("signPlacePrevious").objectReferenceValue = placePrevious;
+            so.FindProperty("signPlaceNext").objectReferenceValue = placeNext;
+            so.FindProperty("signPlaceLabel").objectReferenceValue = place;
+        }
+
+        [MenuItem("Console Cards/UI/Card Studio: Add Console Sign Row")]
+        private static void AddSignRowMenu()
+        {
+            bold = RequireFont("Oxanium-Bold.ttf");
+            medium = RequireFont("Oxanium-Medium.ttf");
+            rounded = AssetDatabase.GetBuiltinExtraResource<Sprite>("UI/Skin/UISprite.psd");
+            frame = frame != null ? frame : HudSprite("HudFrame", new Vector4(16f, 16f, 16f, 16f));
+            AddSignRow(StudioPath);
+        }
+
+        // Adds the sign row to a studio prefab that has none (and words the Console preview note to match).
+        private static void AddSignRow(string path)
+        {
+            if (AssetDatabase.LoadAssetAtPath<GameObject>(path) == null) return;
+            GameObject root = PrefabUtility.LoadPrefabContents(path);
+            try
+            {
+                CardEditorPanelView view = root.GetComponent<CardEditorPanelView>();
+                RectTransform data = root.transform.Find("Settings/GAMEDATA") as RectTransform;
+                if (view == null || data == null || data.Find("SignTitle") != null) return;
+                SerializedObject so = new SerializedObject(view);
+                BuildSignRow(data, so);
+                so.ApplyModifiedPropertiesWithoutUndo();
+                Text note = root.transform.Find("Pictures/ConsolePage/Note")?.GetComponent<Text>();
+                if (note != null) note.text = ConsoleNoteWords;
+                PrefabUtility.SaveAsPrefabAsset(root, path);
+                Debug.Log($"[HUD-B] Added the Console sign row to {path}.");
+            }
+            finally
+            {
+                PrefabUtility.UnloadPrefabContents(root);
+            }
         }
 
         // A row of choices in one bar (FRONT + BACK | ON THE TABLE | ...); the view colours the chosen one teal.
