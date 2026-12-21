@@ -176,7 +176,9 @@ namespace ConsoleCards.Presentation.Composition
         {
             if (host == null || host.trapFloorTemplate == null || host.TrapFloorGame == null || host.trapFloorTurnState == null || host.matchState == null)
                 return "[Scenario] FAIL setup: no Trap Floor table in play.";
-            if (host.HasOnline && host.Online.InRoom && !host.Online.IsPrivateHost)
+            // R2/R3 testing (2026-12-21): a normal room's host may stage too; the moved pawn reaches the guests through
+            // the table check (whole table after two mismatches), as this staging runs no command.
+            if (host.HasOnline && host.Online.InRoom && !host.Online.IsPrivateHost && !host.Online.IsHosting)
                 return "[Scenario] FAIL setup: only the host may stage a scenario.";
             TrapFloorCartridge game = host.TrapFloorGame;
             TrapFloorTurnState turn = host.trapFloorTurnState;
