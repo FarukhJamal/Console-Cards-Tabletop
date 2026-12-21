@@ -759,6 +759,7 @@ namespace ConsoleCards.Presentation.Composition
                 seatRevealAt = -1f;
                 handTrayRig?.SetCleared(false, true);
                 handoverLogCount = 0; // a new or reset table starts a new log
+                gameplayLogCount = 0; // and so does the on-screen log (it kept the last game's lines on a new table)
                 shownActivityLogCount = -1;
                 templateBoardGrid = null; // a new table draws the game's board with its own grid
             }
