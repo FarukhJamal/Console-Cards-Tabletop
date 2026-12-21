@@ -167,7 +167,9 @@ namespace ConsoleCards.Networking
         private void Log()
         {
             line.Clear();
-            double delta = runner.DeltaTime;
+            // DeltaTime reads the RuntimeConfig, which a guest only has after the host's first state: at tick 0
+            // (just back in the room) it threw InvalidOperationException, playtest 2026-12-22.
+            double delta = NetDiagnosticsSwitch.Tick > 0 ? runner.DeltaTime : 0d;
             line.Append("[NetDiag] link: ").Append(runner.IsServer ? "host" : "guest")
                 .Append(", tick ").Append(delta > 0d ? (int)Math.Round(1d / delta) : 0).Append(" Hz");
             if (links == 0) line.Append(", no RTT yet");
