@@ -1172,7 +1172,15 @@ namespace ConsoleCards.Presentation.Composition
             object command = TableWire.Read(message, 17, message.Length - 17, false);
             List<PlayerId> outBefore = host.TrapFloorGame.OutPlayersNow(); // NOTICE-REMOTE
             ReplayOutcome outcome = ReplayOutcome.Unknown;
-            host.RunWithCardSlide(AbilityCardMovedBy(command), () => (outcome = Replicated.Replay(command)) == ReplayOutcome.Accepted);
+            // VIEWFIX (owner test, 2026-12-21: after a joined player's Skip Buy Phase the returned Ability cards stayed
+            // lying on that player's screen, though they were in the deck): the host's copy of a command this computer
+            // already ran changes nothing here, so there is no slide to show for it. Preparing one stops the card's
+            // running move where it is (RunWithCardSlide captures its start that way), and this computer's own return
+            // slide and riffle into the deck were still under way when the copy arrived: the card froze on the table.
+            TabletopObjectId slidingCard = Replicated.RanHereUnconfirmed(Replicated.ContextOf(command).Id)
+                ? TabletopObjectId.Empty
+                : AbilityCardMovedBy(command);
+            host.RunWithCardSlide(slidingCard, () => (outcome = Replicated.Replay(command)) == ReplayOutcome.Accepted);
             host.TrapFloorGame.AnnounceOutChanges(outBefore);
             if (outcome == ReplayOutcome.AlreadyApplied) DiagCommandConfirmed(command); // NET-DIAG
             if (outcome == ReplayOutcome.Accepted && Replicated.LastReplayWasOwnRequest)

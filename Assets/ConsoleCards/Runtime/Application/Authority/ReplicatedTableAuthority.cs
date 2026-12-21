@@ -128,6 +128,12 @@ namespace ConsoleCards.Application.Authority
         public int UnconfirmedCount => appliedHere.Count;
 
         /// <summary>
+        /// VIEWFIX: true for a command this computer ran at once and the host has not sent back yet (client only).
+        /// <see cref="Replay"/> of it changes nothing here (<see cref="ReplayOutcome.AlreadyApplied"/>).
+        /// </summary>
+        public bool RanHereUnconfirmed(CommandId id) => !id.IsEmpty && appliedHere.Contains(id);
+
+        /// <summary>
         /// R4 (doc 78, "one writer for rules"): on a joined computer, which commands made here run at once on this table
         /// and are then sent (as every command was before): moving a piece. Every other command made here is not run:
         /// it is handed to <see cref="LocalCommandRequested"/> to be sent to the host as a request, and this table changes
