@@ -316,6 +316,11 @@ namespace ConsoleCards.Presentation.Composition
         // B03 (playtest: "cards sometimes fail to flip"): a tile another computer revealed turns over here too.
         private void OnFloorRevealed(TrapFloorRevealFloorCommand command, TrapFloorRevealFloorResult result)
         {
+            // The floor's recap (Game over line; 2026-12-21 online test: "Revealed: 1 trap" on the host, "3 traps" on the
+            // guest): every computer counts every landing here, its own and those replayed from another computer, not only
+            // the landings its own player was shown.
+            if (result.Succeeded && command.SearchKind == TrapFloorSearchKind.Landing && result.FloorCard != null)
+                host.CountRevealForRecap(result.FloorCard.Content.Category.ToString());
             if (!host.ViewSync.Ready || !ReplayedFromElsewhere || !result.Succeeded) return;
             if (host.Registry.TryGetCardView(command.FloorCardId, out CardView floorCardView)) RevealFloorCardView(floorCardView);
             host.RefreshCardContentVisibility();

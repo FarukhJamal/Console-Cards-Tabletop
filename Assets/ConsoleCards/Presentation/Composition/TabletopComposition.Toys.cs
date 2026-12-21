@@ -1726,7 +1726,8 @@ namespace ConsoleCards.Presentation.Composition
 
         // ---------- The floor's recap (doc 57: "a recap card after each floor") ----------
 
-        private void CountRevealForRecap(string category)
+        // Counted by the cartridge for every landing reveal this computer accepts (TrapFloorCartridge.OnFloorRevealed).
+        internal void CountRevealForRecap(string category)
         {
             switch (category)
             {

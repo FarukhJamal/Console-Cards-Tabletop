@@ -118,7 +118,6 @@ namespace ConsoleCards.Presentation.Composition
         /// <summary>A floor tile turned face up: a ring in its colour where it lies, with the ping sound.</summary>
         internal void ReactToRevealedTile(TabletopObjectId tileId, string category)
         {
-            CountRevealForRecap(category); // doc 57: the floor's recap
             if (PlayAssist.IsFree) return; // owner, 2026-11-05: no ring in the default mode
             if (!EnsureBoardFeedback() || !Registry.TryGetCardView(tileId, out CardView tile) || tile == null) return;
             Color colour;
