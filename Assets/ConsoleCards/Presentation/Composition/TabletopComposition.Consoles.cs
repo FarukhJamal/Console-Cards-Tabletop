@@ -588,7 +588,12 @@ namespace ConsoleCards.Presentation.Composition
             for (int i = 0; i < Registry.cardViews.Count; i++)
             {
                 CardView candidate = Registry.cardViews[i];
-                if (candidate != null && candidate.PhysicalObject != null && candidate.PhysicalObject.IsHeld)
+                // SYNCCARDS (owner test, 2026-12-21): a card in ANOTHER computer's hand is held here too (its accepted
+                // state is Held) but is not this computer's drag. Counted as one, the card-on-card stack watcher made
+                // the other player's stack a second time on this computer when they let go: a second stack and two
+                // transfers the host refused, and the host's own changes then did not fit this table (whole tables).
+                if (candidate != null && candidate.PhysicalObject != null && candidate.PhysicalObject.IsHeld
+                    && !candidate.PhysicalObject.IsFollowingRemote)
                 {
                     card = candidate;
                     return true;
