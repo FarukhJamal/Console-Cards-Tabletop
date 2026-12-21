@@ -594,12 +594,6 @@ namespace ConsoleCards.Presentation.Composition
         private void OnLocalCommand(object command)
         {
             if (!sharedTable || applying || session == null) return;
-            if (InHostTurnStep)
-            {
-                Replicated.ForgetCommand(command); // N3b: the turn step's outcome carries it (one path)
-                return;
-            }
-
             byte[] payload;
             try
             {
@@ -960,23 +954,9 @@ namespace ConsoleCards.Presentation.Composition
                 return;
             }
 
-            // AUTH-DICE (owner, 2026-11-06): in Full, a die a rule reads gets the host's own result; the command that is
-            // run and sent on (to the thrower too, which turns its die to match) carries it.
-            if (command is CommitPhysicalObjectCommand thrown
-                && host.TrapFloorGame.TryHostRulesDie(thrown, out CommitPhysicalObjectCommand hostResult))
-            {
-                try
-                {
-                    TableWire.Write(hostResult, false); // it must be writable: it is sent on below (OnLocalCommand)
-                    command = hostResult;
-                }
-                catch (Exception exception)
-                {
-                    Debug.LogWarning($"[Authority] The host's die result could not be sent ({exception.Message}); the throw is refused.");
-                    SendTable(member, WholeTableCause.CommandRefused);
-                    return;
-                }
-            }
+            // AUTH-UNDO-2: in Full, the rest of a die a rule reads is a rules result (Undo cannot take it back). The face
+            // it came to rest on is the result (P8A, 2026-11-13); the host replaces nothing.
+            if (command is CommitPhysicalObjectCommand thrown) host.TrapFloorGame.NoteRulesDieRest(thrown);
 
             List<PlayerId> outBefore = host.TrapFloorGame.OutPlayersNow(); // NOTICE-REMOTE
             CommitPhysicalObjectCommand physicalCommit = command as CommitPhysicalObjectCommand;
@@ -1999,7 +1979,6 @@ namespace ConsoleCards.Presentation.Composition
                 case MsgCommand:
                 case MsgCommands: // DRAWFIX: several commands made as one step
                 case MsgTable:
-                case MsgEndTurn: // AUTH-ET: in order with the sender's commands
                 case MsgBoardGrid: // P-2a: in order with the sender's commands
                 case MsgMarks: // N2a: in order with the sender's commands
                     ReceiveOrdered(member.FromClient, data, member);
@@ -2037,7 +2016,6 @@ namespace ConsoleCards.Presentation.Composition
                 case MsgBoardGrid: // P-2a
                 case MsgRuleSet: // audit C-6
                 case MsgMarks: // N2a
-                case MsgTurnOutcome: // N3b
                 case MsgRefused: // R4
                     ReceiveOrdered(clientInbox, data, null);
                     break;
@@ -2125,8 +2103,6 @@ namespace ConsoleCards.Presentation.Composition
                     case MsgCheck:
                         if (from == null) ClientCheck(data);
                         break;
-                    case MsgEndTurn:
-                        break; // R4: no longer used (End Turn is a command of the table's stream)
                     case MsgPiece:
                         if (from == null) ClientPiece(data); // P8A
                         break;
@@ -2143,9 +2119,6 @@ namespace ConsoleCards.Presentation.Composition
                     case MsgMarks:
                         if (from != null) HostMarks(from, data); // N2a: an intent, checked by the host
                         else ClientMarks(data);
-                        break;
-                    case MsgTurnOutcome:
-                        if (from == null) ClientTurnOutcome(data); // N3b: only the host's counts
                         break;
                     case MsgRefused:
                         if (from == null) ClientRefused(data); // R4: only the host's counts

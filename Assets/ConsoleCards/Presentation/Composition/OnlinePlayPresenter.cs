@@ -49,7 +49,8 @@ namespace ConsoleCards.Presentation.Composition
         private const byte MsgContent = 15; // MP-4: the host's game saves (not numbered: it can be large)
         private const byte MsgUndo = 16; // MP-5: a joined player's Undo / Redo, run by the host
         private const byte MsgNotice = 17; // MP-5: a line from the host for one player
-        private const byte MsgEndTurn = 19; // AUTH-ET: a joined player asks the host to end the turn it plays
+        private const byte MsgTurnOutcome = 34; // reserved (R6): N3b's turn outcome, never sent since R4 (turn steps are host commands); the number is not used again
+        private const byte MsgEndTurn = 19; // reserved (R6): AUTH-ET's End Turn request, never sent since R4 (End Turn is TrapFloorEndTurnCommand); the number is not used again
         private const byte MsgPiece = 20; // P8A: host → guest, in order: the host's record of one loose piece after a refused move
         private const byte MsgLevel = 21; // ASSIST-ORDER: host → guest, in order with the host's commands: the room's new Assist level
 

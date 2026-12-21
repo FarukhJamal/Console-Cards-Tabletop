@@ -618,48 +618,12 @@ namespace ConsoleCards.Games.TrapFloor
     }
 
     /// <summary>
-    /// AUTH-DICE (owner, 2026-11-06: "the host determines the authoritative random result"): the host's result for a die
-    /// whose number a rule reads in Full (the floor dice for a collapse or a Crane, a d4 for Blind). The thrower's physics
-    /// still throws the die; the face it shows when it lands is replaced by the host's own random number, and the die
-    /// is turned to show it on every computer. A throw again before any rule read the result keeps the host's result (no
-    /// fishing for a better face); a new result is drawn when a rule has read the last one, when the turn moved on, or
-    /// when the last one asks for a re-roll by the rules (a floor die beyond this floor's size). Pure, so it is tested.
+    /// The key of a turn (round, phase, whose turn), used to tell one turn from the next. (R6: the host's own dice
+    /// results, AUTH-DICE, that this class also kept are gone: since 2026-11-13 the face a die comes to rest on is the
+    /// result on every computer, and nothing drew a host result any more.)
     /// </summary>
     public sealed class TrapFloorHostDice
     {
-        private struct Held
-        {
-            public int Value;
-            public long TurnKey;
-        }
-
-        private readonly Dictionary<TabletopObjectId, Held> held = new Dictionary<TabletopObjectId, Held>();
-
-        /// <param name="needsReroll">True when the rules ask for this die to be thrown again with that value.</param>
-        /// <param name="roll">The host's random source: a number from 1 to the given side count.</param>
-        public int Decide(TabletopObjectId dieId, int sides, long turnKey, Func<int, bool> needsReroll, Func<int, int> roll)
-        {
-            if (sides < 2) throw new ArgumentOutOfRangeException(nameof(sides));
-            if (roll == null) throw new ArgumentNullException(nameof(roll));
-            if (held.TryGetValue(dieId, out Held last)
-                && last.TurnKey == turnKey
-                && last.Value >= 1 && last.Value <= sides
-                && (needsReroll == null || !needsReroll(last.Value)))
-            {
-                return last.Value; // thrown again before a rule read it: the same result
-            }
-
-            int value = roll(sides);
-            if (value < 1 || value > sides) throw new InvalidOperationException("The host's die result is out of range.");
-            held[dieId] = new Held { Value = value, TurnKey = turnKey };
-            return value;
-        }
-
-        /// <summary>A rule read this die's result: its next throw gets a new one.</summary>
-        public void Consumed(TabletopObjectId dieId) => held.Remove(dieId);
-
-        public void Clear() => held.Clear();
-
         public static long TurnKeyOf(TrapFloorTurnState turn) =>
             turn == null ? 0 : ((long)turn.CurrentRound << 20) | ((long)turn.Phase << 16) | (uint)(turn.CapturePosition().ActivePlayerIndex & 0xFFFF);
     }

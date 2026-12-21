@@ -132,14 +132,6 @@ namespace ConsoleCards.Presentation.Composition
             ShowLinkState();
         }
 
-        // N3b: a turn outcome failed half way on this table: nothing is played on it until the host's whole table is here.
-        private void LinkTableWentApart()
-        {
-            if (hosting || !link.TableWentApart()) return;
-            LogLink("a change from the host failed half way: the table waits for the host's table");
-            ShowLinkState();
-        }
-
         private void ShowLinkState()
         {
             TableLinkPhase phase = link.Phase;

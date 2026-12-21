@@ -2252,7 +2252,7 @@ namespace ConsoleCards.Presentation.Composition
         {
             // R4 (doc 78, "turn flow as host commands"): every rules step of a turn's end is a command in the table's
             // one ordered stream (TrapFloorCartridge.TurnFlow.cs), so the host's own End Turn needs no outcome message
-            // (N3b's one-change path, OnlinePlayPresenter.Turns.cs, is no longer used for it).
+            // (N3b's one-change path was removed in R6).
             AdvanceTrapFloorTurnHere(skipped);
         }
 

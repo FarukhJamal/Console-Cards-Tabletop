@@ -68,7 +68,8 @@ namespace ConsoleCards.Presentation.Composition
         private CommitPhysicalObjectCommand HostPlayerRulesDieResult(CommitPhysicalObjectCommand commit)
         {
             if (online == null || !online.IsHosting || !online.TableShared) return null;
-            return TrapFloorGame.TryHostRulesDie(commit, out CommitPhysicalObjectCommand hostResult) ? hostResult : null;
+            TrapFloorGame.NoteRulesDieRest(commit); // the face thrown stands (P8A, 2026-11-13): nothing is replaced
+            return null;
         }
 
         /// <summary>Online play: the room, its players and the shared table (made the first time it is needed).</summary>

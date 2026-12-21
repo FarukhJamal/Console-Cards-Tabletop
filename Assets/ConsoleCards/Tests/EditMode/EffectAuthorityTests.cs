@@ -242,41 +242,6 @@ namespace ConsoleCards.Tests
             Assert.AreEqual(HostCommandVerdict.Duplicate, policy.Check(h.T.Match, h.Active, command, null));
         }
 
-        // ---------- AUTH-DICE ----------
-
-        [Test]
-        public void HostDice_AThrowAgainBeforeARuleReadsIt_KeepsTheHostsResult()
-        {
-            TrapFloorHostDice dice = new TrapFloorHostDice();
-            TabletopObjectId die = new TabletopObjectId(Guid.NewGuid());
-            int calls = 0;
-            Func<int, int> roll = sides => { calls++; return calls == 1 ? 2 : 5; };
-            Assert.AreEqual(2, dice.Decide(die, 6, 7, null, roll));
-            Assert.AreEqual(2, dice.Decide(die, 6, 7, null, roll), "no fishing for a better face");
-            Assert.AreEqual(1, calls);
-            dice.Consumed(die);
-            Assert.AreEqual(5, dice.Decide(die, 6, 7, null, roll), "a rule read the last one: a new result");
-        }
-
-        [Test]
-        public void HostDice_ANewTurn_OrARerollTheRulesAskFor_GetsANewResult()
-        {
-            TrapFloorHostDice dice = new TrapFloorHostDice();
-            TabletopObjectId die = new TabletopObjectId(Guid.NewGuid());
-            Queue<int> faces = new Queue<int>(new[] { 6, 3, 4 });
-            Func<int, int> roll = sides => faces.Dequeue();
-            Assert.AreEqual(6, dice.Decide(die, 6, 1, v => v > 5, roll));
-            Assert.AreEqual(3, dice.Decide(die, 6, 1, v => v > 5, roll), "6 is beyond this floor: the rules ask for a re-roll");
-            Assert.AreEqual(4, dice.Decide(die, 6, 2, v => v > 5, roll), "the turn moved on");
-        }
-
-        [Test]
-        public void HostDice_AResultOutOfRange_IsNeverUsed()
-        {
-            TrapFloorHostDice dice = new TrapFloorHostDice();
-            Assert.Throws<InvalidOperationException>(() => dice.Decide(new TabletopObjectId(Guid.NewGuid()), 4, 1, null, s => 9));
-        }
-
         // ---------- AUTH-UNDO-2 ----------
 
         [Test]

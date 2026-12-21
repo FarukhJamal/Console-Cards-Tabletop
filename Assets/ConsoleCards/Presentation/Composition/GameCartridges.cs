@@ -116,13 +116,6 @@ namespace ConsoleCards.Presentation.Composition
         /// <summary>The game's own part of an Undo step (plain data), or null.</summary>
         ICartridgeUndoState CaptureUndoState();
 
-        /// <summary>
-        /// N3b: puts a step's rules state (one <see cref="CaptureUndoState"/> made on the host) on this table's own rules
-        /// state objects, keeping them (the game's services hold them). With <paramref name="apply"/> false it only checks.
-        /// Null when it is (or would be) taken; otherwise why not, and nothing changed.
-        /// </summary>
-        string LoadUndoStateInPlace(ICartridgeUndoState state, bool apply);
-
         // ---------- seats and turns ----------
 
         /// <summary>The game's seats, in seat order (an Empty Table has none). Read often; never allocates.</summary>
@@ -450,8 +443,6 @@ namespace ConsoleCards.Presentation.Composition
         }
 
         public ICartridgeUndoState CaptureUndoState() => null;
-
-        public string LoadUndoStateInPlace(ICartridgeUndoState state, bool apply) => state == null ? null : "this table keeps no rules state";
 
         public IReadOnlyList<CartridgeSeat> Seats => NoSeats;
 

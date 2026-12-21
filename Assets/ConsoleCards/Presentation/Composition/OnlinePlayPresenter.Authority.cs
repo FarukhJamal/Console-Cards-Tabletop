@@ -13,8 +13,9 @@ namespace ConsoleCards.Presentation.Composition
     /// <list type="bullet">
     /// <item>End Turn: a joined computer sends a request (no player id in it). The host takes the sender from the
     /// connection's seat, checks it is that seat's turn and still the turn asked about, refuses a request id it has
-    /// already run, ends the turn once (as the sender's seat), and sends the resulting outcome to everyone (N3b: as one
-    /// ordered change, OnlinePlayPresenter.Turns.cs; the whole table when it cannot be described as one).</item>
+    /// already run, ends the turn once (as the sender's seat). Since R4 the request is a command of the table's stream
+    /// (TrapFloorEndTurnCommand) and the turn's steps go to everyone as commands, in order; only the private session's
+    /// host still uses the request form here.</item>
     /// <item>Commands from joined computers (draws included) run once per command id, and a draw goes only into the
     /// sender's own Hand (<see cref="HostCommandPolicy"/>).</item>
     /// </list>

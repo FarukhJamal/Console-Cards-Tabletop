@@ -285,14 +285,13 @@ namespace ConsoleCards.Presentation.Composition
                 command => host.trapFloorTurnService.ArrangeFloor(host.matchState, command), result => result.Succeeded);
             authority.Observe<TrapFloorArrangeFloorCommand, TrapFloorTurnAdvanceResult>(OnFloorArranged);
             authority.Observe<TrapFloorApplyTrapCommand, TrapFloorTurnAdvanceResult>((c, r) => OnEffectAccepted());
-            authority.Observe<TrapFloorLaunchTrapCommand, TrapFloorLaunchResult>((c, r) => OnEffectAccepted(true));
-            authority.Observe<TrapFloorRollBlindDirectionCommand, TrapFloorBlindDirectionRollResult>((c, r) => OnEffectAccepted(false, c.DieId));
+            authority.Observe<TrapFloorLaunchTrapCommand, TrapFloorLaunchResult>((c, r) => OnEffectAccepted());
+            authority.Observe<TrapFloorRollBlindDirectionCommand, TrapFloorBlindDirectionRollResult>((c, r) => OnEffectAccepted());
             authority.Observe<TrapFloorRetriggerTrapCommand, TrapFloorEffectResult>((c, r) => OnEffectAccepted());
             authority.Observe<TrapFloorUseAbilityCommand, TrapFloorAbilityActivationResult>(OnAbilityUsed); // step 5: tiles turned
             authority.Observe<TrapFloorClearGuidanceCommand, TrapFloorEffectResult>((c, r) => OnEffectAccepted());
             authority.Observe<TrapFloorEliminatePlayerCommand, TrapFloorTurnAdvanceResult>((c, r) => OnEffectAccepted());
             authority.Observe<CommitPhysicalObjectCommand, CommandResult>(OnPawnCommitted); // P8A polish: the Spring springs
-            authority.Observe<TrapFloorResolveCollapseCommand, TrapFloorCollapseResult>((c, r) => FloorDiceRead()); // AUTH-DICE
 
             authority.Observe<TrapFloorBuyFromShopCommand, TrapFloorBuyFromShopResult>(OnShopCardBought);
             authority.Observe<TrapFloorTakePrizeCommand, TrapFloorTakePrizeResult>(OnPrizeTaken);
@@ -443,21 +442,6 @@ namespace ConsoleCards.Presentation.Composition
                 host.trapFloorAbilityResolutionState);
             RememberMoveTurn(step); // rules v1.151126: the turn's move count goes with the step (TurnRules)
             return new TrapFloorUndoState(step);
-        }
-
-        // N3b: the host's rules state after a turn, on this table's own state objects (TrapFloorSessionStateSnapshot.RestoreInto).
-        public string LoadUndoStateInPlace(ICartridgeUndoState state, bool apply)
-        {
-            if (!(state is TrapFloorUndoState step)) return state == null ? "no rules state was sent" : "the rules state is another game's";
-            string problem = step.Snapshot.RestoreInto(
-                host.trapFloorActivityFeed,
-                host.trapFloorObjectiveState,
-                host.trapFloorCollapseState,
-                host.trapFloorTurnState,
-                host.trapFloorAbilityResolutionState,
-                apply);
-            if (problem == null && apply) host.trapFloorTemplate?.TryArrangeFloor(host.trapFloorTurnState.FloorArrangement); // as a rebuild does
-            return problem;
         }
 
         internal HashSet<TabletopObjectId> CollapsedFloorIds()

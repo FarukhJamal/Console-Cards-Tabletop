@@ -50,9 +50,6 @@ namespace ConsoleCards.Presentation.Composition
     /// The host's side of Trap Floor's rules authority (2026-11-06). Runs only on the host, for what a joined computer
     /// sends. Every fact here is read from the host's own table, never from the sender's message.
     /// <list type="bullet">
-    /// <item>AUTH-RULES: a pushed table's rules state is merged by <see cref="TrapFloorRulesPushGuard"/>: the host keeps
-    /// its own Keys, escapes, collapse, turn and floor result, applies an elimination only when its table shows why, and
-    /// takes the sender's own Trap outcomes and statuses only.</item>
     /// <item>AUTH-MOVE: in Full, a joined computer's pawn move is checked by <see cref="TrapFloorHostMoveRules"/> against
     /// the host's table (turn, seat, out players, holes, straight line, distance, Sticky, Blind, lit tiles). Free and
     /// Reminders keep tabletop freedom: nothing is refused for the game's rules.</item>
@@ -79,26 +76,6 @@ namespace ConsoleCards.Presentation.Composition
         /// <summary>Why the host last refused a joined computer's command (for the notice), or null.</summary>
         internal string HostRefusal => hostRefusal;
 
-        // ---------- AUTH-RULES ----------
-
-        /// <summary>
-        /// AUTH-RULES-2: the rules state the host keeps after a joined computer's pushed table: always its own
-        /// (<see cref="TrapFloorRulesPushGuard"/>); <paramref name="refused"/> lists what the push tried to change. Null when
-        /// this table has no Trap Floor state (another game: unchanged behaviour).
-        /// </summary>
-        internal ICartridgeUndoState HostMergePushedRules(ICartridgeUndoState pushed, PlayerId sender, List<string> refused)
-        {
-            if (!(CaptureUndoState() is TrapFloorUndoState mine)) return null;
-            if (!(pushed is TrapFloorUndoState theirs))
-            {
-                refused?.Add("no rules state in the push");
-                return mine;
-            }
-
-            TrapFloorSessionStateSnapshot kept = TrapFloorRulesPushGuard.Merge(mine.Snapshot, theirs.Snapshot, sender, refused);
-            return new TrapFloorUndoState(kept);
-        }
-
         // ---------- AUTH-EFFECTS ----------
 
         private TrapFloorEffectExecutor EffectExecutor()
@@ -119,22 +96,13 @@ namespace ConsoleCards.Presentation.Composition
             host.TryGetAuthoredCardDefinition(definitionId, out CardDefinition definition) ? definition.ToData() : null;
 
         // An effect command ran on this table. Another computer's step: its result shows here (lit tiles, statuses, the
-        // player card). A rule read the floor dice or a d4: the host's next result for them is a new one (AUTH-DICE).
-        private void OnEffectAccepted(bool floorDiceRead = false, TabletopObjectId dieRead = default)
+        // player card).
+        private void OnEffectAccepted()
         {
-            if (floorDiceRead) FloorDiceRead();
-            if (!dieRead.IsEmpty) hostDice.Consumed(dieRead);
             if (!host.ViewSync.Ready || !host.Replicated.Replaying) return;
             RefreshMovementAssistancePresentation();
             RefreshNeutralizedTrapPresentation();
             RefreshTrapFloorStatusUi();
-        }
-
-        private void FloorDiceRead()
-        {
-            if (host.trapFloorTemplate == null) return;
-            hostDice.Consumed(host.trapFloorTemplate.FloorfallXAxisDieId);
-            hostDice.Consumed(host.trapFloorTemplate.FloorfallYAxisDieId);
         }
 
         // The command context of a player who plays on this computer, for a step about another player (a collapse that
@@ -318,8 +286,6 @@ namespace ConsoleCards.Presentation.Composition
 
         // ---------- AUTH-DICE ----------
 
-        private readonly TrapFloorHostDice hostDice = new TrapFloorHostDice();
-
         /// <summary>
         /// Full: the dice a rule reads now. The two floor dice (a collapse, a Crane), and a d4 while the turn player's
         /// Blind direction waits for its roll. Read from this table only.
@@ -335,13 +301,11 @@ namespace ConsoleCards.Presentation.Composition
         }
 
         /// <summary>
-        /// Host, Full: a joined computer's die came to rest with a face a rule reads. The host draws the result itself
-        /// and turns the die to show it; the command sent on (to everyone, the thrower too) carries the host's result.
-        /// False: not a rules die, or the die cannot be turned to the host's face here (then nothing is replaced).
+        /// Host, Full: a die came to rest with a face a rule reads. The step is remembered as a rules result that Undo
+        /// cannot take back (<see cref="IsRulesResultStep"/>). Nothing is replaced: the face thrown is the result.
         /// </summary>
-        internal bool TryHostRulesDie(CommitPhysicalObjectCommand commit, out CommitPhysicalObjectCommand rewritten)
+        internal void NoteRulesDieRest(CommitPhysicalObjectCommand commit)
         {
-            rewritten = null;
             if (commit == null
                 || !commit.SettledDieValue.HasValue
                 || commit.State == null
@@ -350,7 +314,7 @@ namespace ConsoleCards.Presentation.Composition
                 || !host.matchState.Dice.TryGetValue(commit.ObjectId, out DieState die)
                 || !host.Registry.TryGetDieView(commit.ObjectId, out DieView dieView))
             {
-                return false;
+                return;
             }
 
             // P8A (owner, 2026-11-13: "Dice will roll independently, but numbers will be collapsed, either if there's a
@@ -359,17 +323,6 @@ namespace ConsoleCards.Presentation.Composition
             // a value beyond the floor or on a hole is answered by the floor's own rules ("… — ROLL AGAIN"). The roll is
             // still a rules result that Undo cannot take back in Full.
             if (commit.RecordMode == AuthoritativeActionRecordMode.Transaction) hostRolledSteps.Add(commit.Context.Id);
-            return false;
-        }
-
-        // The host's random face for a rules die. In the Editor only, a scenario may queue the next face for a die (the
-        // host-side RNG seam); the rules (re-roll beyond the floor, the Grand Exit's protection) still decide the result.
-        private static int HostRandomFace(TabletopObjectId dieId, int sides)
-        {
-#if UNITY_EDITOR
-            if (TrapFloorDevFixtures.TryTakeQueuedFace(dieId, sides, out int queued)) return queued;
-#endif
-            return System.Security.Cryptography.RandomNumberGenerator.GetInt32(1, sides + 1);
         }
 
         /// <summary>
