@@ -211,6 +211,25 @@ namespace ConsoleCards.Presentation.Composition
             Vector3 left = Vector3.Cross(Vector3.up, inward).normalized;
             float width = (Mathf.Abs(left.x) * size.x) + (Mathf.Abs(left.z) * size.z);
             float depth = (Mathf.Abs(inward.x) * size.x) + (Mathf.Abs(inward.z) * size.z);
+            // SYNCCARDS (owner test, 2026-12-21: "a card fell through the table"): a bought card stays lying where it was
+            // dealt, so the next draw set a locked card down inside it. On the computer that simulates the loose card it
+            // was squeezed between the locked card and the table, pushed out downward and fell. A spot a loose piece
+            // lies on is passed over (the row goes on past it, while it stays over the table). With nothing lying there
+            // the spots are the same as before.
+            for (int slot = 0; spots.Count < count && slot < count + AbilityDealSpareSpots; slot++)
+            {
+                Vector3 at = console.transform.position
+                    - (left * ((0.5f * width) + (3.3f * unit) + (slot * 1.15f * unit))) // past the cartridge and the bought-card spot
+                    - (inward * (0.4f * depth));
+                TableCoordinate spot = coordinateConverter.ToTableCoordinate(at);
+                if (IsAbilityDealSpotTaken(at, left, inward, unit)) continue;
+                if (slot >= count && physicalAuthority != null
+                    && !physicalAuthority.Surfaces.TryAtLayout(new TabletopPose(spot, 0f, 0, 0), out _)) break; // past the table's edge
+                spots.Add(spot);
+            }
+
+            if (spots.Count == count) return true;
+            spots.Clear(); // not enough free spots on the table: the row as it always was
             for (int i = 0; i < count; i++)
             {
                 Vector3 at = console.transform.position
@@ -220,6 +239,37 @@ namespace ConsoleCards.Presentation.Composition
             }
 
             return spots.Count == count;
+        }
+
+        private const int AbilityDealSpareSpots = 6;
+
+        // SYNCCARDS: true when a loose piece (out of every pile) lies where a card dealt at this place would lie. Read
+        // from the table's state (a moved piece's place is in its physical state, not its pose), so it is the same on
+        // whichever computer deals. Only when a draw is dealt, never per frame.
+        private bool IsAbilityDealSpotTaken(Vector3 at, Vector3 left, Vector3 inward, float unit)
+        {
+            if (matchState == null) return false;
+            foreach (KeyValuePair<TabletopObjectId, ConsoleCards.Core.Domain.CardInstanceState> pair in matchState.Cards)
+                if (LiesOnAbilityDealSpot(pair.Value.BaseState, at, left, inward, unit)) return true;
+            foreach (KeyValuePair<TabletopObjectId, ConsoleCards.Core.Domain.PawnState> pair in matchState.Pawns)
+                if (LiesOnAbilityDealSpot(pair.Value.BaseState, at, left, inward, unit)) return true;
+            foreach (KeyValuePair<TabletopObjectId, ConsoleCards.Core.Domain.TokenState> pair in matchState.Tokens)
+                if (LiesOnAbilityDealSpot(pair.Value.BaseState, at, left, inward, unit)) return true;
+            foreach (KeyValuePair<TabletopObjectId, ConsoleCards.Core.Domain.Dice.DieState> pair in matchState.Dice)
+                if (LiesOnAbilityDealSpot(pair.Value.BaseState, at, left, inward, unit)) return true;
+            return false;
+        }
+
+        private bool LiesOnAbilityDealSpot(ConsoleCards.Core.Domain.TabletopObjectState piece, Vector3 at, Vector3 left, Vector3 inward, float unit)
+        {
+            if (piece == null || !piece.ContainerId.IsEmpty) return false;
+            ConsoleCards.Core.Domain.PhysicalObjectState physical = piece.PhysicalState;
+            Vector3 lies = physical != null
+                ? new Vector3(physical.Position.X, physical.Position.Y, physical.Position.Z)
+                : coordinateConverter.ToWorldPosition(piece.Pose.Position);
+            Vector3 away = lies - at;
+            // A card is 1 wide and 1.4 long; the lying piece may be turned, so its longer half counts both ways.
+            return Mathf.Abs(Vector3.Dot(away, left)) < 1.2f * unit && Mathf.Abs(Vector3.Dot(away, inward)) < 1.4f * unit;
         }
 
         // The Console of the seat whose player has the turn, and the way from it to the middle of the table.
