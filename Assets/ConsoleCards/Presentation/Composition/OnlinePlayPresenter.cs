@@ -113,6 +113,10 @@ namespace ConsoleCards.Presentation.Composition
         private string lastRoomCode; // P8A: the last room this computer was in (Rejoin)
         private bool hosting;
         private bool welcomed;
+        // LOBBY-JOIN (owner, 2026-12-21): a joining guest's Room screen waits for the host's roster (or RoomPageWaitSeconds).
+        private bool roomPageOnRoster;
+        private float roomPageDueAt;
+        private const float RoomPageWaitSeconds = 5f;
         private string roomGame = string.Empty;
         private bool roomStarted;
         private string notice;
@@ -539,7 +543,20 @@ namespace ConsoleCards.Presentation.Composition
             }
 
             members.Clear();
-            ShowFrontEnd(FrontEndPage.Room, null);
+            // LOBBY-JOIN: the Room screen opens with the host's roster, not before it, so it never shows empty first, and a
+            // join the host turns away (this profile hosts the room in another copy and joins again) stays on the list
+            // instead of going Room, list, Room.
+            roomPageOnRoster = true;
+            roomPageDueAt = Time.unscaledTime + RoomPageWaitSeconds;
+            RefreshFrontEnd();
+        }
+
+        // LOBBY-JOIN: the joining guest's Room screen, once (with the roster, or when the wait runs out).
+        private void ShowRoomPage()
+        {
+            if (!roomPageOnRoster) return;
+            roomPageOnRoster = false;
+            if (InRoom) ShowFrontEnd(FrontEndPage.Room, null);
         }
 
         private void LeftRoom(string why)
@@ -558,6 +575,7 @@ namespace ConsoleCards.Presentation.Composition
             roomGame = string.Empty;
             roomStarted = false;
             PlayAssist.ClearRoomLevel(); // ASSIST-ROOM: this computer's own level again
+            roomPageOnRoster = false; // LOBBY-JOIN
             sentAssist = -1;
             if (hadTable)
             {
@@ -669,6 +687,8 @@ namespace ConsoleCards.Presentation.Composition
                 hostLossCheck = false;
                 if (session.State == MultiplayerSessionState.Reconnecting) HostMayHaveLeft();
             }
+
+            if (roomPageOnRoster && Time.unscaledTime >= roomPageDueAt) ShowRoomPage(); // LOBBY-JOIN: no roster yet
 
             if (freshJoinDue)
             {
@@ -975,6 +995,7 @@ namespace ConsoleCards.Presentation.Composition
                     break;
                 case MsgRoster:
                     ReadRoster(data);
+                    ShowRoomPage(); // LOBBY-JOIN
                     break;
                 case MsgContent:
                     ReadContent(data);
@@ -1357,6 +1378,7 @@ namespace ConsoleCards.Presentation.Composition
             model.InRoom = InRoom;
             model.IsHost = IsHosting;
             if (model.InRoom && !hosting && !welcomed) model.Busy = true; // the host has not answered yet
+            if (model.InRoom && roomPageOnRoster) model.Status = "Joining the room…"; // LOBBY-JOIN: still on the list
             model.RoomTitle = session.RoomTitle;
             model.RoomCode = session.RoomCode;
             model.RoomPrivate = session.RoomIsPrivate;
