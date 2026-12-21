@@ -212,9 +212,9 @@ namespace ConsoleCards.Presentation.Composition
             RefreshTrapFloorStatusUi();
         }
 
-        // To-do 26 (owner, 2026-12-19): a Blind player cannot buy this round. Full: once the Buy Phase is dealt, the
-        // computer that plays them presses their own Done Buying for them, and says why. Reminders says so once; Free
-        // leaves it to the players. Each frame: a few field checks, no allocation.
+        // To-do 26 (owner, 2026-12-19), changed by BLINDUI (owner, 2026-12-21): once the Buy Phase is dealt, the computer
+        // that plays a Blind buyer says once that they get no Console Cards but may still Draw 3 Abilities and buy (Full
+        // and Reminders; Free leaves it to the players). Each frame: a few field checks, no allocation.
         private PlayerId blindBuyerHandled;
         private int blindBuyerHandledRound = -1;
         private MatchId blindBuyerHandledMatch;
@@ -250,14 +250,16 @@ namespace ConsoleCards.Presentation.Composition
             blindBuyerHandled = buyer;
             blindBuyerHandledRound = turn.CurrentRound;
             blindBuyerHandledMatch = host.matchState.Id;
+            // BLINDUI (owner, 2026-12-21: "a Blind player cannot Draw 3 Abilities" is a bug): Done Buying is no longer
+            // pressed for them. The Blind rule stops only the Console Cards (the deal skips them); Draw 3 Abilities and
+            // its buy window work as for anyone, they pay with Console Cards they still hold, if any.
             if (PlayAssist.Level == PlayAssistLevel.Full)
             {
-                host.FeedbackLine($"BLIND — {FormatPlayerName(buyer)} cannot buy this round: Done Buying is pressed for them.", FeedbackSeverity.Warning);
-                FinishBuying();
+                host.FeedbackLine($"BLIND — {FormatPlayerName(buyer)} is dealt no Console Cards this round, but may still Draw 3 Abilities and buy with Console Cards already held.", FeedbackSeverity.Warning);
                 return;
             }
 
-            host.FeedbackLine($"Reminder: BLIND — {FormatPlayerName(buyer)} cannot buy this round. Press Done Buying.", FeedbackSeverity.Warning);
+            host.FeedbackLine($"Reminder: BLIND — the Blind Trap says {FormatPlayerName(buyer)} gets no Console Cards this round (Reminders deals them anyway). Draw 3 Abilities works as usual.", FeedbackSeverity.Warning);
         }
 
         // Every computer: what the last Done Buying means for the table (the next buyer here, or the turn that begins).
