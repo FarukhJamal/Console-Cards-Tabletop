@@ -130,9 +130,13 @@ namespace ConsoleCards.Tests
             Assert.AreEqual(TrapFloorHostMoveVerdict.PlayerIsOut,
                 TrapFloorHostMoveRules.Check(SendAway(guestPlayer, guestPlayer, true, new TrapFloorCoordinate(2, 3))),
                 "but it never comes back onto the floor this floor");
-            Assert.AreEqual(TrapFloorHostMoveVerdict.PlayerIsOut,
+            // OUT-PAWN (owner, 2026-11-26): a knocked-out player may also put their own pawn off the floor.
+            Assert.AreEqual(TrapFloorHostMoveVerdict.Allowed,
                 TrapFloorHostMoveRules.Check(SendAway(guestPlayer, guestPlayer, false, null)),
-                "a player knocked out (not escaped) moves nothing");
+                "a player knocked out (not escaped) may set their own pawn beside the board");
+            Assert.AreEqual(TrapFloorHostMoveVerdict.PlayerIsOut,
+                TrapFloorHostMoveRules.Check(SendAway(guestPlayer, guestPlayer, false, new TrapFloorCoordinate(2, 3))),
+                "but never back onto the floor");
             Assert.AreEqual(TrapFloorHostMoveVerdict.NotYourPawn,
                 TrapFloorHostMoveRules.Check(SendAway(guestPlayer, hostPlayer, true, null)),
                 "and nobody else moves the escaped player's pawn");
