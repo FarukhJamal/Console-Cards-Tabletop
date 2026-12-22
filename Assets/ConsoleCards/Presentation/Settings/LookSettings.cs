@@ -3,14 +3,6 @@ using UnityEngine;
 
 namespace ConsoleCards.Presentation.Settings
 {
-    /// <summary>The table's light (V1, owner 2026-10-27: three presets, switchable in SETTINGS).</summary>
-    public enum LightPreset
-    {
-        Day = 0,
-        Evening = 1,
-        Arcade = 2,
-    }
-
     /// <summary>Graphics quality (V7, owner 2026-10-27: Low, Medium, High; picked for the computer on first run).</summary>
     public enum GraphicsQuality
     {
@@ -20,38 +12,23 @@ namespace ConsoleCards.Presentation.Settings
     }
 
     /// <summary>
-    /// V1, V5, V6, V7 (owner, 2026-10-27): this computer's look settings: the light preset, colour-blind seat colours,
-    /// graphics quality and the room sound. Kept with the computer (PlayerPrefs), not the profile: they describe the
+    /// V5, V6, V7 (owner, 2026-10-27): this computer's look settings: colour-blind seat colours, graphics quality and
+    /// the room sound. The table has one light and one look (owner, 2026-12-23: no Day / Evening / Arcade choice). Kept with the computer (PlayerPrefs), not the profile: they describe the
     /// screen and the speakers, like a graphics menu. Read once, written when changed; never per frame.
     /// </summary>
     public static class LookSettings
     {
-        private const string LightKey = "ConsoleCards.Look.Light";
         private const string QualityKey = "ConsoleCards.Look.Quality";
         private const string ColourBlindKey = "ConsoleCards.Look.ColourBlind";
         private const string RoomSoundKey = "ConsoleCards.Look.RoomSound";
 
         private static bool loaded;
-        private static LightPreset light = LightPreset.Arcade;
         private static GraphicsQuality quality = GraphicsQuality.High;
         private static bool colourBlind;
         private static bool roomSound = true;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         private static void Forget() => loaded = false;
-
-        /// <summary>
-        /// LIGHT-OFF (owner, 2026-11-27: "disable the lighting settings for now, the day/night one"): the room keeps the
-        /// Arcade light and the Light row is hidden in both Settings screens. A saved Day or Evening is kept on disk but
-        /// not used while this is false.
-        /// </summary>
-        public const bool LightChoiceEnabled = false;
-
-        public static LightPreset Light
-        {
-            get { Load(); return LightChoiceEnabled ? light : LightPreset.Arcade; }
-            set { Load(); if (!LightChoiceEnabled) return; light = value; Save(); }
-        }
 
         public static GraphicsQuality Quality
         {
@@ -73,9 +50,6 @@ namespace ConsoleCards.Presentation.Settings
             set { Load(); roomSound = value; Save(); }
         }
 
-        public static string LightName(LightPreset preset) =>
-            preset == LightPreset.Day ? "Day" : preset == LightPreset.Evening ? "Evening" : "Arcade";
-
         public static string QualityName(GraphicsQuality level) =>
             level == GraphicsQuality.Low ? "Low" : level == GraphicsQuality.Medium ? "Medium" : "High";
 
@@ -85,7 +59,6 @@ namespace ConsoleCards.Presentation.Settings
             loaded = true;
             try
             {
-                light = (LightPreset)Mathf.Clamp(PlayerPrefs.GetInt(LightKey, (int)LightPreset.Arcade), 0, 2);
                 quality = PlayerPrefs.HasKey(QualityKey)
                     ? (GraphicsQuality)Mathf.Clamp(PlayerPrefs.GetInt(QualityKey), 0, 2)
                     : SuggestedQuality();
@@ -102,7 +75,6 @@ namespace ConsoleCards.Presentation.Settings
         {
             try
             {
-                PlayerPrefs.SetInt(LightKey, (int)light);
                 PlayerPrefs.SetInt(QualityKey, (int)quality);
                 PlayerPrefs.SetInt(ColourBlindKey, colourBlind ? 1 : 0);
                 PlayerPrefs.SetInt(RoomSoundKey, roomSound ? 1 : 0);

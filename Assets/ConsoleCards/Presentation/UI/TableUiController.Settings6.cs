@@ -25,11 +25,9 @@ namespace ConsoleCards.Presentation.UI
         private Action<bool> setHandFanFromSettings;
         private Action<bool> setAskResetFromSettings;
         private Action<int> setTipsModeFromSettings;
-        private Action<int> lookLight;
         private Action<int> lookQuality;
         private Action lookColourBlind;
         private Action lookRoomSound;
-        private Action<int> cycleLightFromSettings;
         private Action<int> cycleQualityFromSettings;
         private Action<bool> setColourBlindFromSettings;
         private Action<bool> setRoomSoundFromSettings;
@@ -39,10 +37,9 @@ namespace ConsoleCards.Presentation.UI
         private static bool AskBeforeReset => PlayerPrefs.GetInt(AskBeforeResetPref, 1) != 0;
 
         /// <summary>The look and sound settings' actions (from the table: they apply the change to the room).</summary>
-        public void ShowLookActions(Action<int> nextLight, Action<int> nextQuality, Action toggleColourBlind,
+        public void ShowLookActions(Action<int> nextQuality, Action toggleColourBlind,
             Action toggleRoomSound, string profileName)
         {
-            lookLight = nextLight;
             lookQuality = nextQuality;
             lookColourBlind = toggleColourBlind;
             lookRoomSound = toggleRoomSound;
@@ -87,12 +84,6 @@ namespace ConsoleCards.Presentation.UI
             };
             model.TipsMode = !recTips ? 2 : Mathf.Clamp(PlayerPrefs.GetInt(TipsModePref, 0), 0, 1);
             model.SetTipsMode = rawSetTips != null ? setTipsModeFromSettings ??= SetTipsMode : null;
-            model.LightText = LookSettings.LightName(LookSettings.Light);
-            model.CycleLight = lookLight != null && LookSettings.LightChoiceEnabled ? cycleLightFromSettings ??= step => // LIGHT-OFF: no row
-            {
-                lookLight?.Invoke(step);
-                RefreshSettingsView();
-            } : null;
             model.QualityText = LookSettings.QualityName(LookSettings.Quality);
             model.CycleQuality = lookQuality != null ? cycleQualityFromSettings ??= step =>
             {

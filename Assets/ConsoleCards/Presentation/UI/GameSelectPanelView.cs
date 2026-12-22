@@ -80,7 +80,6 @@ namespace ConsoleCards.Presentation.UI
         /// <summary>MP-2: the Lobby and Room screens (null: online play is not in this build's front end).</summary>
         public OnlineScreenModel Online;
         // Owner, 2026-10-29: the main menu's SETTINGS screen (the value shown between each row's < >).
-        public string LightText = string.Empty;
         public string ColoursText = string.Empty;
         public string QualityText = string.Empty;
         public string RoomSoundText = string.Empty;
@@ -278,7 +277,6 @@ namespace ConsoleCards.Presentation.UI
         public Action<string> SetOnlineRegion;
 
         // Owner, 2026-10-29: the main menu's SETTINGS screen, -1 or +1.
-        public Action<int> CycleLight;
         public Action<int> CycleColours;
         public Action<int> CycleQuality;
         public Action<int> CycleRoomSound;

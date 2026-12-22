@@ -154,7 +154,6 @@ namespace ConsoleCards.Presentation.Composition
                     PickOnlineColour = colour => host.Online.PickColour(colour),
                     CycleOnlineSeat = step => host.Online.CycleSeat(step),
                     SetOnlineRegion = code => host.Online.SetServerRegion(code),
-                    CycleLight = step => ChangeLook(() => host.NextLightPreset(step)),
                     CycleColours = step => ChangeLook(host.ToggleColourBlind),
                     CycleQuality = step => ChangeLook(() => host.NextQuality(step)),
                     CycleRoomSound = step => ChangeLook(host.ToggleRoomSound),
@@ -243,7 +242,6 @@ namespace ConsoleCards.Presentation.Composition
             model.OpenAt = pendingFrontEndPage;
             pendingFrontEndPage = null;
             FillMyGames(model); // CREATE › YOUR GAMES
-            model.LightText = LookSettings.LightName(LookSettings.Light);
             model.ColoursText = LookSettings.ColourBlind ? "Colour-blind" : "Standard";
             model.QualityText = LookSettings.QualityName(LookSettings.Quality);
             model.RoomSoundText = LookSettings.RoomSound ? "On" : "Off";

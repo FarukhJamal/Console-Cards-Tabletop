@@ -74,7 +74,6 @@ namespace ConsoleCards.Presentation.UI
         private void BindSettingsButtons()
         {
             BindAuthored(settingsBack, BackFromMountedSettings);
-            Arrows(SettingsRows + "Light", step => actions?.CycleLight?.Invoke(step));
             Arrows(SettingsRows + "Colours", step => actions?.CycleColours?.Invoke(step));
             Arrows(SettingsRows + "Quality", step => actions?.CycleQuality?.Invoke(step));
             Arrows(SettingsRows + "RoomSound", step => actions?.CycleRoomSound?.Invoke(step));
@@ -90,8 +89,7 @@ namespace ConsoleCards.Presentation.UI
 
         private void RenderSettings()
         {
-            SetActive(SettingsRows + "Light", ConsoleCards.Presentation.Settings.LookSettings.LightChoiceEnabled); // LIGHT-OFF
-            SetText(SettingsRows + "Light/Value", model.LightText);
+            SetActive(SettingsRows + "Light", false); // owner, 2026-12-23: one look for the table, no Light choice
             SetText(SettingsRows + "Colours/Value", model.ColoursText);
             SetText(SettingsRows + "Quality/Value", model.QualityText);
             SetText(SettingsRows + "RoomSound/Value", model.RoomSoundText);

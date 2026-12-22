@@ -35,8 +35,6 @@ namespace ConsoleCards.Presentation.UI
         /// <summary>Tips while placing: 0 first games, 1 always, 2 off.</summary>
         public int TipsMode;
         public Action<int> SetTipsMode;
-        public string LightText = string.Empty;
-        public Action<int> CycleLight;
         public string QualityText = string.Empty;
         public Action<int> CycleQuality;
         public bool ColourBlindOn;

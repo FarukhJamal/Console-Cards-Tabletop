@@ -74,7 +74,7 @@ namespace ConsoleCards.Presentation.UI
                 ShowTipsMode(settings.TipsMode);
             }
 
-            BindCycle(lightRow, lightPrevious, lightNext, lightValue, settings.LightText, settings.CycleLight);
+            if (lightRow != null) lightRow.SetActive(false); // owner, 2026-12-23: one look for the table, no Light choice
             BindCycle(qualityRow, qualityPrevious, qualityNext, qualityValue, settings.QualityText, settings.CycleQuality);
             BindScreenRow();
             BindAssistRow();

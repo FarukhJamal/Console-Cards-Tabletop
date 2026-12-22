@@ -248,7 +248,6 @@ namespace ConsoleCards.Presentation.Composition
             host.RefreshRulebookObject(host.runtimeUi.RulebookRules); // BOOK-1: the book by your seat
             host.runtimeUi.ShowTipsSetting(host.tipsEnabled, host.RulesCardPanel.SetTipsEnabled);
             host.runtimeUi.ShowLookActions( // board 6: LOOK and SOUND in the table's Settings
-                host.NextLightPreset,
                 host.NextQuality,
                 host.ToggleColourBlind,
                 host.ToggleRoomSound,
@@ -275,7 +274,7 @@ namespace ConsoleCards.Presentation.Composition
                 host.SetFullFeedback);
             host.RefreshHandTraySetting(); // owner, 2026-10-30: Settings › Hand shows or hides the hand tray
             host.runtimeUi.SetPauseExits(OpenGameTemplatesPanel, host.ExitGameFromTable); // MENU-1: the Esc menu
-            host.RefreshLookSettingsUi(); // V1/V5/V6/V7: Light, Colours, Quality, Room sound
+            host.RefreshLookSettingsUi(); // V5/V6/V7: Colours, Quality, Room sound
             RefreshUndoUi();
             host.ActiveCartridge.RefreshStatusUi();
             host.RulesCardPanel.RefreshGameHints();

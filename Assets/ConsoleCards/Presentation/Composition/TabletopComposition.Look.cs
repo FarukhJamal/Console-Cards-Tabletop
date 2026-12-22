@@ -12,12 +12,13 @@ namespace ConsoleCards.Presentation.Composition
     /// <summary>
     /// V1, V5, V6, V7 (owner, 2026-10-27): the table's light and look, made at start in code (no scene or asset edits).
     /// <list type="bullet">
-    /// <item>V1: three light presets, Day, Evening and Arcade (the default, with the circuit skybox): the scene's key
-    /// light (colour, strength, angle, soft shadows), a fill light without shadows, the ambient colours, a reflection
-    /// probe drawn once per change, and a global post-processing volume (neutral tonemapping, low bloom, a light
-    /// vignette, the preset's colour grade). The project's SSAO gives the contact shadows under pieces.</item>
+    /// <item>V1 (owner, 2026-12-23: "day mode, night mode… I don't want… only a single post processing volume"): one
+    /// light and one look, no presets: the scene's key light (colour, strength, angle, soft shadows), a fill light
+    /// without shadows, the ambient colours, a reflection probe, and one global post-processing volume (neutral
+    /// tonemapping, soft bloom, a light vignette, a gentle contrast and colour lift). The project's SSAO gives the
+    /// contact shadows under pieces.</item>
     /// <item>V5: a quiet hum of the console around the table (made in code, looped; Room sound in SETTINGS).</item>
-    /// <item>V6: each preset is its own colour grade; colour-blind seat colours in SETTINGS.</item>
+    /// <item>V6: colour-blind seat colours in SETTINGS.</item>
     /// <item>V7: Low, Medium and High quality (picked for the computer on first run): anti-aliasing, shadows, SSAO,
     /// bloom, the probe, texture size and the frame cap.</item>
     /// </list>
@@ -58,42 +59,20 @@ namespace ConsoleCards.Presentation.Composition
             public float Temperature;
             public float Bloom;
             public float BloomThreshold;
+            public float BloomScatter;
             public float Vignette;
+            public float VignetteSmoothness;
         }
 
-        private static LightLook LookFor(LightPreset preset)
+        // The one look (the former Arcade light, with a softer bloom spread and a smoother vignette).
+        private static readonly LightLook TableLook = new LightLook
         {
-            switch (preset)
-            {
-                case LightPreset.Day:
-                    return new LightLook
-                    {
-                        Key = new Color(1f, 0.96f, 0.88f), KeyStrength = 1.15f, KeyAngles = new Vector3(52f, -30f, 0f),
-                        Fill = new Color(0.75f, 0.85f, 1f), FillStrength = 0.35f,
-                        Sky = new Color(0.55f, 0.6f, 0.68f), Horizon = new Color(0.42f, 0.44f, 0.46f), Ground = new Color(0.2f, 0.2f, 0.22f),
-                        Exposure = 0f, Contrast = 5f, Saturation = 0f, Temperature = 0f,
-                        Bloom = 0.15f, BloomThreshold = 1.1f, Vignette = 0.15f,
-                    };
-                case LightPreset.Evening:
-                    return new LightLook
-                    {
-                        Key = new Color(1f, 0.78f, 0.55f), KeyStrength = 0.95f, KeyAngles = new Vector3(30f, -60f, 0f),
-                        Fill = new Color(0.45f, 0.5f, 0.85f), FillStrength = 0.3f,
-                        Sky = new Color(0.35f, 0.33f, 0.45f), Horizon = new Color(0.3f, 0.25f, 0.25f), Ground = new Color(0.12f, 0.1f, 0.1f),
-                        Exposure = 0f, Contrast = 10f, Saturation = 5f, Temperature = 15f,
-                        Bloom = 0.3f, BloomThreshold = 1f, Vignette = 0.25f,
-                    };
-                default:
-                    return new LightLook
-                    {
-                        Key = new Color(0.85f, 0.95f, 1f), KeyStrength = 0.9f, KeyAngles = new Vector3(60f, 20f, 0f),
-                        Fill = new Color(0.2f, 0.88f, 0.78f), FillStrength = 0.45f,
-                        Sky = new Color(0.1f, 0.28f, 0.3f), Horizon = new Color(0.12f, 0.16f, 0.2f), Ground = new Color(0.05f, 0.06f, 0.08f),
-                        Exposure = -0.1f, Contrast = 12f, Saturation = 10f, Temperature = -10f,
-                        Bloom = 0.6f, BloomThreshold = 0.9f, Vignette = 0.3f,
-                    };
-            }
-        }
+            Key = new Color(0.85f, 0.95f, 1f), KeyStrength = 0.9f, KeyAngles = new Vector3(60f, 20f, 0f),
+            Fill = new Color(0.2f, 0.88f, 0.78f), FillStrength = 0.45f,
+            Sky = new Color(0.1f, 0.28f, 0.3f), Horizon = new Color(0.12f, 0.16f, 0.2f), Ground = new Color(0.05f, 0.06f, 0.08f),
+            Exposure = -0.05f, Contrast = 12f, Saturation = 10f, Temperature = -8f,
+            Bloom = 0.55f, BloomThreshold = 0.95f, BloomScatter = 0.65f, Vignette = 0.26f, VignetteSmoothness = 0.45f,
+        };
 
         // ---------- making it ----------
 
@@ -202,7 +181,7 @@ namespace ConsoleCards.Presentation.Composition
         internal void ApplyLook()
         {
             if (lookRoot == null) return;
-            LightLook look = LookFor(LookSettings.Light);
+            LightLook look = TableLook;
             GraphicsQuality quality = LookSettings.Quality;
             bool low = quality == GraphicsQuality.Low;
 
@@ -230,7 +209,10 @@ namespace ConsoleCards.Presentation.Composition
             lookBloom.active = !low;
             lookBloom.intensity.Override(look.Bloom);
             lookBloom.threshold.Override(look.BloomThreshold);
+            lookBloom.scatter.Override(look.BloomScatter);
+            lookBloom.highQualityFiltering.Override(quality == GraphicsQuality.High);
             lookVignette.intensity.Override(look.Vignette);
+            lookVignette.smoothness.Override(look.VignetteSmoothness);
 
             if (targetCamera != null)
             {
@@ -311,12 +293,6 @@ namespace ConsoleCards.Presentation.Composition
         internal void RefreshLookSettingsUi()
         {
             runtimeUi?.ShowLookSettings(null, null, null, null, null, null, null, null);
-        }
-
-        internal void NextLightPreset(int step)
-        {
-            LookSettings.Light = (LightPreset)Wrap((int)LookSettings.Light + step, 3);
-            ApplyLook();
         }
 
         internal void NextQuality(int step)
