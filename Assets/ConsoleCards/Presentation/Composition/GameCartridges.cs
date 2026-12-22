@@ -6,6 +6,7 @@ using ConsoleCards.Core.Coordinates;
 using ConsoleCards.Core.Domain;
 using ConsoleCards.Core.Domain.Cards;
 using ConsoleCards.Core.Domain.Match;
+using ConsoleCards.Core.Domain.Seats;
 using ConsoleCards.Core.Events;
 using ConsoleCards.Core.Identifiers;
 using ConsoleCards.Definitions;
@@ -557,7 +558,90 @@ namespace ConsoleCards.Presentation.Composition
                 return;
             }
 
-            host.runtimeUi.HideTrapFloorStatus();
+            if (host.runtimeUi.UsesTableHud && host.matchState != null) ShowGenericStatus(); // HUD-GENERIC
+            else host.runtimeUi.HideTrapFloorStatus();
+        }
+
+        // HUD-GENERIC (owner, 2026-12-22: "the title, the players indication, the turns indications ... should be there
+        // like proper as a generic gameplay"): every game without its own status (a game made in CREATE, an Empty
+        // Table) shows its name where Trap Floor shows the round, whose turn it is (the player who moved last), a pip
+        // per seated player and the Players panel with names, colours and ping. Lists and words are reused.
+        private readonly List<TrapFloorHudPlayer> hudPlayers = new List<TrapFloorHudPlayer>(8);
+        private PlayerId shownTurnPlayer;
+        private string shownTurnName;
+        private string shownTurnText = string.Empty;
+        private static readonly FloorfallStatusModel NoFloorfall = new FloorfallStatusModel(false, string.Empty, string.Empty, string.Empty);
+
+        private void ShowGenericStatus()
+        {
+            hudPlayers.Clear();
+            PlayerId turn = host.TableTurnPlayer;
+            // Online: the room's players with the colours they chose; offline: the table's seats.
+            if (!host.HasOnline || !host.Online.FillTablePlayers(hudPlayers, turn))
+            {
+                int number = 0;
+                foreach (SeatState seat in host.matchState.Seats.Values)
+                {
+                    number++;
+                    if (seat.OccupantPlayerId.IsEmpty) continue;
+                    Color colour = TabletopComposition.PlayerSeatColor(number - 1);
+                    if (seat.Status != SeatStatus.Occupied) colour.a = 0.35f; // away (a lost connection): faded
+                    hudPlayers.Add(new TrapFloorHudPlayer(SeatWord(number), colour, seat.OccupantPlayerId == turn, seat.OccupantPlayerId));
+                }
+            }
+
+            string turnName = null;
+            Color? turnColour = null;
+            for (int i = 0; i < hudPlayers.Count; i++)
+            {
+                if (!hudPlayers[i].Active) continue;
+                turnName = hudPlayers[i].Name;
+                turnColour = hudPlayers[i].Color;
+            }
+
+            string turnText = TurnText(turn, turnName);
+            host.runtimeUi.ShowTrapFloorStatus(
+                new TrapFloorStatusModel(GameTitle(), turnText, string.Empty, string.Empty, string.Empty, string.Empty,
+                    turnColour, hudPlayers),
+                NoFloorfall,
+                null);
+        }
+
+        // The name where the round shows (its "WORD: number" reading is kept off a title with a colon).
+        private string GameTitle()
+        {
+            string title = DisplayName ?? string.Empty;
+            return title.IndexOf(':') >= 0 ? title.Replace(':', ' ') : title;
+        }
+
+        private static string[] seatWords = new string[0];
+
+        private static string SeatWord(int number)
+        {
+            if (number > seatWords.Length)
+            {
+                string[] more = new string[Math.Max(number, 8)];
+                Array.Copy(seatWords, more, seatWords.Length);
+                for (int i = seatWords.Length; i < more.Length; i++) more[i] = "Player " + (i + 1);
+                seatWords = more;
+            }
+
+            return seatWords[number - 1];
+        }
+
+        // "RED'S TURN"-style words are made only when the turn player or their name changes.
+        private string TurnText(PlayerId turn, string turnName)
+        {
+            if (hudPlayers.Count == 0) return string.Empty;
+            if (turnName == null) return "ANYONE STARTS";
+            if (turn != shownTurnPlayer || !string.Equals(turnName, shownTurnName, StringComparison.Ordinal))
+            {
+                shownTurnPlayer = turn;
+                shownTurnName = turnName;
+                shownTurnText = turnName.ToUpperInvariant() + "'S TURN";
+            }
+
+            return shownTurnText;
         }
 
         public void RefreshStatusUi() => host.MarkTableUiDirty();

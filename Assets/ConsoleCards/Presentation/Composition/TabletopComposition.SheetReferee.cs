@@ -31,8 +31,46 @@ namespace ConsoleCards.Presentation.Composition
         private int sheetActions;
         private string sheetGameId = string.Empty;
 
+        // HUD-GENERIC (owner, 2026-12-22: "the players indication, the turns indications ... as a generic gameplay"): in
+        // a game without its own turns, the turn is the player who made the last move (as the referee counts it). Every
+        // computer replays the same moves, so each shows the same player; nothing extra is sent.
+        private PlayerId tableTurnPlayer;
+        private object tableTurnMatch;
+
+        internal PlayerId TableTurnPlayer => ReferenceEquals(tableTurnMatch, matchState) ? tableTurnPlayer : PlayerId.Empty;
+
+        private void FollowTableTurn(AuthoritativeActionAcceptance acceptance)
+        {
+            if (!ReferenceEquals(tableTurnMatch, matchState))
+            {
+                tableTurnMatch = matchState;
+                tableTurnPlayer = PlayerId.Empty;
+            }
+
+            PlayerId actor = acceptance.ActorPlayerId;
+            if (actor.IsEmpty || actor == tableTurnPlayer || acceptance.RecordMode != AuthoritativeActionRecordMode.Transaction
+                || (TableSeatNumber(actor) <= 0 && (!HasOnline || Online.NameOf(actor) == null))) return;
+            tableTurnPlayer = actor;
+            MarkTableUiDirty();
+        }
+
+        // The player's place among the table's seats, from 1 ("Player 1"); 0 when not seated.
+        internal int TableSeatNumber(PlayerId player)
+        {
+            if (player.IsEmpty || matchState == null) return 0;
+            int number = 0;
+            foreach (SeatState seat in matchState.Seats.Values)
+            {
+                number++;
+                if (seat.OccupantPlayerId == player) return number;
+            }
+
+            return 0;
+        }
+
         internal void FollowRulesSheet(AuthoritativeActionAcceptance acceptance)
         {
+            FollowTableTurn(acceptance); // HUD-GENERIC
             PlayerGameFile game = PlayerGamesPanel.activePlayerGame;
             if (game == null || TableFlipQuiet || PlayAssist.IsFree || !RulesSheet.HasContent(game.sheet, game.sheetText)) return;
             if (!string.Equals(sheetGameId, game.id, StringComparison.Ordinal)) ResetRulesSheetReferee(game.id);

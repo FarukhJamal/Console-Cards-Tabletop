@@ -203,6 +203,25 @@ namespace ConsoleCards.Presentation.Composition
 
         internal int MemberCount => members.Count;
 
+        /// <summary>
+        /// HUD-GENERIC (owner, 2026-12-22): the shared table's players for the status strip, in the room's order: name,
+        /// chosen colour (faded while away), whether it is their turn. Watchers are left out. False offline.
+        /// </summary>
+        internal bool FillTablePlayers(List<TrapFloorHudPlayer> players, PlayerId turn)
+        {
+            if (!sharedTable) return false;
+            for (int i = 0; i < members.Count; i++)
+            {
+                Member member = members[i];
+                if (member.Player == Guid.Empty) continue;
+                Color colour = TabletopComposition.ColourByIndex(member.Colour);
+                if (!member.Connected) colour.a = 0.35f;
+                players.Add(new TrapFloorHudPlayer(member.Name, colour, member.Player == turn.Value, new PlayerId(member.Player)));
+            }
+
+            return true;
+        }
+
         /// <summary>The name a seat's player plays under (null: no one in the room has that seat).</summary>
         internal string NameOf(PlayerId player)
         {

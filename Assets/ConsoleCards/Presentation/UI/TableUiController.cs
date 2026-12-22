@@ -1693,7 +1693,7 @@ namespace ConsoleCards.Presentation.UI
 
         // ---------- HUD-B: the table HUD in colour B and the rulebook (owner, 2026-10-29; doc 40) ----------
 
-        private bool UsesTableHud => tableHudView != null && tableHudView.IsAcquired;
+        public bool UsesTableHud => tableHudView != null && tableHudView.IsAcquired; // HUD-GENERIC: the game's status asks
 
         private void ShowTableHud(string title, Action undo, Action redo)
         {

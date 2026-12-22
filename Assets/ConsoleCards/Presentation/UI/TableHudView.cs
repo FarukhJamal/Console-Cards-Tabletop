@@ -291,9 +291,11 @@ namespace ConsoleCards.Presentation.UI
             roundGroup.SetActive(word.Length > 0 || number.Length > 0);
             roundWord.text = word;
             roundNumber.text = number;
+            FitTitle(number.Length == 0); // HUD-GENERIC: a game's name in the round's place
             roundEnded = status.Phase.IndexOf("FLOOR TURN", StringComparison.OrdinalIgnoreCase) >= 0;
             hintTurnIdentity = status.Phase;
-            turnLabel.text = useReviewHud ? "PLAYER\nTURN"
+            bool anyPlayers = status.Players != null && status.Players.Count > 0;
+            turnLabel.text = useReviewHud ? (anyPlayers ? "PLAYER\nTURN" : string.Empty)
                 : roundEnded ? "END OF ROUND · ANYONE ROLLS" : status.Phase;
             turnLabel.gameObject.SetActive(turnLabel.text.Length > 0);
             gameLabel.gameObject.SetActive(false);
@@ -319,6 +321,19 @@ namespace ConsoleCards.Presentation.UI
 
             ShowActions(turnActions);
             RefreshHint();
+        }
+
+        // HUD-GENERIC (owner, 2026-12-22: "the title of the game is wrongly placed"): a game's name stands where the
+        // round is, which is sized for "ROUND"; a longer name is fitted down (on up to two lines) instead of cut off.
+        private int roundWordSize;
+
+        private void FitTitle(bool title)
+        {
+            if (roundWordSize == 0) roundWordSize = roundWord.fontSize;
+            if (roundWord.resizeTextForBestFit == title) return;
+            roundWord.resizeTextForBestFit = title;
+            roundWord.resizeTextMinSize = Mathf.Max(10, roundWordSize / 3);
+            roundWord.resizeTextMaxSize = roundWordSize;
         }
 
         /// <summary>The objective view (Keys, collapse, victory) from the older Trap Floor flow.</summary>
@@ -623,6 +638,10 @@ namespace ConsoleCards.Presentation.UI
             playersToggleMark.text = expanded ? "−" : "+";
         }
 
+        private Color?[] rowWords;
+
+        private static Color Opaque(Color colour) => new Color(colour.r, colour.g, colour.b, 1f);
+
         private void ShowPlayers(IReadOnlyList<TrapFloorHudPlayer> players)
         {
             if (playersPanel == null) return;
@@ -635,6 +654,10 @@ namespace ConsoleCards.Presentation.UI
                 if (i >= count) continue;
                 row.label.text = players[i].Name;
                 row.dot.color = players[i].Color;
+                // HUD-GENERIC: the turn player's row is lit in their colour (the authored colour otherwise).
+                if (rowWords == null || rowWords.Length != playerRows.Length) rowWords = new Color?[playerRows.Length];
+                if (!rowWords[i].HasValue) rowWords[i] = row.label.color;
+                row.label.color = players[i].Active ? Opaque(players[i].Color) : rowWords[i].Value;
                 if (row.ping != null) row.ping.BindTableSeat(players[i].Player);
             }
         }
