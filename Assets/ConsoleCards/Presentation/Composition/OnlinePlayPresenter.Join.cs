@@ -99,6 +99,9 @@ namespace ConsoleCards.Presentation.Composition
         {
             host.ShowNotice($"{request.Name} asks to join the game in progress.");
             if (host.runtimeUi == null) return;
+            // JOIN-CHIP (owner, 2026-12-22): the popup below closes on any click elsewhere, or when another menu opens, and
+            // the guest was then refused after 60 s. The same question stays on the table's chip until it is answered.
+            ShowJoinChip(request);
             List<PopupActionOption> actions = new List<PopupActionOption>(2)
             {
                 new PopupActionOption($"Let {request.Name} join", true, () => AnswerJoin(request.Connection, true)),
@@ -116,9 +119,10 @@ namespace ConsoleCards.Presentation.Composition
 
         private void AnswerJoin(int connection, bool allow)
         {
-            host.ContextMenus.CloseContextMenu();
             JoinRequest request = TakeJoinRequest(connection);
             if (request == null) return;
+            host.ContextMenus.CloseContextMenu();
+            CloseJoinChip();
             if (!allow)
             {
                 Debug.Log($"[Online] The host refused {request.Name}'s request to join.");
@@ -164,6 +168,7 @@ namespace ConsoleCards.Presentation.Composition
                 JoinRequest request = joinRequests[i];
                 if (now < request.Until) continue;
                 TakeJoinRequest(request.Connection);
+                CloseJoinChip();
                 Kick(request.Connection, "The host did not answer your request to join. Try again between games.");
                 host.ShowNotice($"{request.Name}'s request to join was not answered and was refused.");
             }
@@ -171,7 +176,30 @@ namespace ConsoleCards.Presentation.Composition
 
         private void ForgetJoinRequest(int connection)
         {
-            if (TakeJoinRequest(connection) != null) Debug.Log($"[Online] A join request was dropped: connection {connection} closed.");
+            if (TakeJoinRequest(connection) == null) return;
+            CloseJoinChip();
+            Debug.Log($"[Online] A join request was dropped: connection {connection} closed.");
+        }
+
+        // JOIN-CHIP: the chip goes with the last open request (another request still open shows its own again).
+        private void CloseJoinChip()
+        {
+            if (joinRequests.Count > 0)
+            {
+                ShowJoinChip(joinRequests[joinRequests.Count - 1]);
+                return;
+            }
+
+            CloseChip();
+        }
+
+        private void ShowJoinChip(JoinRequest request)
+        {
+            if (host.runtimeUi == null) return;
+            int connection = request.Connection;
+            Chip("JOIN REQUEST", UI.TableNoticeTone.Caution, $"{request.Name} asks to join the game",
+                $"No answer in {JoinRequestSeconds:0} s refuses.",
+                "Let in", () => AnswerJoin(connection, true), "Refuse", () => AnswerJoin(connection, false));
         }
     }
 }

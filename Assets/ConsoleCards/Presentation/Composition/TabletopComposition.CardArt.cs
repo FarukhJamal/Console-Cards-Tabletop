@@ -308,9 +308,42 @@ namespace ConsoleCards.Presentation.Composition
                 Material material = cardArtMaterials[stale[i]];
                 cardArtMaterials.Remove(stale[i]);
                 if (material == null) continue;
+                PutBackBaseMaterial(material, stale[i].Item1); // ART-MAGENTA
                 cardArtBaseMaterials.Remove(material);
                 Destroy(material);
             }
+        }
+
+        // ART-MAGENTA (owner, 2026-12-22: "after host leaves, the color of the cards are pink, magenta"): a card kept a
+        // material destroyed with its picture (the host's pictures go when a guest leaves the room), and a destroyed
+        // material is drawn magenta. Nothing put the card back: the art pass skips a slot whose material is gone. Every
+        // card using the material goes back to its plain one first. Only when a picture is let go, never per frame.
+        private void PutBackBaseMaterial(Material material, Material baseMaterial)
+        {
+            for (int i = 0; i < Registry.cardVisualReferences.Count; i++)
+            {
+                CardVisualReferences references = Registry.cardVisualReferences[i];
+                if (references == null) continue;
+                PutBackBaseMaterial(references.FaceUpRenderer, material, baseMaterial);
+                PutBackBaseMaterial(references.FaceDownRenderer, material, baseMaterial);
+                IReadOnlyList<Renderer> supplied = references.SuppliedModelRenderers;
+                for (int r = 0; supplied != null && r < supplied.Count; r++) PutBackBaseMaterial(supplied[r], material, baseMaterial);
+            }
+        }
+
+        private static void PutBackBaseMaterial(Renderer renderer, Material material, Material baseMaterial)
+        {
+            if (renderer == null) return;
+            Material[] materials = renderer.sharedMaterials;
+            bool changed = false;
+            for (int slot = 0; slot < materials.Length; slot++)
+            {
+                if (!ReferenceEquals(materials[slot], material)) continue;
+                materials[slot] = baseMaterial;
+                changed = true;
+            }
+
+            if (changed) renderer.sharedMaterials = materials;
         }
 
         [ContextMenu("Apply Art Test")]

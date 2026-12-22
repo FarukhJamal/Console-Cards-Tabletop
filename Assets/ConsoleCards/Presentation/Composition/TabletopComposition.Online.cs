@@ -175,8 +175,7 @@ namespace ConsoleCards.Presentation.Composition
             if (contentArt != null)
             {
                 contentArt.Library.Changed -= HandleArtChanged;
-                contentArt.Library.TextureReleased -= HandleArtTextureReleased;
-                contentArt.Dispose();
+                contentArt.Dispose(); // ART-MAGENTA: its pictures' card materials go with them (HandleArtTextureReleased)
                 contentArt = null;
             }
 
