@@ -40,10 +40,17 @@ namespace ConsoleCards.Presentation.Composition
             return SessionService.ReplacementDisplayName(activeSession.Selection);
         }
 
+        // NO-KEEP (online test, 2026-12-22): a guest's computer never saves a table it holds for another host. Before, only
+        // "the host's content is in use" stopped a save, so two tables slipped through: the host's table shown before its
+        // cards came (TABLE-FIRST), and a joined table kept frozen after its room ended (found: its auto-save written).
+        private bool HoldsSomeoneElsesTable => ContentPackStore.InSomeoneElsesRoom
+            || (IsOnlineTable && !Online.IsHosting)
+            || (HasOnline && Online.TableIsStale);
+
         private void SaveProgress()
         {
             ContextMenus.CloseContextMenu();
-            if (ContentPackStore.InSomeoneElsesRoom)
+            if (HoldsSomeoneElsesTable)
             {
                 ShowMessage(ContentIO.ReadOnlyMessage); // NO-KEEP (owner, 2026-11-27): a save would keep the host's table and cards
                 return;
@@ -69,7 +76,7 @@ namespace ConsoleCards.Presentation.Composition
                 return false;
             }
 
-            if (ContentPackStore.InSomeoneElsesRoom) // NO-KEEP
+            if (HoldsSomeoneElsesTable) // NO-KEEP
             {
                 result = ContentIO.ReadOnlyMessage;
                 return false;
@@ -160,7 +167,7 @@ namespace ConsoleCards.Presentation.Composition
                 DefaultName = $"{CurrentGameName()} {DateTime.Now.ToString("yyyy-MM-dd HH.mm.ss", CultureInfo.InvariantCulture)}",
                 Message = feedback ?? (IsOnlineTable ? "Leave the online room to load a save."
                     : entries.Count == 0 ? "No saves yet." : "Your current table is autosaved before loading."),
-                Save = ContentPackStore.InSomeoneElsesRoom || activeSession == null ? null : SaveNamedProgress
+                Save = HoldsSomeoneElsesTable || activeSession == null ? null : SaveNamedProgress
             };
         }
 
@@ -282,7 +289,7 @@ namespace ConsoleCards.Presentation.Composition
             if (now < nextAutoSaveAt) return;
             nextAutoSaveAt = now + AutoSaveSeconds;
             if (rebuildingFromUndo || activeSession == null || (IsOnlineTable && !Online.IsHosting)) return;
-            if (ContentPackStore.InSomeoneElsesRoom) return; // NO-KEEP: no auto-save of a table made from the host's content
+            if (HoldsSomeoneElsesTable) return; // NO-KEEP: no auto-save of a table held for another host
             if (interactionRouter != null && interactionRouter.HasActiveInteraction)
             {
                 nextAutoSaveAt = now + 20f; // not mid-move: soon after
