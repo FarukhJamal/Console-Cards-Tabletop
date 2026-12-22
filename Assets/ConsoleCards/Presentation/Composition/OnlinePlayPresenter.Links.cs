@@ -190,8 +190,7 @@ namespace ConsoleCards.Presentation.Composition
             int seats = 0;
             for (int i = 0; i < members.Count; i++)
             {
-                if (members[i].Player == Guid.Empty) continue;
-                seats++;
+                seats++; // LOBBY-PING: every member, seated or not (one before a deal has no seat yet)
                 if (!members[i].IsHost && members[i].Connected && members[i].Connection >= 0) guests++;
             }
 
@@ -202,8 +201,7 @@ namespace ConsoleCards.Presentation.Composition
             for (int i = 0; i < members.Count && written < byte.MaxValue; i++)
             {
                 Member member = members[i];
-                if (member.Player == Guid.Empty) continue;
-                WriteLink(member.Player, HostStatusOf(member, now));
+                WriteLink(LinkIdOf(member), HostStatusOf(member, now));
                 written++;
             }
 
@@ -215,6 +213,27 @@ namespace ConsoleCards.Presentation.Composition
         }
 
         private void WriteLink(Guid player, NetworkLinkStatus status) => NetworkLinkWire.Write(writer, player, status);
+
+        // LOBBY-PING (owner, 2026-12-22: "when someone joins the lobby, no ping is shown"): a member's link goes by its
+        // seat, and before a game is dealt (no seat yet) by its public id from the roster. Never the secret key.
+        private static Guid LinkIdOf(Member member)
+        {
+            if (member.Player != Guid.Empty) return member.Player;
+            if (member.KeyIsPublic) return member.Key;
+            if (member.LinkKey != member.Key)
+            {
+                member.LinkKey = member.Key;
+                member.LinkPublicId = PublicIdOf(member.Key);
+            }
+
+            return member.LinkPublicId;
+        }
+
+        private static PlayerId LinkPlayerOf(Member member)
+        {
+            Guid id = LinkIdOf(member);
+            return id == Guid.Empty ? default : new PlayerId(id);
+        }
 
         /// <summary>A guest: the room's figures from the host (read without allocating).</summary>
         private void ReadLinks(byte[] data)
@@ -242,7 +261,7 @@ namespace ConsoleCards.Presentation.Composition
             {
                 for (int i = 0; i < members.Count; i++)
                 {
-                    if (members[i].Player != player.Value) continue;
+                    if (LinkIdOf(members[i]) != player.Value) continue; // LOBBY-PING
                     status = HostStatusOf(members[i], now);
                     return true;
                 }

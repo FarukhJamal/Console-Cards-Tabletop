@@ -28,6 +28,13 @@ namespace ConsoleCards.Presentation.Composition
         private TableLinkPhase shownPhase = TableLinkPhase.NotJoined;
         private int shownRefusals;
         private float nextRefusalNoticeAt;
+        // REJOIN-AUTO (owner playtest, 2026-12-22: "if someone desyncs or gets a high ping… there's no way of retrieving
+        // the state"): a joined table whose connection could not be got back rejoins on its own a few times. The host
+        // keeps the seat, so each try gets the same seat and the host's whole table.
+        private const int AutoRejoinTries = 5;
+        private const float AutoRejoinSeconds = 6f;
+        private int autoRejoinLeft;
+        private float autoRejoinAt;
 
         /// <summary>P8A: true while this computer's table must not be played (a joined table out of touch with its host).</summary>
         internal bool TableIsStale
@@ -45,6 +52,7 @@ namespace ConsoleCards.Presentation.Composition
         {
             endedTable = null;
             endedRoomCode = null;
+            autoRejoinLeft = 0;
             link.Joined();
             LogLink("joined: waiting for the host's table");
         }
@@ -108,6 +116,8 @@ namespace ConsoleCards.Presentation.Composition
 
             endedTable = host.matchState;
             link.SessionEnded(reason);
+            autoRejoinLeft = reason == MultiplayerLeaveReason.ConnectionFailed ? AutoRejoinTries : 0; // REJOIN-AUTO
+            autoRejoinAt = Time.unscaledTime + 2f;
             LogLink($"session ended ({link.EndReason}): the table is frozen until it is replaced");
             ShowLinkState();
         }
@@ -119,9 +129,22 @@ namespace ConsoleCards.Presentation.Composition
             {
                 link.Reset();
                 endedTable = null;
+                autoRejoinLeft = 0;
                 LogLink("the frozen table was replaced");
                 ShowLinkState();
                 return;
+            }
+
+            // REJOIN-AUTO: from the lobby only (the session takes a join only there), one try every few seconds.
+            if (autoRejoinLeft > 0 && link.Phase == TableLinkPhase.Ended && now >= autoRejoinAt && session != null
+                && session.State == MultiplayerSessionState.InLobby && !string.IsNullOrEmpty(endedRoomCode))
+            {
+                autoRejoinLeft--;
+                autoRejoinAt = now + AutoRejoinSeconds;
+                Debug.Log($"[Online] Table link: rejoining on its own (try {AutoRejoinTries - autoRejoinLeft} of {AutoRejoinTries}).");
+                shownPhase = TableLinkPhase.NotJoined;
+                JoinRoom(endedRoomCode); // the same profile key: the host gives back the same seat and sends its table
+                ShowLinkState();
             }
 
             ReplicatedTableAuthority door = host.ReplicatedIfMade;
@@ -155,12 +178,16 @@ namespace ConsoleCards.Presentation.Composition
                     endedRoomCode = string.IsNullOrEmpty(endedRoomCode) ? lastRoomCode : endedRoomCode;
                     bool canRejoin = !hostLeft && !string.IsNullOrEmpty(endedRoomCode);
                     bool leftByChoice = link.EndReason == MultiplayerLeaveReason.LeftOnPurpose;
+                    bool autoRejoin = canRejoin && !leftByChoice && autoRejoinLeft > 0;
                     Chip("SESSION ENDED", TableNoticeTone.Danger,
                         hostLeft ? "The host left the room" : leftByChoice ? "You left the room" : "Connection lost",
                         hostLeft
                             ? "The game on this table has ended for this computer. This table can no longer be played."
                             : leftByChoice
                             ? "This table was the room's and is frozen here. Rejoin to play it again, or start a new game."
+                            : autoRejoin
+                            ? "The connection dropped for too long. Rejoining on its own: the host keeps your seat and "
+                              + "sends you the table as it is now."
                             : "Could not get back into the room (the network failed; the host may still be playing). "
                               + "This table is frozen: rejoin to get the host's table, or return to the main menu.",
                         "Return to Main Menu", ReturnToMainMenu,
@@ -187,6 +214,7 @@ namespace ConsoleCards.Presentation.Composition
         private void ReturnToMainMenu()
         {
             CloseChip();
+            autoRejoinLeft = 0; // REJOIN-AUTO: the player chose to stop
             Debug.Log("[Online] Table link: Return to Main Menu.");
             if (TableIsStale && link.Phase != TableLinkPhase.Ended)
             {
@@ -199,6 +227,16 @@ namespace ConsoleCards.Presentation.Composition
 
             if (InRoom) LeaveRoom(); // a frozen table is never left half in a room
             host.GameSelectPanel.OpenFrontEnd(FrontEndPage.Home);
+        }
+
+        /// <summary>
+        /// N1 (owner playtest, 2026-12-22): BACK on the Room screen during an online game goes back to the table. A joined
+        /// computer asks the host for its whole table on the way, so a view that drifted on a slow link is set right.
+        /// </summary>
+        internal void BackToTable()
+        {
+            if (!InRoom || hosting || !sharedTable || InPrivateSession || TableIsStale) return;
+            RequestTable("back to the table from the room screen", WholeTableCause.Unspecified);
         }
 
         private void Rejoin()

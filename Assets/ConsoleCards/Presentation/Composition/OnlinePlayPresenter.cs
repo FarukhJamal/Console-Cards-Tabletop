@@ -66,6 +66,7 @@ namespace ConsoleCards.Presentation.Composition
         {
             clientKey = Guid.NewGuid();
             processInstance = Guid.NewGuid();
+            freshKey = Guid.Empty;
         }
 
         private const string RejoinFileName = "rejoin.txt";
@@ -75,6 +76,9 @@ namespace ConsoleCards.Presentation.Composition
         // (not saved: a restart of that copy does not get the seat back).
         private const string HostKeyReason = "That seat key belongs to the host.";
         private static string freshKeyRoom;
+        // REJOIN-2 (owner playtest, 2026-12-22: a copy that left and rejoined got a new seat): that key is made once and
+        // kept for every join of the room by this running copy, so leaving and rejoining gets the same seat back.
+        private static Guid freshKey;
         private string pendingFreshJoin;
         private bool freshJoinDue; // the lobby is back: join on the next Tick, not inside the session's own call
 
@@ -83,7 +87,8 @@ namespace ConsoleCards.Presentation.Composition
         {
             if (!string.IsNullOrEmpty(freshKeyRoom) && string.Equals(freshKeyRoom, roomCode, StringComparison.Ordinal))
             {
-                clientKey = Guid.NewGuid(); // ONLINE-FIX: this profile hosts the room in another copy
+                if (freshKey == Guid.Empty) freshKey = Guid.NewGuid(); // ONLINE-FIX: this profile hosts the room in another copy
+                clientKey = freshKey;
                 Debug.Log("[Online] Using a new seat key for this room (this profile hosts it in another running copy).");
                 return;
             }
@@ -156,6 +161,8 @@ namespace ConsoleCards.Presentation.Composition
             public float LastHeardAt = -1f; // host only, audit T-3: when anything last came from it
             public bool SendsAlive; // host only, audit T-3: it says "still here", so its silence means it is gone
             public readonly Inbox FromClient = new Inbox(); // host only: ordered messages from it
+            public Guid LinkKey; // LOBBY-PING: the key LinkPublicId was made from
+            public Guid LinkPublicId; // LOBBY-PING: its public id, made once (no hashing on each read)
         }
 
         private struct Waiting
@@ -1052,6 +1059,7 @@ namespace ConsoleCards.Presentation.Composition
                         {
                             // ONLINE-FIX: the same profile hosts this room in another window; join again as another player.
                             freshKeyRoom = lastRoomCode;
+                            freshKey = Guid.Empty; // REJOIN-2: a new key for this room, then kept
                             pendingFreshJoin = lastRoomCode;
                             notice = "This profile already hosts this room in another window: joining as a separate player…";
                         }
@@ -1451,7 +1459,7 @@ namespace ConsoleCards.Presentation.Composition
                     Colour = TabletopComposition.ColourByIndex(member.Colour),
                     Tags = tags,
                     IsYou = member == me,
-                    Player = member.Player == Guid.Empty ? default : new PlayerId(member.Player),
+                    Player = LinkPlayerOf(member), // LOBBY-PING: the seat, or the public id before a deal
                 });
             }
 
