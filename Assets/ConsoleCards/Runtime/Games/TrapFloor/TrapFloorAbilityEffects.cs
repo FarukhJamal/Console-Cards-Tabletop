@@ -1050,6 +1050,17 @@ namespace ConsoleCards.Games.TrapFloor
                     || !collapseState.RemoveCollapse(hole))
                     return TrapFloorAbilityActivationResult.Failure(TrapFloorAbilityActivationError.NoTargetChosen, effect);
                 holeCard.SetFace(CardFace.FaceDown);
+                // KEY-BARGAIN (owner playtest, 2026-12-22: "he's taken the key, but the key was still on the floor"): a
+                // collapse unlocks the tile it lifts off, and a tile brought back stayed unlocked and loose beside the
+                // board until one computer moved it. A Key taken from it then never left the floor (a taken prize is
+                // collected only while it lies locked in its cell). The tile goes back into its cell here, locked, as dealt.
+                if (template.TryGetHomeCellPose(floor.Coordinate, out ConsoleCards.Core.Coordinates.TabletopPose home))
+                {
+                    holeCard.BaseState.SetPhysicalState(null);
+                    holeCard.BaseState.SetPose(home);
+                    holeCard.BaseState.SetUserLocked(true);
+                }
+
                 // A Trap that already went off triggers again when a pawn lands on it (as a rearmed one does).
                 if (floor.Content.Category == TrapFloorFloorContentCategory.Trap && !state.IsDisarmed(hole))
                     state.MarkRearmed(hole);

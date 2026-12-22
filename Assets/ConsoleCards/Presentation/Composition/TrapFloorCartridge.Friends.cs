@@ -238,7 +238,7 @@ namespace ConsoleCards.Presentation.Composition
 
         // ---------- The result (the user's computer, and every other one through OnAbilityUsed) ----------
 
-        // here: the user's own computer (it also moves a Bargain tile back into its cell; that move goes to the others).
+        // here: the user's own computer.
         private void ShowFriendResult(PlayerId user, TrapFloorAbilityEffect effect, TrapFloorAbilityTileChanges tiles, PlayerId target, bool here)
         {
             string who = FormatPlayerShortName(user);
@@ -268,24 +268,17 @@ namespace ConsoleCards.Presentation.Composition
                 return;
             }
 
-            // The Bargain: the tile turns face down and, on the user's computer, goes back into its cell.
+            // The Bargain: the tile turns face down and glides back into its cell (KEY-BARGAIN: the command put it there,
+            // locked, on every computer).
             for (int i = 0; i < tiles.Restored.Count; i++)
             {
                 TabletopObjectId tile = tiles.Restored[i];
                 if (!host.Registry.TryGetCardView(tile, out CardView view) || !view.IsBound) continue;
+                UnityEngine.Vector3 fromPosition = view.transform.position;
+                UnityEngine.Quaternion fromRotation = view.transform.rotation;
                 view.ApplyAcceptedState();
                 host.BeginCardFlipTurn(view);
-                if (here
-                    && host.trapFloorTemplate.TryGetFloorCardState(host.matchState, tile, out TrapFloorFloorCardState floor)
-                    && host.trapFloorTemplate.TryGetHomeCellPose(floor.Coordinate, out TabletopPose home)
-                    && view.BoundState != null
-                    && view.BoundState.ContainerId.IsEmpty)
-                {
-                    UnityEngine.Vector3 fromPosition = view.transform.position;
-                    UnityEngine.Quaternion fromRotation = view.transform.rotation;
-                    if (host.MoveLoosePiece(view, view.BoundState, home))
-                        view.PhysicalObject?.GlideFrom(fromPosition, fromRotation, CollapsedGlideSeconds, 0f);
-                }
+                view.PhysicalObject?.GlideFrom(fromPosition, fromRotation, CollapsedGlideSeconds, 0f);
 
                 string at = host.trapFloorTemplate.TryGetFloorCardState(host.matchState, tile, out TrapFloorFloorCardState back)
                     ? back.Coordinate.ToString()
