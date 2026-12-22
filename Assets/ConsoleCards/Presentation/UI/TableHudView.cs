@@ -289,7 +289,9 @@ namespace ConsoleCards.Presentation.UI
             RequireAcquired();
             SplitRound(status.Round, out string word, out string number);
             roundGroup.SetActive(word.Length > 0 || number.Length > 0);
-            roundWord.text = word;
+            // Owner, 2026-12-23 ("Color Clash… is going in double line"): a game's name in the round's place stays on
+            // one line (non-breaking spaces) and best fit sizes it down to the width instead.
+            roundWord.text = number.Length == 0 ? word.Replace(' ', '\u00A0') : word;
             roundNumber.text = number;
             FitTitle(number.Length == 0); // HUD-GENERIC: a game's name in the round's place
             roundEnded = status.Phase.IndexOf("FLOOR TURN", StringComparison.OrdinalIgnoreCase) >= 0;
@@ -324,7 +326,7 @@ namespace ConsoleCards.Presentation.UI
         }
 
         // HUD-GENERIC (owner, 2026-12-22: "the title of the game is wrongly placed"): a game's name stands where the
-        // round is, which is sized for "ROUND"; a longer name is fitted down (on up to two lines) instead of cut off.
+        // round is, which is sized for "ROUND"; a longer name is fitted down (on one line) instead of cut off.
         private int roundWordSize;
 
         private void FitTitle(bool title)
