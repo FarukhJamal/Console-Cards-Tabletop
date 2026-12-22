@@ -456,6 +456,8 @@ namespace ConsoleCards.Presentation.Composition
         internal void GameplayLog(string line)
         {
             if (string.IsNullOrEmpty(line)) return;
+            // QA F2: a line written here and again for the same event replayed from the host is kept once.
+            if (gameplayLogCount > 0 && string.Equals(gameplayLog[(gameplayLogCount - 1) % HandoverLogSize], line, StringComparison.Ordinal)) return;
             gameplayLog[gameplayLogCount % HandoverLogSize] = line;
             gameplayLogRound[gameplayLogCount % HandoverLogSize] = ActiveCartridge.CurrentRound;
             gameplayLogCount++;

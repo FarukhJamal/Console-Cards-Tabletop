@@ -343,6 +343,7 @@ namespace ConsoleCards.Presentation.Composition
         private bool buyPhaseSeen;
         private bool buyPhaseNoticeWaitsForAvatars; // AVATAR-FIRST
         private bool buyPhaseAvatarsPendingShown; // AVATAR-BAR
+        private bool buyPhaseDealLogged; // QA F2
 
         // TickEarly: notices a Buy Phase that just opened (here or on the host), and deals it once on the dealing computer.
         internal void TickBuyPhase()
@@ -350,6 +351,7 @@ namespace ConsoleCards.Presentation.Composition
             TrapFloorTurnState turn = host.trapFloorTurnState;
             if (turn == null || host.matchState == null || !turn.IsBuyPhase)
             {
+                buyPhaseDealLogged = false;
                 buyPhaseSeen = false;
                 buyPhaseNoticeWaitsForAvatars = false;
                 buyPhaseAvatarsPendingShown = false;
@@ -365,6 +367,7 @@ namespace ConsoleCards.Presentation.Composition
                 buyPhaseSeenRound = turn.CurrentRound;
                 buyPhaseSeenNext = turn.NextPlayerId;
                 buyPhaseSeenMatch = host.matchState.Id;
+                buyPhaseDealLogged = false; // QA F2: a new Buy Phase is logged again
                 OnBuyPhaseOpened();
             }
 
@@ -383,6 +386,14 @@ namespace ConsoleCards.Presentation.Composition
                 }
 
                 RefreshTrapFloorStatusUi();
+            }
+
+            // QA F2 (2026-12-22: the guest's log missed the Buy Phase line): every computer writes the deal into its own log
+            // once the table says it was dealt (it was written only on the dealing computer).
+            if (turn.IsBuyPhaseDealt && !buyPhaseDealLogged && !PlayAssist.IsFree && host.trapFloorTemplate != null)
+            {
+                buyPhaseDealLogged = true;
+                host.GameplayLog($"Buy Phase: the Console deck was shuffled and {host.trapFloorTemplate.GameDefinition.ControllerConfiguration.MaximumHandSize} cards were dealt to each player.");
             }
 
             if (turn.IsBuyPhaseDealt
@@ -483,8 +494,7 @@ namespace ConsoleCards.Presentation.Composition
                 $"BUY PHASE — {collected} Console Card{(collected == 1 ? string.Empty : "s")} collected and shuffled; "
                     + $"{handSize} dealt to {dealtPlayers} player{(dealtPlayers == 1 ? string.Empty : "s")}.{used}",
                 FeedbackSeverity.Info);
-            host.GameplayLog($"Buy Phase: the Console deck was shuffled and {handSize} cards were dealt to each player.");
-            RefreshTrapFloorStatusUi();
+            RefreshTrapFloorStatusUi(); // QA F2: the log line is written on every computer (TickBuyPhase)
         }
 
         // The dealt flag (and anything else) is kept in the Undo step that opened the phase.

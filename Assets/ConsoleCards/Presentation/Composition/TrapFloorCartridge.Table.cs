@@ -367,6 +367,10 @@ namespace ConsoleCards.Presentation.Composition
             // drawn in the payer's Console slots although the state had put them back in the Controller deck (the
             // deck count was right). Lay out the payer's slots and the deck here too.
             if (result.Succeeded && command.PaymentCardIds.Count > 0) ShowPaymentReturned(command.Context.RequestedByPlayerId);
+            // QA F2 (2026-12-22: the guest's log missed "took Call-A-Friend"): a prize taken on another computer is
+            // written into this computer's log too.
+            if (result.Succeeded && ReplayedFromElsewhere && result.FloorCard != null)
+                host.GameplayLog($"{FormatPlayerName(command.Context.RequestedByPlayerId)} took {result.FloorCard.Content.DisplayName}.");
         }
 
         public void OnTableShutdown() => FinishPawnHops();
