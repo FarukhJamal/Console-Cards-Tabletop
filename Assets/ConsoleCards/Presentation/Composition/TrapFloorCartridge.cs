@@ -1289,7 +1289,10 @@ namespace ConsoleCards.Presentation.Composition
             // collapse"): a tile on the floor waits for Collapse; dice beyond the floor or on a hole go on to the reroll.
             if (!collapseConfirmed && TryPreviewCollapseTarget(out TabletopObjectId previewId, out TrapFloorCoordinate previewTile))
             {
-                if (previewId != collapsePreviewId)
+                // COLLAPSE-POPUP (owner playtest, 2026-12-22: "there's no pop-up… you lagged"): a whole table from the host
+                // (or another popup) can close this screen's Collapse popup while the same tile stays marked; it comes back.
+                bool popupLost = previewId == collapsePreviewId && host.runtimeUi != null && !host.runtimeUi.IsFocusedRevealOpen;
+                if (previewId != collapsePreviewId || popupLost)
                 {
                     collapsePreviewId = previewId;
                     collapsePreviewTile = previewTile;

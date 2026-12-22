@@ -2141,6 +2141,13 @@ namespace ConsoleCards.Presentation.UI
             }
         }
 
+        /// <summary>
+        /// COLLAPSE-POPUP (owner playtest, 2026-12-22: "there's no pop-up… you lagged"): true while a choice chip or the
+        /// focused card popup is on screen, so a waiting choice that something else closed (a whole table from the host,
+        /// another popup) can be shown again.
+        /// </summary>
+        public bool IsFocusedRevealOpen => IsVisible(choiceChipView) || IsVisible(focusedCardSelectionView);
+
         private static bool IsVisible(ReusableUiView view) =>
             view != null && view.IsAcquired && view.gameObject.activeSelf;
     }
