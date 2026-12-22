@@ -29,12 +29,28 @@ namespace ConsoleCards.Editor.Content
             "Assets/ConsoleCards/Content/Art/StandIn/",
         };
 
+        // BOARD-ART (owner, 2026-12-23: "make the game board resolution better"): a game's playmat picture covers the
+        // whole board, so it imports at up to 8192 px and keeps its own shape (8192 x 5617 was squeezed to a power of two).
+        private const int BoardArtMaximumSize = 8192;
+
+        private static readonly string[] BoardPictureFolders =
+        {
+            "Assets/ConsoleCards/Content/Art/Boards/",
+        };
+
         private void OnPreprocessTexture()
         {
             if (!IsCardArt(assetPath) || !(assetImporter is TextureImporter importer)) return;
             if (importer.textureType != TextureImporterType.Default) return; // UI sprites keep their own settings
 
-            importer.maxTextureSize = Mathf.Max(importer.maxTextureSize, CardArtMaximumSize);
+            bool board = IsIn(assetPath, BoardPictureFolders);
+            importer.maxTextureSize = Mathf.Max(importer.maxTextureSize, board ? BoardArtMaximumSize : CardArtMaximumSize);
+            if (board)
+            {
+                importer.npotScale = TextureImporterNPOTScale.None;
+                importer.wrapMode = TextureWrapMode.Clamp;
+            }
+
             importer.textureCompression = TextureImporterCompression.CompressedHQ;
             importer.mipmapEnabled = true;
             importer.mipmapFilter = TextureImporterMipFilter.KaiserFilter;

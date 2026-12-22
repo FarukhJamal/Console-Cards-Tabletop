@@ -29,7 +29,15 @@ namespace ConsoleCards.Presentation.Views
         // BOARD-1 (owner, 2026-10-23): a game's playmat picture (Trap Floor: the printed 35 x 24" board with its grid
         // taken out) lies on the mat, and the spaces become thin outlines in the printed grid's colour, laid out by
         // the grid so any number of columns and rows fits.
-        private static readonly Color PictureOutlineColour = new Color(0.33f, 0.90f, 0.78f, 1f);
+        // BOARD-CELL (owner art, 2026-12-23, "Rectangle 361"): a space is a rounded frame in the art's teal (#55F3DC),
+        // its stroke 2.7% and its outer corner 4.8% of the space's width.
+        private static readonly Color PictureOutlineColour = new Color(0.333f, 0.953f, 0.863f, 1f);
+        private const float OutlineStrokeShare = 0.0267f;
+        private const float OutlineCornerShare = 0.048f;
+        private const int OutlineCornerSteps = 8;
+        private Mesh outlineMesh;
+        private float outlineMeshWidth = -1f;
+        private float outlineMeshDepth = -1f;
         private const float PictureOutlineWidth = 0.025f;
         private Texture2D picture;
         private Transform pictureQuad;
@@ -238,18 +246,16 @@ namespace ConsoleCards.Presentation.Views
             return mesh;
         }
 
-        // One space outline: four thin bars round the space (near, far, left, right).
+        // One space outline: a rounded frame (BOARD-CELL), one mesh shared by every space of the same size.
         private Transform CreateOutlineSpace()
         {
             EnsureOutlineMaterial();
             Transform root = new GameObject("Space Outline").transform;
             root.SetParent(spacesRoot, false);
-            for (int side = 0; side < 4; side++)
-            {
-                Transform bar = CreateFlatQuad($"Bar {side}", outlineMaterial).transform;
-                bar.SetParent(root, false);
-            }
-
+            root.gameObject.AddComponent<MeshFilter>();
+            MeshRenderer renderer = root.gameObject.AddComponent<MeshRenderer>();
+            renderer.sharedMaterial = outlineMaterial;
+            renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             return root;
         }
 
@@ -271,18 +277,75 @@ namespace ConsoleCards.Presentation.Views
             }
         }
 
-        private static void LayOutOutline(Transform outline, float width, float depth)
+        private void LayOutOutline(Transform outline, float width, float depth)
         {
-            float w = PictureOutlineWidth;
-            for (int side = 0; side < outline.childCount && side < 4; side++)
+            if (outlineMesh == null || !Mathf.Approximately(outlineMeshWidth, width) || !Mathf.Approximately(outlineMeshDepth, depth))
             {
-                Transform bar = outline.GetChild(side);
-                bool across = side < 2; // near and far bars run across the space; left and right run along it
-                float offset = across ? ((depth - w) * 0.5f * (side == 0 ? -1f : 1f)) : ((width - w) * 0.5f * (side == 2 ? -1f : 1f));
-                bar.localPosition = across ? new Vector3(0f, 0f, offset) : new Vector3(offset, 0f, 0f);
-                bar.localRotation = Quaternion.Euler(90f, 0f, 0f); // a flat quad facing up
-                bar.localScale = across ? new Vector3(width, w, 1f) : new Vector3(w, depth, 1f);
+                if (outlineMesh != null) Destroy(outlineMesh);
+                outlineMeshWidth = width;
+                outlineMeshDepth = depth;
+                outlineMesh = RoundedFrameMesh(width, depth, width * OutlineStrokeShare, width * OutlineCornerShare);
             }
+
+            outline.localScale = Vector3.one;
+            MeshFilter filter = outline.GetComponent<MeshFilter>();
+            if (filter != null && !ReferenceEquals(filter.sharedMesh, outlineMesh)) filter.sharedMesh = outlineMesh;
+        }
+
+        // BOARD-CELL: a flat rounded-rectangle frame width x depth, facing up (clockwise seen from above, as HexMesh).
+        private static Mesh RoundedFrameMesh(float width, float depth, float stroke, float corner)
+        {
+            int perLoop = 4 * (OutlineCornerSteps + 1);
+            Vector3[] vertices = new Vector3[perLoop * 2];
+            int[] triangles = new int[perLoop * 6];
+            float innerCorner = Mathf.Max(0f, corner - stroke);
+            int v = 0;
+            for (int c = 0; c < 4; c++)
+            {
+                // Corner centres from the far right, clockwise; each corner turns through a quarter.
+                float sx = c == 0 || c == 1 ? 1f : -1f;
+                float sz = c == 0 || c == 3 ? 1f : -1f;
+                float start = 90f - (c * 90f);
+                for (int s = 0; s <= OutlineCornerSteps; s++)
+                {
+                    float angle = (start - (90f * s / OutlineCornerSteps)) * Mathf.Deg2Rad;
+                    float cos = Mathf.Cos(angle);
+                    float sin = Mathf.Sin(angle);
+                    float ox = sx * ((width * 0.5f) - corner);
+                    float oz = sz * ((depth * 0.5f) - corner);
+                    vertices[v] = new Vector3(ox + (cos * corner), 0f, oz + (sin * corner));
+                    vertices[v + perLoop] = new Vector3(ox + (cos * innerCorner), 0f, oz + (sin * innerCorner));
+                    v++;
+                }
+            }
+
+            for (int i = 0; i < perLoop; i++)
+            {
+                int next = (i + 1) % perLoop;
+                int t = i * 6;
+                triangles[t] = i;
+                triangles[t + 1] = next;
+                triangles[t + 2] = next + perLoop;
+                triangles[t + 3] = i;
+                triangles[t + 4] = next + perLoop;
+                triangles[t + 5] = i + perLoop;
+            }
+
+            Vector3[] normals = new Vector3[vertices.Length];
+            Vector2[] uvs = new Vector2[vertices.Length];
+            for (int i = 0; i < vertices.Length; i++)
+            {
+                normals[i] = Vector3.up;
+                uvs[i] = new Vector2((vertices[i].x / width) + 0.5f, (vertices[i].z / depth) + 0.5f);
+            }
+
+            Mesh mesh = new Mesh { name = "Space Frame" };
+            mesh.vertices = vertices;
+            mesh.normals = normals;
+            mesh.uv = uvs;
+            mesh.triangles = triangles;
+            mesh.RecalculateBounds();
+            return mesh;
         }
 
         /// <summary>
@@ -357,6 +420,7 @@ namespace ConsoleCards.Presentation.Views
         {
             if (pictureMaterial != null) Destroy(pictureMaterial);
             if (outlineMaterial != null) Destroy(outlineMaterial);
+            if (outlineMesh != null) Destroy(outlineMesh);
             if (hexMesh != null) Destroy(hexMesh);
             if (hexRingMesh != null) Destroy(hexRingMesh);
         }

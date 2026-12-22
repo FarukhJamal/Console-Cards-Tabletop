@@ -170,7 +170,93 @@ namespace ConsoleCards.Presentation.Composition
             }
 
             templateBoardMat.SetMatPicture(privateViewActive ? privateViewBoardPicture : ActiveCartridge.BoardMatPicture);
+            LayOutBoardNumbers(floor);
             if (gameBoardVisualRoot != null) gameBoardVisualRoot.gameObject.SetActive(false);
+        }
+
+        // GRID-NUMBERS (owner, 2026-12-23: "numbering on the sides of the grid so that we can know which row and column
+        // it is pointing… start the number by 1"): the floor's column numbers past its near and far edges and its row
+        // numbers past its left and right edges, as the two floor dice read them (first die = column, second = row).
+        // They lie on the board and turn to read upright from this computer. Made once and reused; event-time only.
+        private readonly List<TextMesh> boardNumbers = new List<TextMesh>();
+        private const float BoardNumberGap = 0.42f; // table units past the outer spaces' edge
+        private static readonly Color BoardNumberColour = new Color(0.333f, 0.953f, 0.863f, 1f); // the spaces' teal
+        private static Font boardNumberFont;
+
+        private void LayOutBoardNumbers(GridDefinitionData floor)
+        {
+            if (templateBoardMat == null || coordinateConverter == null || floor == null) return;
+            for (int i = boardNumbers.Count - 1; i >= 0; i--)
+            {
+                if (boardNumbers[i] == null) boardNumbers.RemoveAt(i); // went with an earlier board mat
+                else if (boardNumbers[i].transform.parent != templateBoardMat.transform) boardNumbers[i].transform.SetParent(templateBoardMat.transform, false);
+            }
+
+            int wanted = templateBoardMat.HasGrid && templateBoardMat.Grid.Hex ? 0 : 2 * (floor.Columns + floor.Rows);
+            while (boardNumbers.Count < wanted) boardNumbers.Add(CreateBoardNumber());
+            double halfWidth = (((floor.Columns * floor.ColumnPitch) - floor.HorizontalSpacing) * 0.5d) + BoardNumberGap;
+            double halfDepth = (((floor.Rows * floor.RowPitch) - floor.VerticalSpacing) * 0.5d) + BoardNumberGap;
+            float height = templateBoardMat.transform.position.y + templateBoardMat.Thickness + 0.004f;
+            int n = 0;
+            for (int x = 1; n + 1 < wanted && x <= floor.Columns; x++)
+            {
+                double across = floor.OriginX + ((x - ((floor.Columns + 1d) * 0.5d)) * floor.ColumnPitch);
+                PlaceBoardNumber(boardNumbers[n++], x, across, floor.OriginY - halfDepth, height);
+                PlaceBoardNumber(boardNumbers[n++], x, across, floor.OriginY + halfDepth, height);
+            }
+
+            for (int y = 1; n + 1 < wanted && y <= floor.Rows; y++)
+            {
+                double along = floor.OriginY + ((y - ((floor.Rows + 1d) * 0.5d)) * floor.RowPitch);
+                PlaceBoardNumber(boardNumbers[n++], y, floor.OriginX - halfWidth, along, height);
+                PlaceBoardNumber(boardNumbers[n++], y, floor.OriginX + halfWidth, along, height);
+            }
+
+            for (int i = n; i < boardNumbers.Count; i++)
+            {
+                if (boardNumbers[i].gameObject.activeSelf) boardNumbers[i].gameObject.SetActive(false);
+            }
+        }
+
+        private void PlaceBoardNumber(TextMesh label, int number, double x, double y, float height)
+        {
+            Vector3 world = coordinateConverter.ToWorldPosition(new TabletopPose(new TableCoordinate(x, y), 0f, 0, 0));
+            label.transform.position = new Vector3(world.x, height, world.z);
+            string text = number.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            if (label.text != text) label.text = text;
+            if (!label.gameObject.activeSelf) label.gameObject.SetActive(true);
+        }
+
+        private TextMesh CreateBoardNumber()
+        {
+            GameObject root = new GameObject("Board Number");
+            root.layer = templateBoardMat.gameObject.layer;
+            root.transform.SetParent(templateBoardMat.transform, false);
+            root.transform.localScale = Vector3.one * 0.42f;
+            TextMesh label = root.AddComponent<TextMesh>();
+            label.font = BoardNumberFont();
+            if (label.font != null) root.GetComponent<MeshRenderer>().sharedMaterial = label.font.material;
+            label.fontStyle = FontStyle.Bold;
+            ConfigureWorldLabel(label, string.Empty, 0.16f, 64);
+            WorldTextDepth.Apply(label, true); // the glyphs' alpha only, so the colour below shows (not black)
+            label.color = BoardNumberColour;
+            MeshRenderer renderer = root.GetComponent<MeshRenderer>();
+            if (renderer != null) renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            UprightForViewer.Keep(label);
+            return label;
+        }
+
+        // The game's own Oxanium Bold when it is loaded (the HUD uses it), else Unity's built-in font (as the board chips).
+        private static Font BoardNumberFont()
+        {
+            if (boardNumberFont != null) return boardNumberFont;
+            Font[] fonts = Resources.FindObjectsOfTypeAll<Font>();
+            for (int i = 0; i < fonts.Length; i++)
+            {
+                if (fonts[i] != null && fonts[i].name == "Oxanium-Bold") return boardNumberFont = fonts[i];
+            }
+
+            return boardNumberFont = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
         }
 
         // Owner, 2026-11-14: the game board's support (its collider) is as wide and deep as the mat drawn on it, so pieces
