@@ -69,6 +69,10 @@ namespace ConsoleCards.Presentation.UI
         private TablePauseActions actions;
         private Button armed;
         private bool confirmingExit;
+        // Owner, 2026-12-23: MAIN MENU asks on the same card as EXIT GAME, with its own heading, question and button.
+        private Action confirmAction;
+        private Text exitHeading, exitQuestion, exitConfirmLabel;
+        private string exitHeadingText, exitQuestionText, exitConfirmText;
         private GameObject openSubmenu;
         public bool HasProgressPanel => progressPanel != null;
         private string armedText;
@@ -124,8 +128,8 @@ namespace ConsoleCards.Presentation.UI
             Wire(newTableButton, actions.NewTable, false);
             Wire(resetButton, actions.ResetTable, actions.AskBeforeReset);
             Wire(clearButton, actions.ClearTable, actions.AskBeforeReset);
-            Wire(mainMenuButton, actions.MainMenu, true);
-            Wire(exitButton, exitCard != null && actions.ExitGame != null ? OpenExit : actions.ExitGame, exitCard == null);
+            Wire(mainMenuButton, exitCard != null && actions.MainMenu != null ? OpenMainMenuCard : actions.MainMenu, exitCard == null);
+            Wire(exitButton, exitCard != null && actions.ExitGame != null ? OpenExitCard : actions.ExitGame, exitCard == null);
             tableSection.SetActive(actions.NewTable != null || actions.ResetTable != null || actions.ClearTable != null);
             backdropButton.gameObject.SetActive(true);
             ignoreKeysUntilFrame = Time.frameCount + 1; // the Esc that opened it does not close it
@@ -214,17 +218,53 @@ namespace ConsoleCards.Presentation.UI
             menuCard.SetActive(true);
         }
 
-        private void OpenExit()
+        private void OpenExitCard() => OpenExit(actions?.ExitGame, null, null, null);
+
+        private void OpenMainMenuCard() => OpenExit(
+            actions?.MainMenu,
+            "MAIN MENU?",
+            "Are you sure you want to go to the main menu?",
+            "Main menu");
+
+        // The card's own words (EXIT GAME?) unless a heading, question and button are given; event-time only.
+        private void OpenExit(Action confirm, string heading, string question, string button)
         {
             Disarm();
+            FindExitTexts();
+            SetExitText(exitHeading, heading ?? exitHeadingText);
+            SetExitText(exitQuestion, question ?? exitQuestionText);
+            SetExitText(exitConfirmLabel, button ?? exitConfirmText);
+            confirmAction = confirm;
             confirmingExit = true;
             menuCard.SetActive(false);
             exitCard.SetActive(true);
         }
 
+        private void FindExitTexts()
+        {
+            if (exitConfirmLabel != null) return;
+            if (confirmExitButton != null) exitConfirmLabel = confirmExitButton.GetComponentInChildren<Text>(true);
+            exitConfirmText = exitConfirmLabel != null ? exitConfirmLabel.text : null;
+            foreach (Text text in exitCard.GetComponentsInChildren<Text>(true))
+            {
+                if (text.GetComponentInParent<Button>(true) != null) continue;
+                if (exitHeading == null && text.text == text.text.ToUpperInvariant() && text.text.EndsWith("?")) exitHeading = text;
+                else if (exitQuestion == null && text.text.EndsWith("?")) exitQuestion = text;
+            }
+
+            exitHeadingText = exitHeading != null ? exitHeading.text : null;
+            exitQuestionText = exitQuestion != null ? exitQuestion.text : null;
+        }
+
+        private static void SetExitText(Text label, string text)
+        {
+            if (label != null && text != null) label.text = text;
+        }
+
         private void CancelExit()
         {
             confirmingExit = false;
+            confirmAction = null;
             exitCard.SetActive(false);
             menuCard.SetActive(true);
         }
@@ -232,7 +272,7 @@ namespace ConsoleCards.Presentation.UI
         private void ConfirmExit()
         {
             if (!confirmingExit) return;
-            Action exit = actions?.ExitGame;
+            Action exit = confirmAction;
             Action close = actions?.Resume;
             CancelExit();
             close?.Invoke();
