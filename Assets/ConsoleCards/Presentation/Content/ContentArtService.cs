@@ -340,7 +340,7 @@ namespace ConsoleCards.Presentation.Content
             }
 
             ContentArtFile entry = FindUpload(normalized);
-            if (entry != null && entry.file != fileName)
+            if (entry != null && entry.file != fileName && !FileSharedByAnother(entry))
             {
                 Store.DeleteUpload(GameId, entry.file); // the same key saved earlier with another file type
             }
@@ -385,7 +385,7 @@ namespace ConsoleCards.Presentation.Content
 
             uploads.pictures.Remove(entry);
             Library.Remove(ArtLayer.PlayerUpload, normalized);
-            Store.DeleteUpload(GameId, entry.file);
+            if (!FileSharedByAnother(entry)) Store.DeleteUpload(GameId, entry.file); // ART-FINAL: one card back serves many keys
             Store.SaveUploads(GameId, uploads);
             message = $"{LabelOf(normalized)} uses its {(ActivePackId.Length > 0 ? "pack" : "built-in")} picture again.";
             return true;
@@ -470,6 +470,8 @@ namespace ConsoleCards.Presentation.Content
         {
             Library.ClearLayer(ArtLayer.PlayerUpload);
             string folder = Store.UploadsFolder(GameId);
+            layerFiles.Clear();
+            loadingLayer = true;
             for (int i = uploads.pictures.Count - 1; i >= 0; i--)
             {
                 ContentArtFile file = uploads.pictures[i];
@@ -479,6 +481,9 @@ namespace ConsoleCards.Presentation.Content
                     Debug.LogWarning($"[Content] Your picture for {file.key}: {error}");
                 }
             }
+
+            loadingLayer = false;
+            layerFiles.Clear();
         }
 
         // GAMEDATA-1: the game's own pictures kept in the project, when the player's pictures are kept elsewhere.
@@ -488,6 +493,8 @@ namespace ConsoleCards.Presentation.Content
             if (!UsesGameData) return;
             ContentUploadIndex own = GameDataStore.LoadUploads(GameId);
             string folder = GameDataStore.UploadsFolder(GameId);
+            layerFiles.Clear();
+            loadingLayer = true;
             for (int i = own.pictures.Count - 1; i >= 0; i--)
             {
                 if (!LoadInto(ArtLayer.GameData, folder, own.pictures[i], out string error))
@@ -495,6 +502,28 @@ namespace ConsoleCards.Presentation.Content
                     Debug.LogWarning($"[Content] The game's picture for {own.pictures[i].key}: {error}");
                 }
             }
+
+            loadingLayer = false;
+            layerFiles.Clear();
+        }
+
+        // LOAD-ONCE (online test, 2026-12-22): while a layer loads, each picture file is read and decoded once, however
+        // many keys name it (the game's one card back serves every card). A guest decoded every GameData picture in the
+        // frame the host's content arrived: a 2.2 s frame, after which the host's messages reached that guest ever later.
+        private readonly Dictionary<string, Texture2D> layerFiles = new Dictionary<string, Texture2D>(StringComparer.OrdinalIgnoreCase);
+        private bool loadingLayer;
+
+        // ART-FINAL: another key's entry names the same file, so the file stays when this key lets go of it.
+        private bool FileSharedByAnother(ContentArtFile entry)
+        {
+            for (int i = 0; i < uploads.pictures.Count; i++)
+            {
+                ContentArtFile other = uploads.pictures[i];
+                if (other != null && !ReferenceEquals(other, entry)
+                    && string.Equals(other.file, entry.file, StringComparison.OrdinalIgnoreCase)) return true;
+            }
+
+            return false;
         }
 
         /// <summary>COVER-1: the art key of a game's title picture ("trap-floor/cover").</summary>
@@ -515,9 +544,17 @@ namespace ConsoleCards.Presentation.Content
                 return false;
             }
 
+            string fileKey = folder + "|" + file.file;
+            if (loadingLayer && layerFiles.TryGetValue(fileKey, out Texture2D texture))
+            {
+                error = string.Empty;
+                Library.Set(layer, key, texture, true); // LOAD-ONCE: the same file under another key
+                return true;
+            }
+
             byte[] bytes = ContentPackStore.ReadPicture(folder, file.file, out error);
             if (bytes == null) return false;
-            Texture2D texture = ArtLibrary.LoadTexture(bytes, key, ContentIO.IsRoomPath(folder)); // GPU-COMPRESS: the room's pictures only
+            texture = ArtLibrary.LoadTexture(bytes, key, ContentIO.IsRoomPath(folder)); // GPU-COMPRESS: the room's pictures only
             if (texture == null)
             {
                 error = $"'{file.file}' is not a PNG or JPG picture";
@@ -525,6 +562,7 @@ namespace ConsoleCards.Presentation.Content
             }
 
             Library.Set(layer, key, texture, true);
+            if (loadingLayer) layerFiles[fileKey] = texture; // LOAD-ONCE: only while a layer loads
             return true;
         }
 

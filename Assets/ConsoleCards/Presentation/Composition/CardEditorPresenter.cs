@@ -947,9 +947,14 @@ namespace ConsoleCards.Presentation.Composition
 
             change.fitPicture = draft.FitPicture;
 
+            // STUDIO-ORDER (2026-12-22): a card's change keeps its place in cards.json. It was taken out and added at the
+            // end on every save, so choosing a card (which saves the one left) reordered the file and showed as an edit.
             CardChangeRecord existing = FindEditorChange(card.StableId);
-            if (existing != null) editorCards.changes.Remove(existing);
-            if (change.HasAnyChange) editorCards.changes.Add(change);
+            int at = existing != null ? editorCards.changes.IndexOf(existing) : -1;
+            if (at >= 0) editorCards.changes.RemoveAt(at);
+            if (!change.HasAnyChange) return;
+            if (at >= 0) editorCards.changes.Insert(at, change);
+            else editorCards.changes.Add(change);
         }
 
         internal bool TryCleanCode(CardEditorDraft draft, out string error)
