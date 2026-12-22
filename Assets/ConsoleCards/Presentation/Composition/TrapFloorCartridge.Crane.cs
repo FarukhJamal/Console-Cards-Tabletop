@@ -211,6 +211,27 @@ namespace ConsoleCards.Presentation.Composition
             {
                 NoteCraneAskHandledHere(record);
                 if (!host.IsOnlineTable || host.IsRulesAuthority) return; // an ask found again here (Undo, a rebuild): the wait below
+                // CRANE-WHY (owner playtest, 2026-12-22: "five one… it should highlight… you have to roll again"): a second
+                // ask means the host refused the roll, usually a die beyond a smaller floor (FLOORS-1); say so here.
+                int columns = host.trapFloorTemplate.GridColumns;
+                int rows = host.trapFloorTemplate.GridRows;
+                int shownX = 0;
+                int shownY = 0;
+                if (TryGetFloorDice(out DieState dieX, out DieState dieY))
+                {
+                    shownX = dieX.CurrentValue;
+                    shownY = dieY.CurrentValue;
+                }
+
+                bool beyond = record.RollAskCount > 1 && (shownX > columns || shownY > rows);
+                if (beyond && full && ThrowFloorDiceForCrane())
+                {
+                    host.FeedbackLine(
+                        $"CRANE — ({shownX},{shownY}) is off this {columns}×{rows} floor: the two floor dice are rolled again for you.",
+                        FeedbackSeverity.Info);
+                    return;
+                }
+
                 host.FeedbackLine(full
                     ? (ThrowFloorDiceForCrane()
                         ? "CRANE — the two floor dice are rolled for you: the Crane drops your pawn on the tile they show."
