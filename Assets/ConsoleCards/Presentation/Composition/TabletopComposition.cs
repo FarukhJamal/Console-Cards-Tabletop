@@ -632,6 +632,7 @@ namespace ConsoleCards.Presentation.Composition
                 }
 
                 selectionPresenter.Refresh();
+                LayOutOtherHandRows(); // HAND-5: the other seats' rows are placed before the game's opening deal
                 ActiveCartridge.OnTableReady(); // CART-1a
                 ShowMessage($"{ActiveCartridge.DisplayName} table ready.");
                 IsInitialized = true;

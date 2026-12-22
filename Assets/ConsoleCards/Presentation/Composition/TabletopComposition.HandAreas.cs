@@ -184,7 +184,17 @@ namespace ConsoleCards.Presentation.Composition
         // HAND-5: each frame, the other seats' hands stand at their row; a hand is laid out again only when its row moved.
         private void UpdateOtherHandRows()
         {
-            if (!IsInitialized || matchState == null || coordinateConverter == null) return;
+            if (!IsInitialized) return;
+            LayOutOtherHandRows();
+        }
+
+        // Owner, 2026-12-23 ("why there's a difference in offline and online"): the rows were first placed on the frame
+        // after the table was ready, but the game's opening deal (the Buy Phase) runs as the table gets ready on the
+        // computer that deals (offline, and the host). Those cards glided to the hand's zone on the table and stayed
+        // there; a guest gets the deal later, so its rows were right. The rows are now placed before the opening deal.
+        private void LayOutOtherHandRows()
+        {
+            if (matchState == null || coordinateConverter == null) return;
             for (int i = 0; i < Registry.hiddenHandViews.Count; i++)
             {
                 HiddenHandView hidden = Registry.hiddenHandViews[i];
