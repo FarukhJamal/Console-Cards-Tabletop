@@ -179,7 +179,11 @@ namespace ConsoleCards.Presentation.Composition
         // numbers past its left and right edges, as the two floor dice read them (first die = column, second = row).
         // They lie on the board and turn to read upright from this computer. Made once and reused; event-time only.
         private readonly List<TextMesh> boardNumbers = new List<TextMesh>();
-        private const float BoardNumberGap = 0.42f; // table units past the outer spaces' edge
+        private const float BoardNumberGap = 0.42f; // table units past the near and far spaces' edge (columns)
+        // Owner, 2026-12-23 (screenshot): the row numbers sat on the board picture's orange side frame, which is far wider
+        // than its top and bottom frame. They now sit in the teal band between the spaces and that frame.
+        private const float BoardRowNumberGap = 0.2f;
+        private const float BoardNumberScale = 0.36f;
         private static readonly Color BoardNumberColour = new Color(0.333f, 0.953f, 0.863f, 1f); // the spaces' teal
         private static Font boardNumberFont;
 
@@ -194,7 +198,7 @@ namespace ConsoleCards.Presentation.Composition
 
             int wanted = templateBoardMat.HasGrid && templateBoardMat.Grid.Hex ? 0 : 2 * (floor.Columns + floor.Rows);
             while (boardNumbers.Count < wanted) boardNumbers.Add(CreateBoardNumber());
-            double halfWidth = (((floor.Columns * floor.ColumnPitch) - floor.HorizontalSpacing) * 0.5d) + BoardNumberGap;
+            double halfWidth = (((floor.Columns * floor.ColumnPitch) - floor.HorizontalSpacing) * 0.5d) + BoardRowNumberGap;
             double halfDepth = (((floor.Rows * floor.RowPitch) - floor.VerticalSpacing) * 0.5d) + BoardNumberGap;
             float height = templateBoardMat.transform.position.y + templateBoardMat.Thickness + 0.004f;
             int n = 0;
@@ -232,7 +236,7 @@ namespace ConsoleCards.Presentation.Composition
             GameObject root = new GameObject("Board Number");
             root.layer = templateBoardMat.gameObject.layer;
             root.transform.SetParent(templateBoardMat.transform, false);
-            root.transform.localScale = Vector3.one * 0.42f;
+            root.transform.localScale = Vector3.one * BoardNumberScale;
             TextMesh label = root.AddComponent<TextMesh>();
             label.font = BoardNumberFont();
             if (label.font != null) root.GetComponent<MeshRenderer>().sharedMaterial = label.font.material;
