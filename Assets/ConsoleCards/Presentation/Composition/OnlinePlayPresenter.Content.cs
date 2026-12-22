@@ -459,13 +459,19 @@ namespace ConsoleCards.Presentation.Composition
             }
         }
 
-        // CONTENT-1: the bundle goes to a joined computer in 64 KB parts, a few per frame and at most 4 not yet acknowledged,
+        // CONTENT-1: the bundle goes to a joined computer in parts, a few per frame and only a few not yet acknowledged,
         // so the roster, the table and the commands are not stuck behind one huge message (found live: 49 MB, 8+ minutes).
         private const byte MsgContentPart = 28; // host → guest, unordered: [id][int index][int count][int total length][bytes]
         private const byte MsgContentAck = 29; // guest → host, unordered: [id][int index]
-        private const int ContentPartBytes = 64 * 1024;
+        // CONTENT-LAG (online test, 2026-12-22: a guest joining a game made in CREATE late, 9 MB of pictures): Fusion delivers
+        // reliable data to one computer in order at about 30 KB/s, so the 4 × 64 KB parts in flight put about 7 s of content
+        // ahead of every table change, command and ping for that guest while its cards came. Parts are now 16 KB with 2 in
+        // flight: at most 32 KB (about 1 s) waits ahead of the game; the transfer takes as long as before. A joined computer
+        // takes the part size from the first part (up to 64 KB, the older hosts' size).
+        private const int ContentPartBytes = 16 * 1024;
+        private const int MaxContentPartBytes = 64 * 1024;
         private const int ContentPartHeader = 13;
-        private const int ContentPartsInFlight = 4;
+        private const int ContentPartsInFlight = 2;
         private const int ContentPartsPerFrame = 3;
         private const float ContentStallSeconds = 6f; // CONTENT-STALL
         private const long ContentBundleMargin = 1024L * 1024L; // the bundle's own headers (names, sizes) on top of MaxContentBytes
@@ -475,6 +481,7 @@ namespace ConsoleCards.Presentation.Composition
         private int contentIncomingParts;
         private int contentIncomingCount;
         private int contentIncomingStep;
+        private int contentIncomingPartBytes; // CONTENT-LAG: the host's part size, from the first part
 
         private static int ContentPartCount(int length) => (length + ContentPartBytes - 1) / ContentPartBytes;
 
@@ -634,11 +641,14 @@ namespace ConsoleCards.Presentation.Composition
             int index = BitConverter.ToInt32(data, 1);
             int count = BitConverter.ToInt32(data, 5);
             int total = BitConverter.ToInt32(data, 9);
-            if (total <= 0 || total > MaxContentBytes + ContentBundleMargin || count != ContentPartCount(total) || index < 0 || index >= count) return;
+            if (total <= 0 || total > MaxContentBytes + ContentBundleMargin || count <= 0 || index < 0 || index >= count) return;
             int chunk = data.Length - ContentPartHeader;
-            if (chunk != (index == count - 1 ? total - index * ContentPartBytes : ContentPartBytes)) return;
+            int partBytes = index == 0 ? (count > 1 ? chunk : total) : contentIncomingPartBytes; // CONTENT-LAG
+            if (partBytes <= 0 || partBytes > MaxContentPartBytes || count != (total + partBytes - 1) / partBytes) return;
+            if (chunk != (index == count - 1 ? total - index * partBytes : partBytes)) return;
             if (index == 0)
             {
+                contentIncomingPartBytes = partBytes;
                 contentIncoming = new byte[total + 1];
                 contentIncoming[0] = MsgContent;
                 contentIncomingParts = 0;
@@ -660,7 +670,7 @@ namespace ConsoleCards.Presentation.Composition
                 return; // not part of the transfer in progress
             }
 
-            Buffer.BlockCopy(data, ContentPartHeader, contentIncoming, 1 + index * ContentPartBytes, chunk);
+            Buffer.BlockCopy(data, ContentPartHeader, contentIncoming, 1 + index * contentIncomingPartBytes, chunk);
             contentIncomingParts = index + 1;
             BeginMessage(MsgContentAck);
             writer.Write(index);
