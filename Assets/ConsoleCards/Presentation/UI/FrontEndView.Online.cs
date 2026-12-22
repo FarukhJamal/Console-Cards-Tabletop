@@ -37,6 +37,11 @@ namespace ConsoleCards.Presentation.UI
         public Color ColourAfter = Color.grey;
         public string ColourBeforeName = string.Empty;
         public string ColourAfterName = string.Empty;
+        // COLOUR-PICK (owner, 2026-12-22): every seat colour, which one is this computer's, and which others have.
+        public int ColourIndex = -1;
+        public Color[] Colours = Array.Empty<Color>();
+        public string[] ColourNames = Array.Empty<string>();
+        public bool[] ColourTaken = Array.Empty<bool>();
         public string SeatNumber = string.Empty;
         public string GameName = string.Empty;
         public string GameDetail = string.Empty;

@@ -151,6 +151,7 @@ namespace ConsoleCards.Presentation.Composition
                     },
                     ToggleReady = () => host.Online.ToggleReady(),
                     CycleOnlineColour = step => host.Online.CycleColour(step),
+                    PickOnlineColour = colour => host.Online.PickColour(colour),
                     CycleOnlineSeat = step => host.Online.CycleSeat(step),
                     SetOnlineRegion = code => host.Online.SetServerRegion(code),
                     CycleLight = step => ChangeLook(() => host.NextLightPreset(step)),
@@ -734,6 +735,7 @@ namespace ConsoleCards.Presentation.Composition
             gameSelectEntryId = entry.Id;
             gameSelectModeIndex = CurrentGameEntryId(entries) == entry.Id ? CurrentModeIndex(entry) : 0;
             gameSelectPlayerCount = 0;
+            if (host.HasOnline && host.Online.InRoom) host.Online.HostPickedGame(entry.Name); // N6: the room sees the pick
             ShowGameSelect(string.Empty, entries);
         }
 

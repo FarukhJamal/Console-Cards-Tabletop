@@ -69,8 +69,19 @@ namespace ConsoleCards.Presentation.UI
 
             string room = RevisedRoom + HostContent;
             On(room + "Details/Copy", CopyRoomCodeBoard);
-            On(room + "Players/You/Swatch0", () => actions?.CycleOnlineColour?.Invoke(-1));
-            On(room + "Players/You/Swatch2", () => actions?.CycleOnlineColour?.Invoke(1));
+            if (HasColourPicker)
+            {
+                for (int i = 0; i < ColourSwatches; i++)
+                {
+                    int colour = i;
+                    On(room + "Players/You/Swatch" + i, () => actions?.PickOnlineColour?.Invoke(colour)); // COLOUR-PICK
+                }
+            }
+            else
+            {
+                On(room + "Players/You/Swatch0", () => actions?.CycleOnlineColour?.Invoke(-1));
+                On(room + "Players/You/Swatch2", () => actions?.CycleOnlineColour?.Invoke(1));
+            }
             On(room + "Players/You/Previous", () => actions?.CycleOnlineSeat?.Invoke(-1));
             On(room + "Players/You/Next", () => actions?.CycleOnlineSeat?.Invoke(1));
             On(room + "Game/Choose", OpenRoomGamePicker);
@@ -87,6 +98,36 @@ namespace ConsoleCards.Presentation.UI
         // there left the room. During a game BACK (and Esc) go back to the table; before or after one, as before.
         private bool CanGoBackToTable => page == FrontEndPage.Room && model?.Online != null && model.Online.InRoom
             && model.Online.Started && !model.Online.Loading;
+
+        // COLOUR-PICK (owner, 2026-12-22): "Your colour" lists every colour (Console Cards > UI > Update Room Screen); a
+        // colour another player has is dimmed and cannot be pressed. A Room screen not updated yet cycles as before.
+        private const int ColourSwatches = 4;
+        private const string YouPath = RevisedRoom + HostContent + "Players/You/";
+        private bool HasColourPicker => Find(YouPath + "Swatch" + (ColourSwatches - 1)) != null;
+
+        // SERVER-TOP on the Room screen: the room's server beside ON THIS COMPUTER / ONLINE (read-only); its details
+        // panel is shorter by that row.
+        private bool RoomServerOnTop => Find(RevisedRoom + "ServerPicker") != null;
+        private const float RoomServerRow = 56f;
+
+        private void RenderColourPicker(OnlineScreenModel online)
+        {
+            for (int i = 0; i < ColourSwatches; i++)
+            {
+                string swatch = YouPath + "Swatch" + i;
+                bool shown = i < online.Colours.Length;
+                SetActive(swatch, shown);
+                if (!shown) continue;
+                bool mine = i == online.ColourIndex;
+                bool taken = !mine && online.ColourTaken[i];
+                SetLobbySwatch(swatch, online.Colours[i], online.ColourNames[i]);
+                SetActive(swatch + "/Ring", mine);
+                SetActive(swatch + "/Inner", mine);
+                TintImage(swatch + "/Inner", online.Colours[i]);
+                SetInteractable(swatch, !mine && !taken);
+                if (Find(swatch) is Transform part && part.TryGetComponent(out CanvasGroup group)) group.alpha = taken ? 0.3f : 1f;
+            }
+        }
 
         private void RoomBack()
         {
@@ -279,7 +320,9 @@ namespace ConsoleCards.Presentation.UI
                 SetInteractable(details + control, false);
             int separator = online.RoomCode.IndexOf('-');
             string region = separator > 0 ? online.RoomCode.Substring(0, separator) : online.ServerRegion;
-            SetText(details + "Server/Label", LobbyRegionName(region));
+            string server = RoomServerOnTop ? RevisedRoom + "ServerPicker/" : details; // SERVER-TOP
+            SetInteractable(server + "Server", false);
+            SetText(server + "Server/Label", LobbyRegionName(region));
             SetText(details + "Code/Label", online.RoomCode);
             SetInteractable(details + "Copy", online.RoomCode.Length > 0);
 
@@ -316,17 +359,22 @@ namespace ConsoleCards.Presentation.UI
             }
 
             float rowsHeight = (slots - 2) * 60f * 4f / 3f;
-            SetRevisedLobbyHeight(contentPath.TrimEnd('/'), 719f * 4f / 3f + rowsHeight);
+            float serverRow = RoomServerOnTop ? RoomServerRow : 0f; // SERVER-TOP: the details are shorter by it
+            SetRevisedLobbyHeight(contentPath.TrimEnd('/'), 719f * 4f / 3f + rowsHeight - serverRow);
             SetRevisedLobbyHeight(playersPath, 258f * 4f / 3f + rowsHeight);
             SetRevisedLobbyHeight(playersPath + "/Fill", 256f * 4f / 3f + rowsHeight);
             SetRevisedLobbyTop(playersPath + "/You", 197f * 4f / 3f + rowsHeight);
-            SetRevisedLobbyTop(contentPath + "Game", 536f * 4f / 3f + rowsHeight);
+            SetRevisedLobbyTop(contentPath + "Game", 536f * 4f / 3f + rowsHeight - serverRow);
 
             string you = playersPath + "/You/";
-            SetLobbySwatch(you + "Swatch0", online.ColourBefore, online.ColourBeforeName);
-            SetLobbySwatch(you + "Swatch1", online.Colour, online.ColourName);
-            SetLobbySwatch(you + "Swatch2", online.ColourAfter, online.ColourAfterName);
-            TintImage(you + "Swatch1/Inner", online.Colour);
+            if (HasColourPicker) RenderColourPicker(online);
+            else
+            {
+                SetLobbySwatch(you + "Swatch0", online.ColourBefore, online.ColourBeforeName);
+                SetLobbySwatch(you + "Swatch1", online.Colour, online.ColourName);
+                SetLobbySwatch(you + "Swatch2", online.ColourAfter, online.ColourAfterName);
+                TintImage(you + "Swatch1/Inner", online.Colour);
+            }
             SetText(you + "Seat/Label", online.SeatNumber);
             SetInteractable(you + "Previous", online.CanChangeSeat);
             SetInteractable(you + "Next", online.CanChangeSeat);

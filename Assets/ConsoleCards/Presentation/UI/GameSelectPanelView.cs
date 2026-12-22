@@ -272,6 +272,7 @@ namespace ConsoleCards.Presentation.UI
         public Action BackToTable; // N1: the Room screen's BACK during an online game
         public Action ToggleReady;
         public Action<int> CycleOnlineColour;
+        public Action<int> PickOnlineColour; // COLOUR-PICK: a colour index
         public Action<int> CycleOnlineSeat;
         /// <summary>P8A: the server region for the room list and new rooms (a region code).</summary>
         public Action<string> SetOnlineRegion;

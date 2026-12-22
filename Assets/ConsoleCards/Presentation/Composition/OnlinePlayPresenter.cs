@@ -378,6 +378,41 @@ namespace ConsoleCards.Presentation.Composition
             RefreshFrontEnd();
         }
 
+        // COLOUR-PICK (owner, 2026-12-22): the Room screen shows every colour and one is picked by a click. A guest sends
+        // it in MsgColour as PickColourBase + colour (the old payload, -1 or +1, still cycles).
+        private const int PickColourBase = 1000;
+
+        internal void PickColour(int colour)
+        {
+            Member me = Me();
+            if (me == null || colour < 0 || colour >= TabletopComposition.SeatColourCount) return;
+            if (hosting)
+            {
+                me.Colour = PickedColour(me, colour);
+                BroadcastRoster();
+                RefreshFrontEnd();
+                return;
+            }
+
+            BeginMessage(MsgColour);
+            writer.Write(PickColourBase + colour);
+            SendToHost();
+        }
+
+        // The colour asked for when it is free; otherwise the member keeps its own (another player has it).
+        private int PickedColour(Member member, int colour) =>
+            colour >= 0 && colour < TabletopComposition.SeatColourCount && !ColourTaken(colour, member) ? colour : member.Colour;
+
+        // N6 (QA 2026-12-22: guests saw NO GAME CHOSEN, and the lobby list "choosing a game", until START): the game the
+        // host picks for the room is shown to everyone as soon as it is picked. START still deals it.
+        internal void HostPickedGame(string gameName)
+        {
+            if (!hosting || !InRoom || roomStarted || string.IsNullOrEmpty(gameName) || gameName == roomGame) return;
+            roomGame = gameName;
+            BroadcastRoster();
+            RefreshFrontEnd();
+        }
+
         internal void CycleColour(int step)
         {
             Member me = Me();
@@ -825,7 +860,10 @@ namespace ConsoleCards.Presentation.Composition
                     RefreshFrontEnd();
                     break;
                 case MsgColour:
-                    member.Colour = NextFreeColour(member, BitConverter.ToInt32(data, 1));
+                    int colourStep = BitConverter.ToInt32(data, 1);
+                    member.Colour = colourStep >= PickColourBase // COLOUR-PICK
+                        ? PickedColour(member, colourStep - PickColourBase)
+                        : NextFreeColour(member, colourStep);
                     BroadcastRoster();
                     RefreshFrontEnd();
                     break;
@@ -1487,11 +1525,24 @@ namespace ConsoleCards.Presentation.Composition
                 model.ColourBeforeName = TabletopComposition.ColourNameByIndex(previousColour);
                 model.ColourAfter = TabletopComposition.ColourByIndex(nextColour);
                 model.ColourAfterName = TabletopComposition.ColourNameByIndex(nextColour);
+                // COLOUR-PICK: every colour, and whether another member has it.
+                int colourCount = TabletopComposition.SeatColourCount;
+                model.ColourIndex = me.Colour;
+                model.Colours = new Color[colourCount];
+                model.ColourNames = new string[colourCount];
+                model.ColourTaken = new bool[colourCount];
+                for (int c = 0; c < colourCount; c++)
+                {
+                    model.Colours[c] = TabletopComposition.ColourByIndex(c);
+                    model.ColourNames[c] = TabletopComposition.ColourNameByIndex(c);
+                    model.ColourTaken[c] = ColourTaken(c, me);
+                }
             }
             model.SeatNumber = mine >= 0 ? (mine + 1).ToString() : "–";
             model.GameName = !string.IsNullOrEmpty(roomGame) ? roomGame.ToUpperInvariant() : "NOT CHOSEN YET";
             model.GameDetail = roomStarted ? "playing now"
-                : model.IsHost ? "CHANGE GAME picks it; START is on its sheet" : "the host picks the game";
+                : model.IsHost ? "CHANGE GAME picks it; START is on its sheet"
+                : !string.IsNullOrEmpty(roomGame) ? "picked by the host: waiting for START" : "the host picks the game"; // N6
             int notReady = 0;
             for (int i = 0; i < members.Count; i++)
             {
