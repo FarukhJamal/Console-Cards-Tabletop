@@ -11,7 +11,7 @@ namespace ConsoleCards.Editor.Content
     /// chest; each game seat's own piece (Trap Floor). A copy of the Pawn prefab with the meeple model, so it is the
     /// same pawn underneath.</item>
     /// <item>Pawn (Prefabs/Base/Pawn.prefab): one plain classic pawn for games players build (the Item Box pawn).</item>
-    /// <item>Token (Prefabs/Base/Token.prefab): the round base-box chip with its picture on top.</item>
+    /// <item>Token (Prefabs/Base/Token.prefab): the square base-box tile (rounded corners) with its picture on top, sized to fill a Console square.</item>
     /// </list>
     /// Each model is one smooth mesh. Running the menu again rebuilds all three from the files (nothing else changes).
     /// </summary>

@@ -293,12 +293,12 @@ namespace ConsoleCards.Presentation.Composition
 
         // Owner, 2026-11-05 ("the sizes will be the same" as the Console's squares): a token fits one small square of
         // the Console (mana, health, stamina rows) with a little room, however it was made (table, Toolbox, saved
-        // game). PIECES-1 (owner, 2026-12-23): its look is the round base-box chip, a little thicker than a coin.
+        // game). PIECES-1 (owner, 2026-12-23): a square base-box tile with rounded corners that fills the square.
         private const float ConsoleSmallSquareSize = 0.204f; // layout units (TopTrack / BottomTrack squares)
-        private const float TokenSquareFraction = 0.8f;
+        private const float TokenSquareFraction = 0.9f; // owner, 2026-12-23: the square token fills its square
         private const float TokenPrefabWidth = 0.6f; // the prefab's visual counter at scale 1
         private const float TokenHeightFraction = 0.22f; // of its width
-        private const float TokenChipModelHeight = 0.08f; // the chip model's own thickness (0.6 across)
+        private const float TokenChipModelHeight = 0.08f; // the tile model's own thickness (0.6 across)
 
         private void FitTokenToConsoleSquare(TokenView view)
         {
