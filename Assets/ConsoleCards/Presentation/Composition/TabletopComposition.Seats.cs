@@ -569,6 +569,9 @@ namespace ConsoleCards.Presentation.Composition
             int i = wordEnd + 1;
             while (i < line.Length && char.IsDigit(line[i]) && number < 100) number = (number * 10) + (line[i++] - '0');
             if (i < line.Length && char.IsLetter(line[i])) return -1;
+            // QA F3 (2026-12-22): "Player 1 (2)" is a second player who also chose the name "Player 1", not seat 1: it
+            // takes no seat's colour from its number.
+            if (i + 1 < line.Length && line[i] == ' ' && line[i + 1] == '(') return -1;
             end = i;
             return number - 1;
         }

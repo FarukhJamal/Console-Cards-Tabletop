@@ -547,6 +547,9 @@ namespace ConsoleCards.Presentation.UI
                 case "claim":
                 case "collect": return "PRIZE";
                 case "end": return "END TURN";
+                case "game": return "GAME OVER"; // QA F9: a won game's or floor's hint is not a turn
+                case "floor":
+                case "everyone": return "FLOOR OVER";
                 default: return "YOUR TURN";
             }
         }

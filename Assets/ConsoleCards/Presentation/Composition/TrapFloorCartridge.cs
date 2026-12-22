@@ -2238,7 +2238,10 @@ namespace ConsoleCards.Presentation.Composition
                     : $"{trap.Content.DisplayName} waits on {FormatPlayerName(player)}: roll the two floor dice (first die = column, second = row), then choose Apply";
             }
 
-            return $"{trap.Content.DisplayName} waits on {FormatPlayerName(player)}. Choose Apply in its popup, in the turn menu, or in the Trap tile's menu";
+            // QA F4 (2026-12-22): Free and Reminders show no Trap popup, and the pawn covers the tile: the turn menu first.
+            return PlayAssist.IsQuiet
+                ? $"{trap.Content.DisplayName} waits on {FormatPlayerName(player)}. Choose Apply in the turn menu (or the Trap tile's menu)"
+                : $"{trap.Content.DisplayName} waits on {FormatPlayerName(player)}. Choose Apply in its popup, in the turn menu, or in the Trap tile's menu";
         }
 
         internal void AdvanceTrapFloorTurn()
@@ -7253,6 +7256,12 @@ namespace ConsoleCards.Presentation.Composition
                 return FloorFailedCountsAsWin() // MODE-1
                     ? $"Everyone left has escaped or is out: the floor is won. {FloorEndedChoiceText(true)}"
                     : $"Everyone is out: the floor is lost. {FloorEndedChoiceText()}";
+            }
+
+            // QA F9 (2026-12-22): once the floor or the game is won the hint says so, not "YOUR TURN …" / "MOVE PHASE …".
+            if (host.trapFloorObjectiveState != null && host.trapFloorObjectiveState.IsWon)
+            {
+                return $"{(EndedFloorPhaseText() == "GAME WON" ? "Game won" : "Floor won")}: {FloorEndedChoiceText(true)}";
             }
 
             if (host.trapFloorTurnState.Phase == TrapFloorTurnPhase.FloorTurn)
