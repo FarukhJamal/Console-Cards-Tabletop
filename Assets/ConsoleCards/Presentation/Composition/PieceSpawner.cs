@@ -136,7 +136,7 @@ namespace ConsoleCards.Presentation.Composition
             PawnState pawn,
             out TabletopSelectionVisual selectionVisual)
         {
-            PawnView createdView = UnityEngine.Object.Instantiate(host.catalogPawnPrefab);
+            PawnView createdView = UnityEngine.Object.Instantiate(PawnPrefabFor(pawn));
             GameObject root = PrepareRuntimeRoot(createdView.gameObject, "Game Pawn");
             selectionVisual = createdView.GetComponent<TabletopSelectionVisual>();
             ValidateRuntimeSelectionVisual(createdView, selectionVisual);
@@ -146,6 +146,38 @@ namespace ConsoleCards.Presentation.Composition
             host.ApplyPieceColour(createdView); // board 8: the Toolbox colour it was placed with
             host.Registry.runtimePawnInstances.Add(new RuntimeObjectInstance(root, createdView, selectionVisual));
             return createdView;
+        }
+
+        // PIECES-1 (owner, 2026-12-23: "we don't have pawns, we have meeples"): a seat's own piece in a game (Trap Floor)
+        // is the wooden Console Cards meeple; a pawn placed from the Item Box stays the plain pawn. Only the look
+        // differs: the piece is the same pawn underneath (rules, moves, online).
+        private const string MeepleResourcePath = "Pieces/Meeple";
+        private PawnView meeplePrefab;
+        private bool meepleLooked;
+
+        private PawnView PawnPrefabFor(PawnState pawn)
+        {
+            if (pawn == null || !IsSeatPawn(pawn.BaseState.Id)) return host.catalogPawnPrefab;
+            if (!meepleLooked)
+            {
+                meepleLooked = true;
+                meeplePrefab = Resources.Load<PawnView>(MeepleResourcePath);
+                if (meeplePrefab == null)
+                    Debug.LogWarning("[Pieces] No meeple model: run Console Cards > Pieces > Build Meeple, Pawn and Token Models.");
+            }
+
+            return meeplePrefab != null ? meeplePrefab : host.catalogPawnPrefab;
+        }
+
+        private bool IsSeatPawn(TabletopObjectId pawnId)
+        {
+            IReadOnlyList<CartridgeSeat> seats = host.TableSeats;
+            for (int i = 0; i < seats.Count; i++)
+            {
+                if (seats[i].PawnId == pawnId) return true;
+            }
+
+            return false;
         }
 
         internal void ConfigureOfficialPawnPresentation()
@@ -261,11 +293,12 @@ namespace ConsoleCards.Presentation.Composition
 
         // Owner, 2026-11-05 ("the sizes will be the same" as the Console's squares): a token fits one small square of
         // the Console (mana, health, stamina rows) with a little room, however it was made (table, Toolbox, saved
-        // game). Its look: a chunky square counter in the piece's colour, like a resource cube, not a flat tile.
+        // game). PIECES-1 (owner, 2026-12-23): its look is the round base-box chip, a little thicker than a coin.
         private const float ConsoleSmallSquareSize = 0.204f; // layout units (TopTrack / BottomTrack squares)
         private const float TokenSquareFraction = 0.8f;
         private const float TokenPrefabWidth = 0.6f; // the prefab's visual counter at scale 1
-        private const float TokenHeightFraction = 0.6f; // of its width
+        private const float TokenHeightFraction = 0.22f; // of its width
+        private const float TokenChipModelHeight = 0.08f; // the chip model's own thickness (0.6 across)
 
         private void FitTokenToConsoleSquare(TokenView view)
         {
@@ -276,11 +309,11 @@ namespace ConsoleCards.Presentation.Composition
             float width = ConsoleSmallSquareSize * matScale * TokenSquareFraction;
             view.transform.localScale = Vector3.one * (width / TokenPrefabWidth);
             float height = TokenPrefabWidth * TokenHeightFraction;
-            Transform counter = view.transform.Find("VisualRoot/TokenDisc");
-            if (counter != null)
+            Transform chip = view.transform.Find("VisualRoot/TokenChip");
+            if (chip != null)
             {
-                counter.localScale = new Vector3(TokenPrefabWidth, height, TokenPrefabWidth);
-                counter.localPosition = new Vector3(0f, height * 0.5f, 0f);
+                chip.localScale = new Vector3(1f, height / TokenChipModelHeight, 1f);
+                chip.localPosition = Vector3.zero;
             }
 
             BoxCollider box = view.GetComponent<BoxCollider>();
