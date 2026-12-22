@@ -303,7 +303,11 @@ namespace ConsoleCards.Presentation.UI
             }
 
             float viewportWidth = purchaseCostScroll.viewport.rect.width;
-            content.SetSizeWithCurrentAnchors(RectTransform.Axis.Horizontal, Mathf.Max(viewportWidth, offset));
+            // QA F6 (2026-12-22: "COST panel shows 3 of 4 icons, the 4th behind a scroll"): a cost wider than its place is
+            // drawn smaller so every icon shows at once (down to 55%; past that it scrolls).
+            float fit = offset > viewportWidth && offset > 0f && viewportWidth > 0f ? Mathf.Max(0.55f, viewportWidth / offset) : 1f;
+            content.localScale = new Vector3(fit, fit, 1f);
+            content.SetSizeWithCurrentAnchors(RectTransform.Axis.Horizontal, Mathf.Max(viewportWidth / fit, offset));
             purchaseCostScroll.StopMovement();
             content.anchoredPosition = Vector2.zero;
             return true;
