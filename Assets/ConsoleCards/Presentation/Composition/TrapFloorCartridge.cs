@@ -5861,7 +5861,7 @@ namespace ConsoleCards.Presentation.Composition
                 case TrapFloorAbilityActivationError.ActorIsNotActivePlayer:
                     return $"{effect} assistance activates only for the active Player.";
                 case TrapFloorAbilityActivationError.PawnFloorUnavailable:
-                    return $"{effect} could not identify the active Player's current Floor.";
+                    return "Your pawn must stand on a floor tile to use this."; // QA F12: no internal names
                 case TrapFloorAbilityActivationError.NoValidDodgeDestination:
                     return "Dodge unavailable — no adjacent Floor.";
                 case TrapFloorAbilityActivationError.NoValidRushDestination:

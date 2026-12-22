@@ -413,7 +413,8 @@ namespace ConsoleCards.Presentation.Composition
                 case TrapFloorActivityKind.RevealedByHand:
                     return $"{who} turned over {name}: nobody stood on it, so it does nothing.";
                 case TrapFloorActivityKind.ClaimedKey:
-                    return $"{who} took {name}: it counts for the team.";
+                    // QA F13 (2026-12-22): "the team" only in Team Play.
+                    return TrapFloorGame.WinMode == TrapFloorWinMode.TeamPlay ? $"{who} took {name}: it counts for the team." : $"{who} took {name}.";
                 case TrapFloorActivityKind.CollapsedFloor:
                     return entry.HasCoordinate ? $"Tile {entry.Coordinate} collapsed: it is a hole now." : "A tile collapsed.";
                 case TrapFloorActivityKind.PlayerEliminated:
@@ -425,7 +426,9 @@ namespace ConsoleCards.Presentation.Composition
                 case TrapFloorActivityKind.PlayerEscaped:
                     return $"{who} escaped.";
                 case TrapFloorActivityKind.WonGame:
-                    return IsFinalTrapFloor ? "The team won the game!" : "The team won the floor.";
+                    return TrapFloorGame.WinMode == TrapFloorWinMode.TeamPlay
+                        ? (IsFinalTrapFloor ? "The team won the game!" : "The team won the floor.")
+                        : (IsFinalTrapFloor ? "The game is won!" : "The floor is won.");
                 case TrapFloorActivityKind.UsedShield:
                     return $"{who} used Shield: the trap is blocked.";
                 case TrapFloorActivityKind.UsedDodge:

@@ -879,9 +879,12 @@ namespace ConsoleCards.Presentation.UI
             || (action.Label.StartsWith("Take ", StringComparison.OrdinalIgnoreCase)
                 && !action.Label.StartsWith("Take Key", StringComparison.OrdinalIgnoreCase));
 
+        // QA F1/F14 (2026-12-22): "End Game…" and "End Floor…" open a question; they are never the Enter button (in the
+        // Buy Phase, after Done Buying, End Game… had become it).
         private bool IsPrimary(PopupActionOption action) =>
             !string.IsNullOrEmpty(primaryActionPrefix)
-            && action.Label.StartsWith(primaryActionPrefix, StringComparison.OrdinalIgnoreCase);
+            && action.Label.StartsWith(primaryActionPrefix, StringComparison.OrdinalIgnoreCase)
+            && !action.Label.EndsWith("…", StringComparison.Ordinal);
 
         private void PressPrimary()
         {
