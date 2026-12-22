@@ -459,6 +459,7 @@ namespace ConsoleCards.Presentation.UI
                     Go(HasBoardOnline ? FrontEndPage.Library : FrontEndPage.Profile);
                     break;
                 case FrontEndPage.Room:
+                    if (CanGoBackToTable) actions?.BackToTable?.Invoke(); // N1: during a game, Esc goes back to the table
                     break; // LEAVE leaves the room; Esc does not
                 case FrontEndPage.Library:
                     if (choosingRoomGame) Go(InOnlineRoom ? FrontEndPage.Room : FrontEndPage.Lobby);

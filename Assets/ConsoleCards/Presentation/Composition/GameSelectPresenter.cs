@@ -144,6 +144,11 @@ namespace ConsoleCards.Presentation.Composition
                     CreateRoom = (title, isPrivate) => host.Online.CreateRoom(title, isPrivate),
                     JoinRoom = code => host.Online.JoinRoom(code),
                     LeaveRoom = () => host.Online.LeaveRoom(),
+                    BackToTable = () =>
+                    {
+                        CloseGameSelect(); // N1: the table under the front end, as before Main menu was pressed
+                        host.Online.BackToTable();
+                    },
                     ToggleReady = () => host.Online.ToggleReady(),
                     CycleOnlineColour = step => host.Online.CycleColour(step),
                     CycleOnlineSeat = step => host.Online.CycleSeat(step),

@@ -28,7 +28,7 @@ namespace ConsoleCards.Presentation.UI
         private void BindRevisedOnline()
         {
             On(RevisedLobby + "Back", Back);
-            On(RevisedRoom + "Back", LeaveOnlineForLibrary);
+            On(RevisedRoom + "Back", RoomBack);
             On(RevisedLobby + "Where/Local", LeaveOnlineForLibrary);
             On(RevisedRoom + "Where/Local", LeaveOnlineForLibrary);
             On(RevisedLobby + "Create", () => ShowCreateLobby(true));
@@ -49,19 +49,20 @@ namespace ConsoleCards.Presentation.UI
             On(draft + "Public", () => SetLobbyPrivacy(false));
             On(draft + "Private", () => SetLobbyPrivacy(true));
             On(draft + "Submit", () => actions?.CreateRoom?.Invoke(FieldText(draft + "Name"), roomPrivate));
-            On(draft + "Server", () =>
+            string picker = ServerPickerPath;
+            On(picker + "Server", () =>
             {
-                Transform regions = Find(draft + "Regions");
-                SetActive(draft + "Regions", regions != null && !regions.gameObject.activeSelf);
+                Transform regions = Find(picker + "Regions");
+                SetActive(picker + "Regions", regions != null && !regions.gameObject.activeSelf);
             });
             for (int i = 0; i < OnlineRegions.Codes.Length; i++)
             {
                 string region = OnlineRegions.Codes[i];
-                string path = draft + "Regions/Region" + i;
+                string path = picker + "Regions/Region" + i;
                 SetText(path + "/Label", LobbyRegionName(region));
                 On(path, () =>
                 {
-                    SetActive(draft + "Regions", false);
+                    SetActive(picker + "Regions", false);
                     actions?.SetOnlineRegion?.Invoke(region);
                 });
             }
@@ -76,10 +77,27 @@ namespace ConsoleCards.Presentation.UI
             On(room + "Game/Ready", PressOnlineStart);
         }
 
+        // SERVER-TOP (owner playtest, 2026-12-22: the server could be picked only on the Create tab): the picker sits beside
+        // ON THIS COMPUTER / ONLINE (Console Cards > UI > Move Lobby Server Picker To Top), so Join uses it too. A lobby
+        // not moved yet keeps it in the Create details.
+        private string ServerPickerPath => Find(RevisedLobby + "ServerPicker") != null
+            ? RevisedLobby + "ServerPicker/" : RevisedLobby + HostContent + "Details/";
+
+        // N1 (owner playtest, 2026-12-22): the Game menu's Main menu shows the Room screen during an online game, and BACK
+        // there left the room. During a game BACK (and Esc) go back to the table; before or after one, as before.
+        private bool CanGoBackToTable => page == FrontEndPage.Room && model?.Online != null && model.Online.InRoom
+            && model.Online.Started && !model.Online.Loading;
+
+        private void RoomBack()
+        {
+            if (CanGoBackToTable) actions?.BackToTable?.Invoke();
+            else LeaveOnlineForLibrary();
+        }
+
         private void ShowCreateLobby(bool visible)
         {
             showCreateLobby = visible;
-            SetActive(RevisedLobby + HostContent + "Details/Regions", false);
+            SetActive(ServerPickerPath + "Regions", false);
             Render();
         }
 
@@ -129,6 +147,9 @@ namespace ConsoleCards.Presentation.UI
             SetText(RevisedLobby + "Status", online.Status);
             SetActive(RevisedLobby + "Status", !online.Connected || !string.IsNullOrEmpty(online.Status) &&
                 !online.Status.StartsWith("Connected", StringComparison.OrdinalIgnoreCase));
+            string picker = ServerPickerPath; // SERVER-TOP
+            SetText(picker + "Server/Label", LobbyRegionName(online.ServerRegion));
+            SetInteractable(picker + "Server", !online.Busy);
             if (!showCreateLobby)
             {
                 SetInteractable(BrowserPath + "CodePanel/Join", online.Connected);
@@ -142,8 +163,6 @@ namespace ConsoleCards.Presentation.UI
             if (name != null && !name.isFocused && string.IsNullOrEmpty(name.text))
                 name.SetTextWithoutNotify(online.DefaultRoomTitle);
             SetLobbyVisibility(details, roomPrivate);
-            SetText(details + "Server/Label", LobbyRegionName(online.ServerRegion));
-            SetInteractable(details + "Server", !online.Busy);
             SetInteractable(details + "Submit", online.Connected);
         }
 
@@ -236,8 +255,10 @@ namespace ConsoleCards.Presentation.UI
         private void RenderRevisedRoom(OnlineScreenModel online)
         {
             RenderLoadingCard(RevisedRoom, online);
-            SetActive(RevisedRoom + "Status", online.Busy || !online.InRoom || online.Waiting.Length > 0);
-            SetText(RevisedRoom + "Status", online.Waiting.Length > 0 ? online.Waiting : online.Status);
+            bool backToTable = CanGoBackToTable && !online.Busy && online.Waiting.Length == 0; // N1
+            SetActive(RevisedRoom + "Status", online.Busy || !online.InRoom || online.Waiting.Length > 0 || backToTable);
+            SetText(RevisedRoom + "Status", online.Waiting.Length > 0 ? online.Waiting
+                : backToTable ? "The game is on: press BACK to return to the table." : online.Status);
             SetInteractable(RevisedRoom + "Leave", online.InRoom);
             SetInteractable(RevisedRoom + "Create", false);
             SetInteractable(RevisedRoom + "Browse", false);

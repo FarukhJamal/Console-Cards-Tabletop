@@ -269,6 +269,7 @@ namespace ConsoleCards.Presentation.UI
         /// <summary>A room's code (from the list or typed).</summary>
         public Action<string> JoinRoom;
         public Action LeaveRoom;
+        public Action BackToTable; // N1: the Room screen's BACK during an online game
         public Action ToggleReady;
         public Action<int> CycleOnlineColour;
         public Action<int> CycleOnlineSeat;
