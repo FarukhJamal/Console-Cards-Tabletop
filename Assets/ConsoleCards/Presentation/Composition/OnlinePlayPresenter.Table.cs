@@ -1563,6 +1563,28 @@ namespace ConsoleCards.Presentation.Composition
             }
         }
 
+        // LOBBY-TABLE (online test, 2026-12-22: a seated guest stayed on the Room screen after START): the host sends its
+        // table once, at the start. A guest that did not get it had nothing to ask again with: its own repeat only runs at
+        // a shared table. While the room says it is playing and this guest has a seat but no table (nor a table waiting for
+        // the host's cards), it asks the host for the table every few seconds.
+        private float lobbyTableSince = -1f;
+
+        private void TickLobbyTable(float now)
+        {
+            bool waitingHere = !hosting && welcomed && InRoom && roomStarted && !sharedTable && myPlayer != Guid.Empty
+                && waitingForContent == null && !PrivateDevSession.Enabled;
+            if (!waitingHere)
+            {
+                lobbyTableSince = -1f;
+                return;
+            }
+
+            if (lobbyTableSince < 0f) lobbyTableSince = now;
+            if (now - lobbyTableSince < TableRequestRepeatSeconds) return;
+            lobbyTableSince = now;
+            RequestTable("the host started the game and no table came", WholeTableCause.StillWaiting);
+        }
+
         private void RequestTable(string reason, WholeTableCause cause)
         {
             if (hosting || session == null) return;

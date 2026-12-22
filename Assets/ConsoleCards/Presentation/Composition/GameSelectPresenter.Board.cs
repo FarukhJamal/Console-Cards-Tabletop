@@ -171,9 +171,12 @@ namespace ConsoleCards.Presentation.Composition
         // Home's card: the game table behind the front end, or the game chosen last.
         private void FillContinue(GameSelectModel model, List<GameSelectEntry> entries, GameSelectEntry chosen)
         {
+            // CONTINUE-ENDED (online test, 2026-12-22): a joined online table whose room has gone stays frozen on this
+            // computer (it is never played on offline), so it is not offered to go back to; PLAY AGAIN starts afresh.
             bool inProgress = host.activeSession != null
                 && host.activeSession.Selection.Kind != TabletopSessionKind.EmptyCustom
-                && host.activeSession.Template != null;
+                && host.activeSession.Template != null
+                && !(host.HasOnline && host.Online.TableIsStale);
             model.ContinueInProgress = inProgress;
             if (inProgress)
             {

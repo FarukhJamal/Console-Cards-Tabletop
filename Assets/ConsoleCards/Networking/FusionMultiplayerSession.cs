@@ -168,10 +168,23 @@ namespace ConsoleCards.Networking
             }
 
             attempt++; // N1b: also ends a lost runner's grace (CloseRunner lets that runner go without waiting)
+            bool lastWords = hosting && state == MultiplayerSessionState.InRoom && runner != null && runner.IsRunning && runner.IsServer;
             roomCode = string.Empty;
             hosting = false;
             LastLeaveReason = MultiplayerLeaveReason.LeftOnPurpose;
-            _ = BackToLobbyAsync(attempt, "You left the room.");
+            _ = LeaveAsync(attempt, lastWords);
+        }
+
+        // HOST-CLOSE (online test, 2026-12-22): the host's "closing the room" goes out with the runner's next send; the
+        // runner was shut in the same frame, so it never left, every guest took the close for a lost connection, tried to
+        // get back in and met Fusion's "Game does not exist" error. A host leaving on purpose now waits a moment first.
+        private const int LastWordsMilliseconds = 400;
+
+        private async Task LeaveAsync(int tryNumber, bool lastWords)
+        {
+            if (lastWords) await Task.Delay(LastWordsMilliseconds);
+            if (tryNumber != attempt) return;
+            await BackToLobbyAsync(tryNumber, "You left the room.");
         }
 
         public void UpdateRoom(string game, bool open)

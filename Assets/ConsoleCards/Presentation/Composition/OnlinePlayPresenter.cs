@@ -710,6 +710,7 @@ namespace ConsoleCards.Presentation.Composition
             else
             {
                 TickAlive(now); // audit T-3
+                TickLobbyTable(now); // LOBBY-TABLE: the host started and no table came
             }
             if (hosting && sentAssist >= 0 && sentAssist != (int)PlayAssist.Level)
             {
