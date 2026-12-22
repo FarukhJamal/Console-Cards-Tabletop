@@ -91,7 +91,9 @@ namespace ConsoleCards.Presentation.UI
         {
             bind(start, () => currentActions()?.Start?.Invoke());
             bind(changePicture, () => currentActions()?.ChangeGamePicture?.Invoke());
-            bind(setupTab, () =>
+            // N4 (QA 2026-12-22): SETUP showed the rules and HOW TO PLAY the setup; each tab now shows its own panel.
+            bind(setupTab, () => { showRules = false; refresh(); });
+            bind(rulesTab, () =>
             {
                 difficultyMenu.Close();
                 winModeMenu.Close();
@@ -101,7 +103,6 @@ namespace ConsoleCards.Presentation.UI
                 showRules = true;
                 refresh();
             });
-            bind(rulesTab, () => { showRules = false; refresh(); });
             bind(lessPlayers, () => currentActions()?.CyclePlayers?.Invoke(-1));
             bind(morePlayers, () => currentActions()?.CyclePlayers?.Invoke(1));
             bind(hotSeat, () => currentActions()?.CycleHotSeat?.Invoke(1));
@@ -148,8 +149,8 @@ namespace ConsoleCards.Presentation.UI
             start.gameObject.SetActive(true); // owner, 2026-12-21: START on both tabs (Setup and How to play)
             start.interactable = model.CanStart;
             rulesPanel.SetActive(showRules);
-            setupTab.image.color = showRules ? activeTab : idleTab;
-            rulesTab.image.color = showRules ? idleTab : activeTab;
+            setupTab.image.color = showRules ? idleTab : activeTab;
+            rulesTab.image.color = showRules ? activeTab : idleTab;
             if (showRules)
             {
                 if (!ReferenceEquals(model, rulesModel)) RenderRules(model);
