@@ -814,8 +814,8 @@ namespace ConsoleCards.Presentation.Composition
         }
 
         // As the board-space placement does it: a loose piece through MoveObject, a physical one through
-        // CommitPhysicalObject (resting on the new table top, keeping its turn).
-        internal bool MoveLoosePiece(TabletopObjectView piece, TabletopObjectState state, TabletopPose pose)
+        // CommitPhysicalObject (resting on the new table top, keeping its turn unless the caller sets one).
+        internal bool MoveLoosePiece(TabletopObjectView piece, TabletopObjectState state, TabletopPose pose, Quaternion? setTurn = null)
         {
             bool accepted;
             if (piece.PhysicalObject == null)
@@ -836,7 +836,7 @@ namespace ConsoleCards.Presentation.Composition
                     return false;
                 }
 
-                Quaternion turn = piece.PhysicalObject.Body != null ? piece.PhysicalObject.Body.rotation : piece.transform.rotation;
+                Quaternion turn = setTurn ?? (piece.PhysicalObject.Body != null ? piece.PhysicalObject.Body.rotation : piece.transform.rotation);
                 placed = placed.WithRotation(new PhysicalRotation(turn.x, turn.y, turn.z, turn.w));
                 // P7 (s158) PHYS-REST root cause: the resolver's place is Dynamic and a settling clearance above whatever
                 // lies there, so a piece the game set down (a collapsed tile onto its pile) fell, slid off the stack and was

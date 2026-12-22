@@ -1402,12 +1402,13 @@ namespace ConsoleCards.Presentation.Composition
                     continue;
                 }
 
-                Vector3 at = token.PhysicalObject != null && token.PhysicalObject.Body != null
-                    ? token.PhysicalObject.Body.position
-                    : token.transform.position;
+                bool hasBody = token.PhysicalObject != null && token.PhysicalObject.Body != null;
+                Vector3 at = hasBody ? token.PhysicalObject.Body.position : token.transform.position;
+                Quaternion lying = hasBody ? token.PhysicalObject.Body.rotation : token.transform.rotation;
                 bool found = false;
                 Vector3 best = Vector3.zero;
                 float bestDistance = float.MaxValue;
+                float bestMatYaw = 0f;
                 for (int i = 0; i < Registry.runtimeConsoleInstances.Count; i++)
                 {
                     RuntimeConsoleInstance instance = Registry.runtimeConsoleInstances[i];
@@ -1429,14 +1430,24 @@ namespace ConsoleCards.Presentation.Composition
                             found = true;
                             best = world;
                             bestDistance = distance;
+                            bestMatYaw = mat.eulerAngles.y;
                         }
                     }
                 }
 
-                if (!found || bestDistance < 0.01f) continue; // not near a square, or already on it
+                if (!found) continue; // not near a square
+                // Owner, 2026-12-23: the square token lies flat in its square, edges along the Console's. The move keeps
+                // the body's turn, so a token that went to rest tipped (on another piece, or mid-rock) stayed on a slope.
+                Vector3 facing = lying * Vector3.forward;
+                float yaw = (facing.x * facing.x) + (facing.z * facing.z) > 1e-4f
+                    ? Mathf.Atan2(facing.x, facing.z) * Mathf.Rad2Deg
+                    : bestMatYaw;
+                yaw = bestMatYaw + (Mathf.Round(Mathf.DeltaAngle(bestMatYaw, yaw) / 90f) * 90f);
+                Quaternion square = Quaternion.Euler(0f, yaw, 0f);
+                if (bestDistance < 0.01f && Quaternion.Angle(lying, square) < 1f) continue; // already on it
                 TabletopPose pose = state.Pose;
                 MoveLoosePiece(token, state, new TabletopPose(
-                    coordinateConverter.ToTableCoordinate(best), pose.RotationDegrees, pose.Layer, pose.LocalOrder));
+                    coordinateConverter.ToTableCoordinate(best), pose.RotationDegrees, pose.Layer, pose.LocalOrder), square);
             }
         }
 
