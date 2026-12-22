@@ -17,7 +17,7 @@ MonoBehaviour:
   category: Ability
   description: 'Action. Instead of moving, move 3 tiles in a straight line (up, down, left or right), never over a hole.'
   frontArtwork: {fileID: 2800000, guid: c31afbf6bffd4d64db2993896c96086d, type: 3}
-  frontArtworkReference: trap-floor/fronts/rush.png
+  frontArtworkReference: trap-floor/fronts/run.png
   backArtwork: {fileID: 0}
   backArtworkReference: 
   quantity: 1

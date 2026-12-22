@@ -17,7 +17,7 @@ MonoBehaviour:
   category: Ability
   description: 'Action. Instead of moving, jump over 1 missing floor tile.'
   frontArtwork: {fileID: 2800000, guid: 3f1e1da68dc3c634e8a5fe445c41f465, type: 3}
-  frontArtworkReference: trap-floor/test-ai/jump.png
+  frontArtworkReference: trap-floor/fronts/jump.png
   backArtwork: {fileID: 0}
   backArtworkReference: 
   quantity: 1
