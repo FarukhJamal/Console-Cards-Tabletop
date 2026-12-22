@@ -466,6 +466,8 @@ namespace ConsoleCards.Presentation.Content
             }
         }
 
+        private const string StudioOriginalSuffix = "-source"; // CardEditorPresenter.Studio's SourceSuffix
+
         private void LoadUploadLayer()
         {
             Library.ClearLayer(ArtLayer.PlayerUpload);
@@ -476,6 +478,9 @@ namespace ConsoleCards.Presentation.Content
             {
                 ContentArtFile file = uploads.pictures[i];
                 if (IsLockedKey(ArtLibrary.NormalizeKey(file.key))) continue; // ART-LOCK: a picture saved before the lock
+                // START-FREEZE (2026-12-22): the Card Studio's untrimmed originals ("…-source") are never drawn; the studio
+                // reads them from their file. Loading them doubled the pictures decoded when a made game's table starts.
+                if (file.key != null && file.key.EndsWith(StudioOriginalSuffix, StringComparison.OrdinalIgnoreCase)) continue;
                 if (!LoadInto(ArtLayer.PlayerUpload, folder, file, out string error))
                 {
                     Debug.LogWarning($"[Content] Your picture for {file.key}: {error}");

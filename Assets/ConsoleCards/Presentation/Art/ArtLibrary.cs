@@ -239,7 +239,9 @@ namespace ConsoleCards.Presentation.Art
                 wrapMode = TextureWrapMode.Clamp,
                 filterMode = FilterMode.Trilinear,
             };
-            if (!texture.LoadImage(bytes, false))
+            byte[] alpha = null;
+            if (TryUnpackShareCopy(bytes, out byte[] colours, out alpha)) bytes = colours; // SHARE-SMALL
+            if (!texture.LoadImage(bytes, false) || (alpha != null && !AddAlpha(texture, alpha)))
             {
                 UnityEngine.Object.Destroy(texture);
                 return null;
@@ -254,6 +256,75 @@ namespace ConsoleCards.Presentation.Art
             }
 
             return texture;
+        }
+
+        /// <summary>
+        /// SHARE-SMALL (owner, 2026-12-22): the first bytes of a host's share copy of a picture
+        /// (<see cref="ConsoleCards.Presentation.Content.ContentShareCopy"/>). After them: the length of the picture's
+        /// bytes (4 bytes, low byte first), the picture (a JPG or PNG), then a grey PNG of its alpha, or nothing.
+        /// </summary>
+        public static readonly byte[] ShareCopyMark = { (byte)'C', (byte)'C', (byte)'P', (byte)'1' }; // not "CCS1": a save's
+
+        public static byte[] PackShareCopy(byte[] picture, byte[] alpha)
+        {
+            int alphaLength = alpha?.Length ?? 0;
+            byte[] packed = new byte[ShareCopyMark.Length + 4 + picture.Length + alphaLength];
+            Buffer.BlockCopy(ShareCopyMark, 0, packed, 0, ShareCopyMark.Length);
+            int at = ShareCopyMark.Length;
+            packed[at] = (byte)picture.Length;
+            packed[at + 1] = (byte)(picture.Length >> 8);
+            packed[at + 2] = (byte)(picture.Length >> 16);
+            packed[at + 3] = (byte)(picture.Length >> 24);
+            Buffer.BlockCopy(picture, 0, packed, at + 4, picture.Length);
+            if (alphaLength > 0) Buffer.BlockCopy(alpha, 0, packed, at + 4 + picture.Length, alphaLength);
+            return packed;
+        }
+
+        private static bool TryUnpackShareCopy(byte[] bytes, out byte[] picture, out byte[] alpha)
+        {
+            picture = null;
+            alpha = null;
+            int at = ShareCopyMark.Length;
+            if (bytes.Length < at + 4) return false;
+            for (int i = 0; i < at; i++)
+            {
+                if (bytes[i] != ShareCopyMark[i]) return false;
+            }
+
+            int length = bytes[at] | (bytes[at + 1] << 8) | (bytes[at + 2] << 16) | (bytes[at + 3] << 24);
+            if (length <= 0 || length > bytes.Length - at - 4) return false;
+            picture = new byte[length];
+            Buffer.BlockCopy(bytes, at + 4, picture, 0, length);
+            int alphaLength = bytes.Length - at - 4 - length;
+            if (alphaLength > 0)
+            {
+                alpha = new byte[alphaLength];
+                Buffer.BlockCopy(bytes, at + 4 + length, alpha, 0, alphaLength);
+            }
+
+            return true;
+        }
+
+        // A JPG loads without alpha: the grey PNG beside it gives the see-through parts back.
+        private static bool AddAlpha(Texture2D texture, byte[] alpha)
+        {
+            Texture2D grey = new Texture2D(2, 2, TextureFormat.RGBA32, false);
+            try
+            {
+                if (!grey.LoadImage(alpha, false) || grey.width != texture.width || grey.height != texture.height) return false;
+                Color32[] pixels = texture.GetPixels32();
+                Color32[] mask = grey.GetPixels32();
+                for (int i = 0; i < pixels.Length; i++) pixels[i].a = mask[i].r;
+                texture.Reinitialize(texture.width, texture.height, TextureFormat.RGBA32, true);
+                texture.SetPixels32(pixels);
+                texture.Apply(true);
+                return true;
+            }
+            finally
+            {
+                if (UnityEngine.Application.isPlaying) UnityEngine.Object.Destroy(grey);
+                else UnityEngine.Object.DestroyImmediate(grey);
+            }
         }
 
         /// <summary>Destroys every owned texture and empties all layers.</summary>
