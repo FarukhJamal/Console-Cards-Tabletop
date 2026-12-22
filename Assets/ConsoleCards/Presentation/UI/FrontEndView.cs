@@ -1308,8 +1308,10 @@ namespace ConsoleCards.Presentation.UI
                 }
                 else if (shape < box)
                 {
+                    // COVER-2 (owner's Trap Floor cover, 2026-12-23): a cover's title is at its top, so a wide place keeps
+                    // the picture's top (a centred crop cut "TRAP FLOOR" off the game list).
                     float height = shape / box;
-                    uv = new Rect(0f, (1f - height) * 0.5f, 1f, height);
+                    uv = new Rect(0f, 1f - height, 1f, height);
                 }
             }
 
