@@ -202,7 +202,25 @@ namespace ConsoleCards.Presentation.Composition
                 bool changed = TryGetOtherHandRowPose(hidden.ContainerId, out Vector3 surface, out Quaternion rotation)
                     ? hidden.SetRowPose(surface, rotation)
                     : hidden.ClearRowPose();
-                if (changed) hidden.ApplyAcceptedLayout();
+                if (changed)
+                {
+                    StopRowCardMotions(hidden.ContainerId);
+                    hidden.ApplyAcceptedLayout();
+                }
+            }
+        }
+
+        // A move still running on a card (a deal's glide, or a whole table from the host) ends where the hand was laid out
+        // before, and would win over the new row; the row's layout takes over instead. Event-time only (a row changes
+        // when the table is built, a seat moves or the table changes).
+        private void StopRowCardMotions(ContainerId handId)
+        {
+            if (presentationTransitions == null || !matchState.Containers.TryGetValue(handId, out ContainerState hand)) return;
+            IReadOnlyList<TabletopObjectId> cards = hand.ObjectIds;
+            for (int i = 0; i < cards.Count; i++)
+            {
+                if (Registry.TryGetCardView(cards[i], out ConsoleCards.Presentation.Views.CardView view))
+                    presentationTransitions.Stop(view.transform, true);
             }
         }
 
