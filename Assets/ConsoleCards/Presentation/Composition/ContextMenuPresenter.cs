@@ -296,6 +296,7 @@ namespace ConsoleCards.Presentation.Composition
             ContainerId containerId,
             TabletopObjectId dieId)
         {
+            dieNumberMenuFor = openOnNumbers ? dieId : TabletopObjectId.Empty; // DIE-MENU: by hand, the whole Die menu
             host.contextMenuAnchorScreenPosition = screenPosition;
             host.contextMenuCardId = cardId;
             host.contextMenuContainerId = containerId;
@@ -1059,10 +1060,67 @@ namespace ConsoleCards.Presentation.Composition
                 DismissPopupFromSecondary);
         }
 
+        // DIE-MENU (owner, 2026-12-22): the die whose number menu is open (empty: the whole Die menu).
+        private TabletopObjectId dieNumberMenuFor;
+        private bool openOnNumbers;
+        // DIE-MENU (Play mode, 2026-12-22): twenty rows run off the screen, so a d12 or d20 shows ten numbers a page.
+        private const int DieNumbersPerPage = 10;
+        private int dieNumberPage;
+
+        /// <summary>DIE-MENU: a die set on a Console's square or arrow opens straight on its numbers.</summary>
+        internal void OpenDieNumberMenu(Vector2 screenPosition, TabletopObjectId dieId)
+        {
+            openOnNumbers = true;
+            dieNumberPage = host.Registry.TryGetDieView(dieId, out DieView shown) && shown.DieState != null
+                ? Math.Max(0, shown.DieState.CurrentValue - 1) / DieNumbersPerPage // the page with the number it shows
+                : 0;
+            OpenContextMenu(ContextMenuMode.Die, screenPosition, TabletopObjectId.Empty, ContainerId.Empty, dieId);
+            openOnNumbers = false;
+        }
+
         internal void ShowDieContextMenu()
         {
             TabletopObjectId targetDieId = host.contextMenuDieId;
             host.Registry.TryGetDieView(targetDieId, out DieView targetDieView);
+            bool onSpot = host.TryGetDieSpotName(targetDieView, out string spotName);
+            if (onSpot && dieNumberMenuFor == targetDieId)
+            {
+                int faces = Math.Min(targetDieView.DieState.SideCount, 20);
+                int pages = (faces + DieNumbersPerPage - 1) / DieNumbersPerPage;
+                int page = Mathf.Clamp(dieNumberPage, 0, Math.Max(0, pages - 1));
+                int first = page * DieNumbersPerPage + 1;
+                int last = Math.Min(faces, first + DieNumbersPerPage - 1);
+                List<PopupActionOption> numbers = new List<PopupActionOption>(DieNumbersPerPage + 2);
+                host.AddDieNumberActions(numbers, targetDieView, first, last);
+                if (pages > 1)
+                {
+                    int nextPage = (page + 1) % pages;
+                    int nextFirst = nextPage * DieNumbersPerPage + 1;
+                    int nextLast = Math.Min(faces, nextFirst + DieNumbersPerPage - 1);
+                    numbers.Add(new PopupActionOption($"Numbers {nextFirst}–{nextLast}…", true, () =>
+                    {
+                        if (host.contextMenuMode != ContextMenuMode.Die || host.contextMenuDieId != targetDieId) return;
+                        dieNumberPage = nextPage;
+                        RenderOpenTabletopPopup();
+                    }));
+                }
+
+                numbers.Add(new PopupActionOption("More options…", true, () =>
+                {
+                    if (host.contextMenuMode != ContextMenuMode.Die || host.contextMenuDieId != targetDieId) return;
+                    dieNumberMenuFor = TabletopObjectId.Empty;
+                    RenderOpenTabletopPopup();
+                }));
+                host.runtimeUi.ShowContextMenu(
+                    host.contextMenuAnchorScreenPosition,
+                    "SET THE NUMBER",
+                    $"d{targetDieView.DieState.SideCount} on the {spotName}: pick the number it shows.",
+                    numbers,
+                    CloseContextMenu,
+                    DismissPopupFromSecondary);
+                return;
+            }
+
             // B04 (playtest): with this die in a group selection of several dice, Roll rolls them all, as R does.
             int selectedDice = host.SelectedDiceWith(targetDieId);
             List<PopupActionOption> actions = new List<PopupActionOption>
@@ -1076,7 +1134,17 @@ namespace ConsoleCards.Presentation.Composition
                     true,
                     () => host.BeginDuplicatePlacement(targetDieId)),
             };
-            host.AddDieNumberActions(actions, targetDieView);
+            if (onSpot) // DIE-MENU: one row opens the numbers
+            {
+                actions.Insert(1, new PopupActionOption($"Set the number… ({spotName})", true, () =>
+                {
+                    if (host.contextMenuMode != ContextMenuMode.Die || host.contextMenuDieId != targetDieId) return;
+                    dieNumberMenuFor = targetDieId;
+                    dieNumberPage = Math.Max(0, targetDieView.DieState.CurrentValue - 1) / DieNumbersPerPage;
+                    RenderOpenTabletopPopup();
+                }));
+            }
+
             host.AddPieceActions(actions, targetDieId, true); // doc 58: lock, size and tint
             AddDeleteActionIfRuntime(
                 actions,

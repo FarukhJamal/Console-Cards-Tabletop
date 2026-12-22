@@ -1022,33 +1022,43 @@ namespace ConsoleCards.Presentation.Composition
             Vector3 screen = camera.WorldToScreenPoint(dieView.transform.position);
             selectionState.Select(dieView);
             selectionPresenter.Refresh();
-            ContextMenus.OpenContextMenu(
-                ContextMenuMode.Die,
-                new Vector2(screen.x, screen.y),
-                TabletopObjectId.Empty,
-                ContainerId.Empty,
-                dieView.ObjectId);
+            ContextMenus.OpenDieNumberMenu(new Vector2(screen.x, screen.y), dieView.ObjectId); // DIE-MENU: the numbers first
         }
 
-        // The number picker: one row per face, shown in the Die menu while the die is on a D-pad arrow.
-        internal void AddDieNumberActions(List<PopupActionOption> actions, DieView dieView)
+        /// <summary>
+        /// DIE-MENU (owner, 2026-12-22: "a way of organizing the menu when a die is placed on a console mat square"): the
+        /// Die menu used to list one "Show N (big square)" row per face between Roll and the piece rows (twenty for a d20).
+        /// The numbers now have their own short menu, opened when the die lands on a square or arrow; the Die menu keeps
+        /// one row for it. False when the die is not on a Console's square or arrow.
+        /// </summary>
+        internal bool TryGetDieSpotName(DieView dieView, out string spotName)
         {
+            spotName = string.Empty;
             if (dieView == null
                 || dieView.DieState == null
                 || !ConsoleMatHasBackSide()
                 || !TryFindDieSpot(dieView, out _, out ConsoleLayoutSlotData spot, out _, out _, out _))
             {
-                return;
+                return false;
             }
 
+            spotName = DescribeDieSpot(spot);
+            return true;
+        }
+
+        // DIE-MENU: the number rows first..last (the face it shows now is marked and greyed).
+        internal void AddDieNumberActions(List<PopupActionOption> actions, DieView dieView, int first, int last)
+        {
+            if (!TryGetDieSpotName(dieView, out _)) return;
             TabletopObjectId dieId = dieView.ObjectId;
-            int faces = Math.Min(dieView.DieState.SideCount, 20);
-            for (int value = 1; value <= faces; value++)
+            int faces = Math.Min(last, Math.Min(dieView.DieState.SideCount, 20));
+            for (int value = Math.Max(1, first); value <= faces; value++)
             {
                 int chosen = value;
+                bool shown = chosen == dieView.DieState.CurrentValue;
                 actions.Add(new PopupActionOption(
-                    $"Show {chosen} ({DescribeDieSpot(spot)})",
-                    chosen != dieView.DieState.CurrentValue,
+                    shown ? $"{chosen}  ·  shown now" : chosen.ToString(),
+                    !shown,
                     () => SetConsoleDieNumber(dieId, chosen)));
             }
         }
