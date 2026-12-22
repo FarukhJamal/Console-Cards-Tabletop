@@ -416,16 +416,39 @@ namespace ConsoleCards.Presentation.Composition
                     new PopupActionOption("End game & restart", true, () =>
                     {
                         close();
-                        int number = host.trapFloorTemplate != null ? host.trapFloorTemplate.FloorIndex + 1 : 0;
-                        string line = $"The game was ended on floor {number} and restarted.";
-                        host.FeedbackLine(line, FeedbackSeverity.Warning);
-                        Debug.Log($"[Floor] {line}");
-                        DealFloor(0); // a new run: no Avatars or Abilities carried
+                        RestartGame(WinMode);
+                    }),
+                    // QA N2 (2026-12-22: "changing the mode needs a new room"): the same table restarts in another mode.
+                    new PopupActionOption($"End game & restart as {WinModeName(NextWinMode(1))}", true, () =>
+                    {
+                        close();
+                        RestartGame(NextWinMode(1));
+                    }),
+                    new PopupActionOption($"End game & restart as {WinModeName(NextWinMode(2))}", true, () =>
+                    {
+                        close();
+                        RestartGame(NextWinMode(2));
                     }),
                     new PopupActionOption("Cancel", true, close),
                 },
                 close,
                 _ => close());
+        }
+
+        // QA N2: the mode <paramref name="step"/> places after this game's (of the three).
+        private TrapFloorWinMode NextWinMode(int step) => (TrapFloorWinMode)(((((int)WinMode + step) % 3) + 3) % 3);
+
+        // A new game from floor 1 at this table, in <paramref name="mode"/> (the mode travels with the deal online).
+        private void RestartGame(TrapFloorWinMode mode)
+        {
+            int number = host.trapFloorTemplate != null ? host.trapFloorTemplate.FloorIndex + 1 : 0;
+            string line = mode != WinMode
+                ? $"The game was ended on floor {number} and restarted as {WinModeName(mode)}."
+                : $"The game was ended on floor {number} and restarted.";
+            WinMode = mode;
+            host.FeedbackLine(line, FeedbackSeverity.Warning);
+            Debug.Log($"[Floor] {line}");
+            DealFloor(0); // a new run: no Avatars or Abilities carried
         }
 
         private void ShowManualEndFloor()
