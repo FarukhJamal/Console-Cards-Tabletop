@@ -660,7 +660,9 @@ namespace ConsoleCards.Presentation.UI
                 // HUD-GENERIC: the turn player's row is lit in their colour (the authored colour otherwise).
                 if (rowWords == null || rowWords.Length != playerRows.Length) rowWords = new Color?[playerRows.Length];
                 if (!rowWords[i].HasValue) rowWords[i] = row.label.color;
-                row.label.color = players[i].Active ? Opaque(players[i].Color) : rowWords[i].Value;
+                // Play mode 2026-12-23: Blue on the dark, see-through panel could hardly be read; the turn player's
+                // name is its seat colour, lightened.
+                row.label.color = players[i].Active ? Color.Lerp(Opaque(players[i].Color), Color.white, 0.35f) : rowWords[i].Value;
                 if (row.ping != null) row.ping.BindTableSeat(players[i].Player);
             }
         }
