@@ -482,7 +482,9 @@ namespace ConsoleCards.Presentation.Composition
             if (verdict == TrapFloorHostMoveVerdict.NotYourTurn && host.trapFloorTurnState != null) // TURN-CUE: whose turn it is
                 hostRefusal += host.trapFloorTurnState.IsBuyPhase
                     ? " The Buy Phase is still on: everyone must press Done Buying first."
-                    : $" It is {FormatPlayerName(host.trapFloorTurnState.ActivePlayerId)}'s turn.";
+                    : !playerTurn // the round's collapse is still open: no player has the turn yet
+                        ? " The round is ending: roll the floor dice and collapse, then the last player presses End Turn."
+                        : $" It is {FormatPlayerName(host.trapFloorTurnState.ActivePlayerId)}'s turn.";
             Debug.Log($"[Authority] Pawn move refused (Full, {verdict}).");
             return false;
         }
