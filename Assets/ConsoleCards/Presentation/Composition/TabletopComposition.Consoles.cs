@@ -573,6 +573,9 @@ namespace ConsoleCards.Presentation.Composition
             }
 
             ContainerId nearest = hasPoint ? FindNearestSymbolSlot(definition, point) : ContainerId.Empty;
+            // QA F7 (2026-12-22: "the Console's middle looks like slots; cards dropped there land on the table and don't
+            // pay"): a card let go over a Console's middle goes into that Console's nearest free slot that fits.
+            if (nearest.IsEmpty && hasPoint && directContainerId.IsEmpty) nearest = FindSlotOnConsoleUnder(definition, point);
             adjustedContainerId = nearest; // Empty: a slot with another symbol refuses the card; it stays on the table
             return directIsSlot || !nearest.IsEmpty;
         }
@@ -685,6 +688,61 @@ namespace ConsoleCards.Presentation.Composition
             }
 
             return nearest;
+        }
+
+        // QA F7: the nearest free slot that fits on the Console whose slots surround the point (no distance limit there).
+        // Empty when the point is not inside any Console's ring of slots. No allocation.
+        private ContainerId FindSlotOnConsoleUnder(CardDefinition definition, TableCoordinate point)
+        {
+            ConsoleLayoutData layout = GetConsoleLayout();
+            for (int i = 0; i < Registry.runtimeConsoleInstances.Count; i++)
+            {
+                ConsoleSlotView[] slotViews = Registry.runtimeConsoleInstances[i].SlotViews;
+                double minX = double.MaxValue, minY = double.MaxValue, maxX = double.MinValue, maxY = double.MinValue;
+                int shown = 0;
+                for (int s = 0; s < slotViews.Length && s < layout.CardSlots.Count; s++)
+                {
+                    ConsoleSlotView slotView = slotViews[s];
+                    if (slotView == null || !slotView.IsBound || slotView.IsSideHidden || slotView.LayoutAnchor == null) continue;
+                    TableCoordinate centre = coordinateConverter.ToTableCoordinate(slotView.LayoutAnchor.position);
+                    minX = Math.Min(minX, centre.X);
+                    minY = Math.Min(minY, centre.Y);
+                    maxX = Math.Max(maxX, centre.X);
+                    maxY = Math.Max(maxY, centre.Y);
+                    shown++;
+                }
+
+                if (shown < 2 || point.X < minX || point.X > maxX || point.Y < minY || point.Y > maxY) continue;
+                ContainerId nearest = ContainerId.Empty;
+                double nearestDistance = double.MaxValue;
+                for (int s = 0; s < slotViews.Length && s < layout.CardSlots.Count; s++)
+                {
+                    ConsoleSlotView slotView = slotViews[s];
+                    if (slotView == null
+                        || !slotView.IsBound
+                        || slotView.IsSideHidden
+                        || !definition.CarriesSymbol(layout.CardSlots[s].Symbol)
+                        || slotView.ContainerState.IsFull
+                        || slotView.LayoutAnchor == null)
+                    {
+                        continue;
+                    }
+
+                    TableCoordinate centre = coordinateConverter.ToTableCoordinate(slotView.LayoutAnchor.position);
+                    double dx = centre.X - point.X;
+                    double dy = centre.Y - point.Y;
+                    double distance = (dx * dx) + (dy * dy);
+                    if (distance < nearestDistance)
+                    {
+                        nearestDistance = distance;
+                        nearest = slotView.ContainerId;
+                    }
+                }
+
+                return nearest;
+            }
+
+            return ContainerId.Empty;
         }
 
         // ---- Icon turn (ICON-1) ----
