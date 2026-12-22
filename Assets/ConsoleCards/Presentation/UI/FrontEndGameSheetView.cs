@@ -85,6 +85,35 @@ namespace ConsoleCards.Presentation.UI
                 throw new InvalidOperationException("The authored Game Sheet is missing required references.");
 
             ruleTemplate.ValidateReferences();
+            FitPanelsAboveStart();
+        }
+
+        // Owner, 2026-12-23 (build at 1917x1003): the How to play panel's bottom was tied to the screen's height while
+        // START is tied to the bottom edge, so on a screen wider than 16:9 START covered the panel's last lines. Both
+        // panels now share the Setup panel's top and sides and end a gap above START at any screen shape.
+        private const float PanelGapAboveStart = 14f;
+
+        private void FitPanelsAboveStart()
+        {
+            if (!(setupScroll.transform is RectTransform setup) || !(start.transform is RectTransform button)) return;
+            float startTop = (button.anchorMin.y > 0f || button.anchorMax.y > 0f)
+                ? 0f
+                : button.anchoredPosition.y + ((1f - button.pivot.y) * button.sizeDelta.y);
+            if (startTop <= 0f) return; // START is not on the bottom edge: leave the authored layout
+            FitAbove(setup, setup, startTop + PanelGapAboveStart);
+            if (rulesScroll.transform is RectTransform rules) FitAbove(rules, setup, startTop + PanelGapAboveStart);
+        }
+
+        private static void FitAbove(RectTransform panel, RectTransform like, float bottom)
+        {
+            Vector2 top = like.anchorMax;
+            Vector2 topOffset = like.offsetMax;
+            Vector2 left = like.offsetMin;
+            float leftAnchor = like.anchorMin.x;
+            panel.anchorMin = new Vector2(leftAnchor, 0f);
+            panel.anchorMax = top;
+            panel.offsetMin = new Vector2(left.x, bottom);
+            panel.offsetMax = topOffset;
         }
 
         internal void Bind(Action<Button, Action> bind, Func<GameSelectActions> currentActions, Action refresh)
