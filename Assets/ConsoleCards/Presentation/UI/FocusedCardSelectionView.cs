@@ -70,16 +70,9 @@ namespace ConsoleCards.Presentation.UI
         private int ignoreSubmitUntilFrame;
         private Color? previousScrim;
 
-        private readonly List<CostGroup> costGroups = new List<CostGroup>();
-
-        private sealed class CostGroup
-        {
-            public RectTransform Root;
-            public Image Plate;
-            public Text Caption;
-            public Text Plus;
-            public readonly List<Image> Icons = new List<Image>();
-        }
+        private readonly List<Image> costRowIcons = new List<Image>();
+        private readonly List<Text> costRowMarks = new List<Text>();
+        private int markFontSize;
 
         private bool UsesPurchasePanel => model?.Purchase != null && purchasePanel != null;
         private ScrollRect CardScroll => UsesPurchasePanel ? purchaseScroll : optionsScrollRect;
@@ -147,7 +140,7 @@ namespace ConsoleCards.Presentation.UI
                 if (buying)
                 {
                     titleLabel.text = "BUY CARD";
-                    instructionLabel.text = "Choose cards from your hand, then place them in your Console to pay.";
+                    instructionLabel.text = "Spend cards from your hand to buy this card.";
                     purchaseName.text = model.Purchase.Name;
                     purchaseArtwork.texture = model.Purchase.Artwork;
                     purchaseCost.text = model.Purchase.Cost;
@@ -164,7 +157,11 @@ namespace ConsoleCards.Presentation.UI
                 ShowPurchaseScrim();
                 purchaseCancelLabel.text = cancelButtonLabel.text;
                 int count = model.MaximumSelectionCount;
-                purchaseConfirmLabel.text = $"Use {count} {(count == 1 ? "card" : "cards")} to pay";
+                purchaseConfirmLabel.text = $"Spend {count} {(count == 1 ? "card" : "cards")} & buy";
+                // The panel's subtitle is authored text with no field of its own (owner's Buy Card design, 2026-12-24).
+                if (purchasePanel.transform.Find("Instructions") is Transform subtitle
+                    && subtitle.TryGetComponent(out Text subtitleText))
+                    subtitleText.text = "Spend cards from your hand to buy this card.";
                 BindButton(purchaseCancel, model.Dismiss);
                 BindButton(purchaseConfirm, Confirm);
                 purchasePanel.SetActive(true);
@@ -181,155 +178,120 @@ namespace ConsoleCards.Presentation.UI
             ClearSelectedUiObject();
         }
 
+        // Owner's Buy Card design, 2026-12-24: the whole cost on one line in the COST panel, no scrolling: the parts
+        // joined by "+", the cards that can pay one part joined by "/" ("X + A / Y / B"), "2×" before a part that
+        // takes two of them. A cost wider than the panel is drawn smaller. Built when the panel opens, not per frame.
         private void RefreshPurchaseCost(InputCostData cost)
         {
             if (!UsesPurchasePanel || purchaseCostIcons == null) return;
-            var requirements = cost?.Requirements;
-            bool showIcons = requirements != null && requirements.Count > 0 && requirements.Count <= 2
-                && purchaseCostPlus != null && purchaseCostChoiceLabel != null;
-            bool showRequired = false;
-            bool showChoice = false;
-            if (showIcons)
-            {
-                InputRequirementData first = requirements[0];
-                bool hasSecond = requirements.Count == 2;
-                showRequired = !first.IsChoice && first.Count == 1;
-                showChoice = hasSecond || !showRequired;
-                showIcons = !hasSecond || showRequired;
-                if (showRequired)
-                {
-                    purchaseCostSlots[0].sprite = CostIcon(first.Input);
-                    showIcons = purchaseCostSlots[0].sprite != null;
-                }
-
-                if (showIcons && showChoice)
-                {
-                    InputRequirementData group = hasSecond ? requirements[1] : first;
-                    showIcons = group.Inputs.Count <= purchaseCostSlots.Length - 1;
-                    purchaseCostChoiceLabel.text = group.IsChoice
-                        ? group.Count == 1 ? "Choose one" : $"Choose {group.Count}"
-                        : group.Count == 1 ? string.Empty : $"Spend {group.Count}";
-                    for (int i = 1; i < purchaseCostSlots.Length; i++)
-                    {
-                        bool shown = i <= group.Inputs.Count;
-                        purchaseCostSlots[i].gameObject.SetActive(shown);
-                        if (!shown) continue;
-                        purchaseCostSlots[i].sprite = CostIcon(group.Inputs[i - 1]);
-                        showIcons &= purchaseCostSlots[i].sprite != null;
-                    }
-                }
-            }
-            purchaseCostIcons.SetActive(showIcons);
-            purchaseCostSlots[0].gameObject.SetActive(showIcons && showRequired);
-            purchaseCostChoice.SetActive(showIcons && showChoice);
-            if (purchaseCostPlus != null) purchaseCostPlus.SetActive(showIcons && showRequired && showChoice);
-            if (showIcons && showChoice)
-            {
-                var choice = (RectTransform)purchaseCostChoice.transform;
-                LayoutChoice(choice, purchaseCostChoiceLabel, purchaseCostSlots, 1,
-                    (showRequired ? requirements[1] : requirements[0]).Inputs.Count);
-            }
-            bool showGroups = !showIcons && RefreshGroupedCost(requirements);
+            purchaseCostIcons.SetActive(false);
+            bool shown = BuildCostRow(cost?.Requirements);
             if (purchaseCostScroll != null)
             {
-                purchaseCostScroll.gameObject.SetActive(showGroups);
-                if (!showGroups && purchaseCostScroll.horizontalScrollbar != null)
+                purchaseCostScroll.gameObject.SetActive(shown);
+                purchaseCostScroll.horizontal = false;
+                purchaseCostScroll.vertical = false;
+                if (purchaseCostScroll.horizontalScrollbar != null)
                     purchaseCostScroll.horizontalScrollbar.gameObject.SetActive(false);
             }
-            purchaseCost.gameObject.SetActive(!showIcons && !showGroups);
+            purchaseCost.gameObject.SetActive(!shown);
         }
 
-        private bool RefreshGroupedCost(IReadOnlyList<InputRequirementData> requirements)
+        private bool BuildCostRow(IReadOnlyList<InputRequirementData> requirements)
         {
-            if (purchaseCostScroll == null || requirements == null || requirements.Count == 0) return false;
+            if (purchaseCostScroll == null || purchaseCostSlots.Length == 0 || purchaseCostPlus == null
+                || requirements == null || requirements.Count == 0) return false;
             foreach (InputRequirementData requirement in requirements)
             {
                 foreach (ControllerInput input in requirement.Inputs)
                     if (CostIcon(input) == null) return false;
             }
 
+            const float iconSize = 64f;
+            const float gap = 6f;
             RectTransform content = purchaseCostScroll.content;
-            while (costGroups.Count < requirements.Count)
+            int icons = 0;
+            int marks = 0;
+            float x = 0f;
+            for (int i = 0; i < requirements.Count; i++)
             {
-                RectTransform root = (RectTransform)Instantiate(purchaseCostChoice, content, false).transform;
-                root.name = "Cost requirement";
-                var group = new CostGroup
-                {
-                    Root = root,
-                    Plate = root.GetComponent<Image>(),
-                    Caption = root.GetComponentInChildren<Text>(true),
-                    Plus = Instantiate(purchaseCostPlus, content, false).GetComponent<Text>()
-                };
-                foreach (Transform child in root)
-                    if (child.TryGetComponent(out Image icon)) group.Icons.Add(icon);
-                group.Icons.Sort((a, b) => string.CompareOrdinal(a.name, b.name));
-                costGroups.Add(group);
-            }
-
-            float offset = 0f;
-            for (int i = 0; i < costGroups.Count; i++)
-            {
-                CostGroup group = costGroups[i];
-                bool visible = i < requirements.Count;
-                group.Root.gameObject.SetActive(visible);
-                group.Plus.gameObject.SetActive(visible && i > 0);
-                if (!visible) continue;
-
                 InputRequirementData part = requirements[i];
-                bool standalone = !part.IsChoice && part.Count == 1;
-                group.Plate.enabled = !standalone;
-                group.Caption.text = part.IsChoice
-                    ? part.Count == 1 ? "Choose one" : $"Choose {part.Count}"
-                    : standalone ? string.Empty : $"Spend {part.Count}";
-                while (group.Icons.Count < part.Inputs.Count)
-                    group.Icons.Add(Instantiate(group.Icons[0], group.Root, false));
-                for (int j = 0; j < group.Icons.Count; j++)
+                // "X ×2" is two X icons; "2 of A/B" says 2× before the choice.
+                int repeat = part.IsChoice ? 1 : part.Count;
+                if (part.IsChoice && part.Count > 1) x = PlaceMark(content, ref marks, x, $"{part.Count}\u00d7", 44f, 0.8f, 1f);
+                for (int r = 0; r < repeat; r++)
                 {
-                    bool shown = j < part.Inputs.Count;
-                    group.Icons[j].gameObject.SetActive(shown);
-                    if (shown) group.Icons[j].sprite = CostIcon(part.Inputs[j]);
+                    if (i > 0 || r > 0) x = PlaceMark(content, ref marks, x, "+", 30f, 1f, 1f);
+                    for (int j = 0; j < part.Inputs.Count; j++)
+                    {
+                        if (j > 0) x = PlaceMark(content, ref marks, x, "/", 22f, 0.8f, 0.55f);
+                        Image icon = CostRowIcon(content, icons++);
+                        icon.sprite = CostIcon(part.Inputs[j]);
+                        PlaceInRow(icon.rectTransform, x + gap, iconSize);
+                        x += iconSize + gap * 2f;
+                    }
                 }
-
-                if (i > 0)
-                {
-                    group.Plus.rectTransform.anchoredPosition = new Vector2(offset + 6f, -39f);
-                    offset += 46f;
-                }
-
-                group.Root.anchoredPosition = new Vector2(offset, 0f);
-                group.Root.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, 105f);
-                LayoutChoice(group.Root, group.Caption, group.Icons, 0, part.Inputs.Count, 26f);
-                offset += group.Root.rect.width;
             }
 
+            for (int i = icons; i < costRowIcons.Count; i++) costRowIcons[i].gameObject.SetActive(false);
+            for (int i = marks; i < costRowMarks.Count; i++) costRowMarks[i].gameObject.SetActive(false);
             float viewportWidth = purchaseCostScroll.viewport.rect.width;
-            // QA F6 (2026-12-22: "COST panel shows 3 of 4 icons, the 4th behind a scroll"): a cost wider than its place is
-            // drawn smaller so every icon shows at once (down to 55%; past that it scrolls).
-            float fit = offset > viewportWidth && offset > 0f && viewportWidth > 0f ? Mathf.Max(0.55f, viewportWidth / offset) : 1f;
+            float viewportHeight = purchaseCostScroll.viewport.rect.height;
+            float fit = x > viewportWidth && viewportWidth > 0f ? viewportWidth / x : 1f;
+            content.anchorMin = new Vector2(0f, 1f);
+            content.anchorMax = new Vector2(0f, 1f);
+            content.pivot = new Vector2(0f, 1f);
+            content.SetSizeWithCurrentAnchors(RectTransform.Axis.Horizontal, x);
+            content.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, viewportHeight);
             content.localScale = new Vector3(fit, fit, 1f);
-            content.SetSizeWithCurrentAnchors(RectTransform.Axis.Horizontal, Mathf.Max(viewportWidth / fit, offset));
+            content.anchoredPosition = new Vector2((viewportWidth - x * fit) * 0.5f, -(viewportHeight - viewportHeight * fit) * 0.5f);
             purchaseCostScroll.StopMovement();
-            content.anchoredPosition = Vector2.zero;
             return true;
         }
 
-        private static void LayoutChoice(RectTransform choice, Text caption, IReadOnlyList<Image> icons, int first,
-            int count, float iconTop = 36f)
+        private Image CostRowIcon(RectTransform content, int index)
         {
-            const float badgeSpacing = 17.33333f;
-            float badgeSize = icons[first].rectTransform.rect.width;
-            float iconsWidth = count * badgeSize + (count - 1) * badgeSpacing;
-            float width = Mathf.Max(caption.text.Length == 0 ? 106f : 156f, iconsWidth + 69.33333f);
-            choice.SetSizeWithCurrentAnchors(RectTransform.Axis.Horizontal, width);
-            var label = caption.rectTransform;
-            label.anchoredPosition = new Vector2(0f, 0f);
-            label.SetSizeWithCurrentAnchors(RectTransform.Axis.Horizontal, width);
-            float left = (width - iconsWidth) * 0.5f;
-            for (int i = 0; i < count; i++)
+            while (costRowIcons.Count <= index)
             {
-                RectTransform icon = icons[first + i].rectTransform;
-                icon.anchoredPosition = new Vector2(left + i * (badgeSize + badgeSpacing), -iconTop);
+                Image icon = Instantiate(purchaseCostSlots[0], content, false);
+                icon.name = "Cost icon";
+                icon.preserveAspect = true;
+                costRowIcons.Add(icon);
             }
+            costRowIcons[index].gameObject.SetActive(true);
+            return costRowIcons[index];
+        }
+
+        private float PlaceMark(RectTransform content, ref int index, float x, string text, float width, float size, float alpha)
+        {
+            while (costRowMarks.Count <= index)
+            {
+                Text mark = Instantiate(purchaseCostPlus, content, false).GetComponent<Text>();
+                mark.name = "Cost mark";
+                mark.alignment = TextAnchor.MiddleCenter;
+                mark.horizontalOverflow = HorizontalWrapMode.Overflow;
+                costRowMarks.Add(mark);
+            }
+            Text label = costRowMarks[index++];
+            label.gameObject.SetActive(true);
+            label.text = text;
+            if (markFontSize == 0) markFontSize = label.fontSize;
+            label.fontSize = Mathf.RoundToInt(markFontSize * size);
+            Color color = label.color;
+            color.a = alpha;
+            label.color = color;
+            PlaceInRow(label.rectTransform, x, width, 60f);
+            return x + width;
+        }
+
+        private static void PlaceInRow(RectTransform item, float left, float width, float height = -1f)
+        {
+            item.anchorMin = new Vector2(0f, 0.5f);
+            item.anchorMax = new Vector2(0f, 0.5f);
+            item.pivot = new Vector2(0f, 0.5f);
+            item.SetSizeWithCurrentAnchors(RectTransform.Axis.Horizontal, width);
+            item.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, height < 0f ? width : height);
+            item.anchoredPosition = new Vector2(left, 0f);
         }
 
         private Sprite CostIcon(ControllerInput input)
@@ -533,7 +495,8 @@ namespace ConsoleCards.Presentation.UI
             if (UsesPurchasePanel)
             {
                 purchaseConfirm.interactable = confirmButton.interactable;
-                purchaseStatus.text = $"{selectedCardIds.Count} of {model.MaximumSelectionCount} selected · {PaymentHint()}";
+                purchaseStatus.text = $"{selectedCardIds.Count} of {model.MaximumSelectionCount} selected · "
+                    + (confirmButton.interactable ? "These cards will be spent." : PaymentHint());
             }
             else if (model?.Purchase != null && purchaseSummary != null)
             {
