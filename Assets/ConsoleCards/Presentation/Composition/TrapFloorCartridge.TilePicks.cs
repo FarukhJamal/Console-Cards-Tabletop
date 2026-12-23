@@ -987,7 +987,7 @@ namespace ConsoleCards.Presentation.Composition
         // SAVEPOPUP (owner, 2026-12-21: "there should be a pop-up that you have used Shield, so you are saved, because if
         // there's not, it seems like a bug"): the saved player's own screen (every computer that plays them, hot-seat
         // too) shows the card that saved them beside the tile, at every assist level, until Got it.
-        private void ShowSavedPopup(PlayerId player, TabletopObjectId card, TabletopObjectId tile, bool lasso, PlayerId holder)
+        private void ShowSavedPopup(PlayerId player, TabletopObjectId card, TabletopObjectId tile, bool lasso, PlayerId holder, string why = null)
         {
             if (host.runtimeUi == null || player.IsEmpty || !host.IsPlayerOnThisComputer(player)) return;
             string name = SaveCardName(card, "Ability");
@@ -995,7 +995,9 @@ namespace ConsoleCards.Presentation.Composition
                 && host.TryGetAuthoredCardDefinition(state.BaseState.DefinitionId, out CardDefinition definition)
                     ? host.FrontArt(definition)
                     : null;
-            string body = lasso
+            string body = why != null
+                ? $"{why} Their {name} saved {FormatPlayerName(player)}: they stay in. The {name} is used."
+                : lasso
                 ? $"The floor collapsed under {FormatPlayerName(player)}. {FormatPlayerShortName(holder)}'s {name} pulled them to "
                     + "their tile, so they stay in."
                 : $"The floor collapsed under {FormatPlayerName(player)}. Their {name} saved them: they stay in, standing on the "

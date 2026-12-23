@@ -105,13 +105,22 @@ namespace ConsoleCards.Presentation.Composition
                         host.matchState,
                         new TrapFloorLaunchTrapCommand(command.Context, command.FloorCardId)));
                 case TrapFloorTurnStepKind.ApplyTrap:
-                    return host.trapFloorAbilityResolutionService == null || host.trapFloorTurnService == null
-                        ? TrapFloorTurnStepResult.NotRun
-                        : TrapFloorTurnStepResult.OfTurn(host.trapFloorAbilityResolutionService.ResolveSupportedTrap(
+                    if (host.trapFloorAbilityResolutionService == null || host.trapFloorTurnService == null) return TrapFloorTurnStepResult.NotRun;
+                    // Owner, 2026-12-23: through this table's save card, so Insurance keeps a player off a Fall Trap here too.
+                    TrapFloorEffectExecutor executor = EffectExecutor();
+                    host.trapFloorAbilityResolutionService.FallSaver = p => executor.SaveCardOf(host.matchState, p, false);
+                    try
+                    {
+                        return TrapFloorTurnStepResult.OfTurn(host.trapFloorAbilityResolutionService.ResolveSupportedTrap(
                             host.matchState,
                             command.Context,
                             command.FloorCardId,
                             host.trapFloorTurnService));
+                    }
+                    finally
+                    {
+                        host.trapFloorAbilityResolutionService.FallSaver = null;
+                    }
                 case TrapFloorTurnStepKind.Advance:
                     return host.trapFloorTurnService == null
                         ? TrapFloorTurnStepResult.NotRun

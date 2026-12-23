@@ -409,7 +409,16 @@ namespace ConsoleCards.Games.TrapFloor
             if (!abilityState.TryGetTrap(command.FloorCardId, out TrapFloorTrapResolutionRecord trap)
                 || trap.Content.IsLaunchTrap)
                 return TrapFloorTurnAdvanceResult.Failure(TrapFloorTurnAdvanceError.ActorIsNotActivePlayer);
-            return ability.ResolveSupportedTrap(match, command.Context, command.FloorCardId, turnService);
+            // Owner, 2026-12-23: Insurance also keeps a player a Fall Trap would drop through the floor.
+            ability.FallSaver = player => SaveCardOf(match, player, false);
+            try
+            {
+                return ability.ResolveSupportedTrap(match, command.Context, command.FloorCardId, turnService);
+            }
+            finally
+            {
+                ability.FallSaver = null;
+            }
         }
 
         public TrapFloorLaunchResult LaunchTrap(MatchState match, TrapFloorLaunchTrapCommand command)

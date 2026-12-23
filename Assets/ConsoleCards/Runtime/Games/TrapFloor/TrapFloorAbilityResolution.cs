@@ -1781,6 +1781,22 @@ namespace ConsoleCards.Games.TrapFloor
 
             if (trap.Content.TrapEffect == TrapFloorTrapEffectCategory.EliminateForCurrentRound)
             {
+                // Owner, 2026-12-23: a Fall Trap makes the tile collapse under the player, so Insurance saves them from it
+                // too: the Trap is stopped, the player stays on the tile and the Insurance is spent.
+                TabletopObjectId saver = FallSaver != null ? FallSaver(trap.AffectedPlayerId) : TabletopObjectId.Empty;
+                if (!saver.IsEmpty)
+                {
+                    trap.SetDisposition(TrapFloorTrapResolutionDisposition.Shielded);
+                    state.RecordAbilityActivation(saver, trap.AffectedPlayerId, turnState.CurrentRound);
+                    state.MarkSpentSaveCard(saver);
+                    long savedRevision = matchState.AdvanceRevision(
+                        context.Id,
+                        context.RequestedByPlayerId,
+                        AuthoritativeActionKind.Unspecified);
+                    activityFeed.RecordAbilityActivity(savedRevision, trap.AffectedPlayerId, TrapFloorActivityKind.SavedFromFall);
+                    return TrapFloorTurnAdvanceResult.Accepted(savedRevision, 0);
+                }
+
                 trap.SetDisposition(TrapFloorTrapResolutionDisposition.Resolved);
                 TrapFloorTurnAdvanceResult elimination = turnService.MarkPlayerEliminatedForCurrentRound(
                     matchState,

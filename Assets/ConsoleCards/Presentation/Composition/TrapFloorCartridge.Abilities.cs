@@ -53,7 +53,8 @@ namespace ConsoleCards.Presentation.Composition
         private static bool IsReaction(TrapFloorAbilityEffect effect) =>
             effect == TrapFloorAbilityEffect.Check
             || effect == TrapFloorAbilityEffect.Dodge
-            || effect == TrapFloorAbilityEffect.Shield;
+            || effect == TrapFloorAbilityEffect.Shield
+            || effect == TrapFloorAbilityEffect.Insurance; // owner, 2026-12-23: offered on a waiting Fall Trap
 
         // ---------- Can it work now? ----------
 
@@ -67,8 +68,21 @@ namespace ConsoleCards.Presentation.Composition
             // Step 5: Insurance acts by itself; a Lasso is a teammate's, on the turn player's waiting Trap.
             if (effect == TrapFloorAbilityEffect.Insurance)
             {
-                what = "Insurance is used by itself: when you would fall onto a collapsed tile (your tile collapses, or a "
-                    + "Spring or Crane drops you onto a hole), you are saved and it is discarded.";
+                // Owner, 2026-12-23: a Fall Trap makes the tile collapse, so Insurance saves the player from it too.
+                if (host.trapFloorTurnState != null
+                    && host.trapFloorTurnState.Phase == TrapFloorTurnPhase.PlayerTurn
+                    && host.trapFloorTurnState.ActivePlayerId == player
+                    && host.trapFloorAbilityResolutionState != null
+                    && !host.trapFloorAbilityResolutionState.IsSpentSaveCard(cardId)
+                    && TryGetWaitingFallTrap(player, out TrapFloorTrapResolutionRecord fall))
+                {
+                    what = $"{fall.Content.DisplayName} would drop you through the floor. Insurance saves you: you stay on the "
+                        + "tile and the Insurance is used.";
+                    return true;
+                }
+
+                what = "Insurance is used by itself: when you would fall (a Fall Trap, your tile collapses, or a Spring or "
+                    + "Crane drops you onto a hole), you are saved and it is discarded.";
                 return false;
             }
 
@@ -154,6 +168,13 @@ namespace ConsoleCards.Presentation.Composition
             }
 
             return true;
+        }
+
+        // The newest Fall Trap waiting for this player (owner, 2026-12-23: Insurance saves from it).
+        private bool TryGetWaitingFallTrap(PlayerId player, out TrapFloorTrapResolutionRecord trap)
+        {
+            return TryGetWaitingTrap(player, true, out trap)
+                && trap.Content.TrapEffect == TrapFloorTrapEffectCategory.EliminateForCurrentRound;
         }
 
         // The newest trap waiting for this player (with an effect the game applies, when asked).
@@ -271,7 +292,7 @@ namespace ConsoleCards.Presentation.Composition
 
             if (options.Count == 0)
             {
-                host.ShowMessage("You hold no Reaction (Check, Dodge, Shield) right now.");
+                host.ShowMessage("You hold no Reaction (Check, Dodge, Shield, Insurance) right now.");
                 return;
             }
 
@@ -280,7 +301,7 @@ namespace ConsoleCards.Presentation.Composition
             ShowSelectionFor(player, new FocusedCardSelectionModel(
                 $"{trapName.ToUpperInvariant()} IS WAITING",
                 $"If it applies: {effectText} Pick a Reaction to stop it: Check makes it harmless, Dodge steps you "
-                    + "off it, Shield blocks what it does.",
+                    + "off it, Shield blocks what it does, Insurance saves you from a Fall Trap.",
                 PlayAssist.Level == PlayAssistLevel.Full
                     ? "Or let it happen: End Turn applies it."
                     : "Or let it happen: choose Apply (its popup, the turn menu or the tile's menu).",
@@ -379,6 +400,15 @@ namespace ConsoleCards.Presentation.Composition
         // The player chose to use this card: it is used now (owning it is enough; buying was the payment).
         private void BeginAbilityUse(TabletopObjectId cardId, CardDefinition definition)
         {
+            // Owner, 2026-12-23: Insurance on a waiting Fall Trap applies the Trap now, and the rules save the player with it.
+            if (TrapFloorAbilityResolutionService.ResolveEffect(definition.EffectMetadata) == TrapFloorAbilityEffect.Insurance
+                && host.trapFloorTurnState != null
+                && TryGetWaitingFallTrap(host.trapFloorTurnState.ActivePlayerId, out TrapFloorTrapResolutionRecord fall))
+            {
+                ResolveTrapFloorTrap(fall.FloorCardId);
+                return;
+            }
+
             UseAbilityCard(cardId, definition);
         }
 

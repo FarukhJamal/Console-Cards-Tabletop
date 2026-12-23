@@ -2614,11 +2614,18 @@ namespace ConsoleCards.Presentation.Composition
                 }
 
                 // R4 (doc 78): a command of the table's stream (the same service call, on every computer).
+                TabletopObjectId fallSaver = FallTrapSaver(trap.Content, player); // owner, 2026-12-23
                 TrapFloorTurnAdvanceResult applied = TurnStep(TrapFloorTurnStepKind.ApplyTrap, player, player, trap.FloorCardId).Turn;
                 if (!applied.Succeeded)
                 {
                     host.ShowMessage($"End Turn: {trap.Content.DisplayName} could not be applied ({applied.Error}).");
                     return false;
+                }
+
+                if (SavedFromFallTrap(player, fallSaver, trap.FloorCardId, trap.Content))
+                {
+                    summary += $"{trap.Content.DisplayName}: {FormatPlayerName(player).ToUpperInvariant()} saved by Insurance. ";
+                    continue;
                 }
 
                 summary += trap.Content.TrapEffect == TrapFloorTrapEffectCategory.EliminateForCurrentRound
@@ -3391,6 +3398,28 @@ namespace ConsoleCards.Presentation.Composition
             return description;
         }
 
+        // Owner, 2026-12-23: the Insurance that will keep this player off a Fall Trap (empty: none, or not a Fall Trap).
+        private TabletopObjectId FallTrapSaver(TrapFloorFloorContentDefinition content, PlayerId player) =>
+            content != null && content.TrapEffect == TrapFloorTrapEffectCategory.EliminateForCurrentRound
+                ? EffectExecutor().SaveCardOf(host.matchState, player, false)
+                : TabletopObjectId.Empty;
+
+        // After a Fall Trap was applied: the player is still in, so their Insurance saved them (said, popped up, discarded).
+        private bool SavedFromFallTrap(PlayerId player, TabletopObjectId saver, TabletopObjectId trapTile, TrapFloorFloorContentDefinition content)
+        {
+            if (saver.IsEmpty
+                || host.trapFloorTurnState == null
+                || host.trapFloorTurnState.GetPlayerState(player) == TrapFloorCurrentFloorPlayerState.EliminatedForCurrentRound)
+            {
+                return false;
+            }
+
+            AnnounceFallSaved(player, saver, $"{content.DisplayName} would drop them through the floor; they stay on the tile");
+            ShowSavedPopup(player, saver, trapTile, false, PlayerId.Empty,
+                $"{content.DisplayName} would have dropped {FormatPlayerName(player)} through the floor.");
+            return true;
+        }
+
         internal bool CanResolveTrapFloorTrap(TabletopObjectId floorCardId)
         {
             return host.trapFloorTurnState != null
@@ -3459,6 +3488,7 @@ namespace ConsoleCards.Presentation.Composition
             }
 
             PlayerId affectedPlayerId = host.trapFloorTurnState.ActivePlayerId;
+            TabletopObjectId fallSaver = FallTrapSaver(floorCard.Content, affectedPlayerId); // owner, 2026-12-23
             // AUTH-EFFECTS: a command the host replays against its own table (the effect is decided there too).
             TrapFloorApplyTrapCommand apply = new TrapFloorApplyTrapCommand(host.CreateCommandContext(affectedPlayerId), floorCardId);
             TrapFloorTurnAdvanceResult submitted = host.TableAuthority.Submit<TrapFloorApplyTrapCommand, TrapFloorTurnAdvanceResult>(apply);
@@ -3500,7 +3530,7 @@ namespace ConsoleCards.Presentation.Composition
                     $"{FormatPlayerShortName(affectedPlayerId)} will be STICKY "
                     + $"during Round {host.trapFloorTurnState.CurrentRound + 1}.");
             }
-            else
+            else if (!SavedFromFallTrap(affectedPlayerId, fallSaver, floorCardId, floorCard.Content))
             {
                 host.ShowMessage($"{FormatPlayerName(affectedPlayerId).ToUpperInvariant()} ELIMINATED");
             }
