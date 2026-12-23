@@ -31,5 +31,17 @@ namespace ConsoleCards.Presentation.Composition
         {
             if (label != null && label.GetComponent<UprightForViewer>() == null) label.gameObject.AddComponent<UprightForViewer>();
         }
+
+        /// <summary>
+        /// Owner, 2026-12-23: a label that keeps its own place on the table again (it no longer turns with the camera).
+        /// Stops at once, so it never turns in the frame it is made.
+        /// </summary>
+        internal static void Release(Component label)
+        {
+            UprightForViewer upright = label != null ? label.GetComponent<UprightForViewer>() : null;
+            if (upright == null) return;
+            upright.enabled = false;
+            Destroy(upright);
+        }
     }
 }

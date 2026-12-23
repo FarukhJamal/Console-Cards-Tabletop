@@ -1233,6 +1233,17 @@ namespace ConsoleCards.Presentation.Composition
         // Two-word names go on two lines so the bigger words stay about a card wide (STARTING ABILITIES).
         private static string StackedPileLabel(string name) => name.Length > 9 ? name.Replace(' ', '\n') : name;
 
+        // Owner, 2026-12-23: only the AVATARS pile's label turns to read upright from the camera; the other named piles
+        // (CONSOLE CARDS, ABILITIES, ABILITY DISCARD…) keep their place on the table, as they were.
+        private static bool PileLabelFacesCamera(string pileName) =>
+            string.Equals(pileName, "AVATARS", System.StringComparison.OrdinalIgnoreCase);
+
+        private static void SetPileLabelFacing(TextMesh label, string pileName)
+        {
+            if (PileLabelFacesCamera(pileName)) UprightForViewer.Keep(label);
+            else UprightForViewer.Release(label);
+        }
+
         private Transform ProjectToolboxDeck(ContainerId containerId)
         {
             string pileName = ResolveTemplatePileName(containerId); // D1: a game's deck says what it is
@@ -1244,10 +1255,7 @@ namespace ConsoleCards.Presentation.Composition
             if (pileName != null && instance.Visual != null && instance.Visual.Label != null)
             {
                 instance.Visual.Label.text = StackedPileLabel(pileName);
-                if (instance.Visual.Label.GetComponent<UprightForViewer>() == null)
-                {
-                    instance.Visual.Label.gameObject.AddComponent<UprightForViewer>(); // QA Q12
-                }
+                SetPileLabelFacing(instance.Visual.Label, pileName); // QA Q12; owner 2026-12-23: AVATARS only
 
                 instance.Visual.Label.characterSize = NamedPileLabelSize; // D1 (QA): readable from the seat
             }
@@ -1315,7 +1323,7 @@ namespace ConsoleCards.Presentation.Composition
             if (pileName != null)
             {
                 visual.Label.text = StackedPileLabel(pileName);
-                if (visual.Label.GetComponent<UprightForViewer>() == null) visual.Label.gameObject.AddComponent<UprightForViewer>(); // QA Q12
+                SetPileLabelFacing(visual.Label, pileName); // QA Q12; owner 2026-12-23: AVATARS only
                 visual.Label.characterSize = NamedPileLabelSize; // D1 (QA): readable from the seat
             }
             visual.ClearFeedback();
