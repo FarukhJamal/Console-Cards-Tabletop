@@ -157,6 +157,50 @@ namespace ConsoleCards.Games.TrapFloor
         public bool IsLasso => !LassoPlayerId.IsEmpty;
     }
 
+    /// <summary>
+    /// Owner, 2026-12-23 ("it should ask the player"): Full asks before a card saves a player from a fall. Ask and Clear are
+    /// the rules computer's (the host's); Decline is the answerer's own (the player, or the teammate with the Lasso);
+    /// Offer is a teammate telling every computer that their Lasso could pull the turn player off a waiting Trap.
+    /// </summary>
+    public enum TrapFloorFallChoiceKind
+    {
+        Ask = 0,
+        Decline = 1,
+        Clear = 2,
+        Offer = 3,
+    }
+
+    public sealed class TrapFloorFallChoiceCommand : ITabletopCommand
+    {
+        public TrapFloorFallChoiceCommand(
+            CommandContext context,
+            TrapFloorFallChoiceKind kind,
+            PlayerId playerId,
+            TabletopObjectId floorCardId,
+            TabletopObjectId cardInstanceId,
+            PlayerId lassoPlayerId,
+            bool isCollapse)
+        {
+            Context = context;
+            Kind = kind;
+            PlayerId = playerId;
+            FloorCardId = floorCardId;
+            CardInstanceId = cardInstanceId;
+            LassoPlayerId = lassoPlayerId;
+            IsCollapse = isCollapse;
+        }
+
+        public CommandContext Context { get; }
+        public TrapFloorFallChoiceKind Kind { get; }
+        public PlayerId PlayerId { get; }
+        public TabletopObjectId FloorCardId { get; }
+        public TabletopObjectId CardInstanceId { get; }
+        public PlayerId LassoPlayerId { get; }
+        public bool IsCollapse { get; }
+        public bool IsLasso => !LassoPlayerId.IsEmpty;
+        public PlayerId Answerer => LassoPlayerId.IsEmpty ? PlayerId : LassoPlayerId;
+    }
+
     /// <summary>A guided move (Dodge, Rush, Spring, Crane) reached a lit tile: the guidance ends.</summary>
     public sealed class TrapFloorClearGuidanceCommand : ITabletopCommand
     {
@@ -409,8 +453,8 @@ namespace ConsoleCards.Games.TrapFloor
             if (!abilityState.TryGetTrap(command.FloorCardId, out TrapFloorTrapResolutionRecord trap)
                 || trap.Content.IsLaunchTrap)
                 return TrapFloorTurnAdvanceResult.Failure(TrapFloorTurnAdvanceError.ActorIsNotActivePlayer);
-            // Owner, 2026-12-23: Insurance also keeps a player a Fall Trap would drop through the floor.
-            ability.FallSaver = player => SaveCardOf(match, player, false);
+            // Owner, 2026-12-23: Insurance also keeps a player a Fall Trap would drop through the floor (unless declined).
+            ability.FallSaver = player => UndeclinedSaveCard(match, player, command.FloorCardId);
             try
             {
                 return ability.ResolveSupportedTrap(match, command.Context, command.FloorCardId, turnService);
@@ -426,7 +470,7 @@ namespace ConsoleCards.Games.TrapFloor
             if (!Ready || match == null || command == null) return TrapFloorLaunchResult.Failure(TrapFloorLaunchError.Unavailable);
             // Step 5 (owner, 2026-11-17): Insurance keeps a player a Spring or Crane drops onto a hole (this table's cards).
             // SHIELD-ALL (owner, 2026-11-26): Shield saves no one from a fall; only Insurance does.
-            ability.FallSaver = player => SaveCardOf(match, player, false);
+            ability.FallSaver = player => UndeclinedSaveCard(match, player, command.FloorCardId);
             try
             {
                 return ability.ResolveLaunchTrap(match, command.Context, command.FloorCardId, turnService);
@@ -445,6 +489,66 @@ namespace ConsoleCards.Games.TrapFloor
             template == null || definitionOf == null || turn == null
                 ? TabletopObjectId.Empty
                 : TrapFloorAbilityRules.FindSaveCard(match, template, abilityState, definitionOf, player, turn.CurrentRound, collapse);
+
+        /// <summary>
+        /// The Insurance that keeps <paramref name="player"/> from the fall a Trap on <paramref name="trapFloorCardId"/>
+        /// would cause, unless they declined it for that Trap (owner, 2026-12-23: "Don't use will not use it").
+        /// </summary>
+        public TabletopObjectId UndeclinedSaveCard(MatchState match, PlayerId player, TabletopObjectId trapFloorCardId)
+        {
+            TabletopObjectId card = SaveCardOf(match, player, false);
+            return !card.IsEmpty && abilityState != null && abilityState.IsFallSaveDeclined(player, trapFloorCardId, card)
+                ? TabletopObjectId.Empty
+                : card;
+        }
+
+        /// <summary>Owner, 2026-12-23: Full's ask before a fall save, its answer, and its end (every table checks it).</summary>
+        public TrapFloorEffectResult FallChoice(MatchState match, TrapFloorFallChoiceCommand command)
+        {
+            if (!Ready || match == null || command == null || evidence == null || template == null
+                || command.PlayerId.IsEmpty || command.Context.MatchId != match.Id)
+                return TrapFloorEffectResult.Failure(TrapFloorEffectError.Unavailable);
+            switch (command.Kind)
+            {
+                case TrapFloorFallChoiceKind.Ask:
+                    if (command.CardInstanceId.IsEmpty
+                        || (command.IsLasso
+                            ? LassoSaverOf(match, command.PlayerId, command.LassoPlayerId)
+                            : SaveCardOf(match, command.PlayerId)) != command.CardInstanceId)
+                        return TrapFloorEffectResult.Failure(TrapFloorEffectError.NoReasonOnThisTable);
+                    if (!evidence.StandsOnHoleOrOffFloor(command.PlayerId) || !evidence.StandsOnFloorCard(command.PlayerId, command.FloorCardId))
+                        return TrapFloorEffectResult.Failure(TrapFloorEffectError.NotOnThatTile);
+                    abilityState.AskFallSave(new TrapFloorFallChoice(
+                        command.PlayerId, command.FloorCardId, command.CardInstanceId, command.LassoPlayerId, true, false));
+                    break;
+                case TrapFloorFallChoiceKind.Offer:
+                    if (!command.IsLasso
+                        || command.Context.RequestedByPlayerId != command.LassoPlayerId
+                        || command.CardInstanceId.IsEmpty
+                        || !TrapFloorAbilityRules.AreTeammates(match, template, command.PlayerId, command.LassoPlayerId))
+                        return TrapFloorEffectResult.Failure(TrapFloorEffectError.Rejected);
+                    abilityState.AskFallSave(new TrapFloorFallChoice(
+                        command.PlayerId, command.FloorCardId, command.CardInstanceId, command.LassoPlayerId, false, false));
+                    break;
+                case TrapFloorFallChoiceKind.Decline:
+                    if (command.Context.RequestedByPlayerId != command.Answerer || command.CardInstanceId.IsEmpty)
+                        return TrapFloorEffectResult.Failure(TrapFloorEffectError.Rejected);
+                    abilityState.DeclineFallSave(new TrapFloorFallChoice(
+                        command.PlayerId, command.FloorCardId, command.CardInstanceId, command.LassoPlayerId, command.IsCollapse, true));
+                    break;
+                case TrapFloorFallChoiceKind.Clear:
+                    abilityState.ClearFallChoices(command.PlayerId);
+                    break;
+                default:
+                    return TrapFloorEffectResult.Failure(TrapFloorEffectError.Unavailable);
+            }
+
+            return TrapFloorEffectResult.Accepted(match.AdvanceRevision(
+                command.Context.Id,
+                command.Context.RequestedByPlayerId,
+                AuthoritativeActionKind.Unspecified,
+                AuthoritativeActionRecordMode.None));
+        }
 
         /// <summary>
         /// Step 5 (owner, 2026-11-17): the Lasso of <paramref name="holder"/> that can pull their teammate
@@ -482,10 +586,11 @@ namespace ConsoleCards.Games.TrapFloor
             if (command.IsLasso
                 && (command.TargetFloorCardId.IsEmpty || !evidence.StandsOnFloorCard(command.LassoPlayerId, command.TargetFloorCardId)))
                 return TrapFloorEffectResult.Failure(TrapFloorEffectError.NotOnThatTile);
-            return ability.SaveFromCollapse(
-                    match, command.Context, command.PlayerId, command.HoleFloorCardId, command.CardInstanceId, command.LassoPlayerId)
-                ? TrapFloorEffectResult.Accepted(match.Revision)
-                : TrapFloorEffectResult.Failure(TrapFloorEffectError.Rejected);
+            if (!ability.SaveFromCollapse(
+                    match, command.Context, command.PlayerId, command.HoleFloorCardId, command.CardInstanceId, command.LassoPlayerId))
+                return TrapFloorEffectResult.Failure(TrapFloorEffectError.Rejected);
+            abilityState.ClearFallChoices(command.PlayerId); // owner, 2026-12-23: an ask for this fall is answered
+            return TrapFloorEffectResult.Accepted(match.Revision);
         }
 
         public TrapFloorBlindDirectionRollResult RollBlindDirection(MatchState match, TrapFloorRollBlindDirectionCommand command)

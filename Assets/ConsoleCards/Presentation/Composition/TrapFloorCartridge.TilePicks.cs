@@ -843,6 +843,12 @@ namespace ConsoleCards.Presentation.Composition
         // A Trap of the turn player waits: say so to a teammate on this computer who could Lasso them.
         internal void HintLasso(TabletopObjectId trapTileId)
         {
+            if (host.Replicated.Replaying)
+            {
+                pendingLassoHint = trapTileId; // its offer is a command: sent after the replay (TickFallAsks)
+                return;
+            }
+
             List<PlayerId> users = new List<PlayerId>(2);
             List<TabletopObjectId> cards = new List<TabletopObjectId>(2);
             List<CardDefinition> definitions = new List<CardDefinition>(2);
@@ -850,8 +856,19 @@ namespace ConsoleCards.Presentation.Composition
             if (users.Count == 0
                 || host.trapFloorAbilityResolutionState == null
                 || !host.trapFloorAbilityResolutionState.TryGetTrap(trapTileId, out TrapFloorTrapResolutionRecord trap)
-                || !trap.IsPending)
+                || !trap.IsPending
+                || host.trapFloorAbilityResolutionState.IsFallSaveDeclined(trap.AffectedPlayerId, trapTileId, cards[0]))
             {
+                return;
+            }
+
+            // Owner, 2026-12-23: every computer is told this teammate's Lasso could save the turn player (their hand is
+            // secret there), and Full asks the teammate on their own screen (Use / Not now). The turn player's own screen
+            // asks before its Trap popup (AskLassoBeforeTrapPopup).
+            if (!PlayAssist.IsFree) OfferLasso(trap, users[0], cards[0]);
+            if (PlayAssist.Level == PlayAssistLevel.Full)
+            {
+                if (!host.IsPlayerOnThisComputer(trap.AffectedPlayerId)) ShowLassoQuestion(trap, users[0], cards[0], definitions[0], null);
                 return;
             }
 
@@ -870,9 +887,114 @@ namespace ConsoleCards.Presentation.Composition
             List<TabletopObjectId> cards = new List<TabletopObjectId>(2);
             List<CardDefinition> definitions = new List<CardDefinition>(2);
             CollectUsableLassos(users, cards, definitions, true);
-            if (users.Count == 0) return string.Empty;
-            return $"Your teammate {FormatPlayerShortName(users[0])} holds a LASSO and can pull you off this Trap to their tile. "
+            PlayerId holder = PlayerId.Empty;
+            for (int i = 0; i < users.Count && holder.IsEmpty; i++)
+            {
+                // A teammate who said "Not now" to this Trap is not waited for (owner's test, 2026-12-23).
+                if (TryGetWaitingTrap(active, false, out TrapFloorTrapResolutionRecord waiting)
+                    && host.trapFloorAbilityResolutionState.IsFallSaveDeclined(active, waiting.FloorCardId, cards[i]))
+                    continue;
+                holder = users[i];
+            }
+
+            if (holder.IsEmpty) holder = LassoOfferedBy(active);
+            if (holder.IsEmpty) return string.Empty;
+            return $"Your teammate {FormatPlayerShortName(holder)} holds a LASSO and can pull you off this Trap to their tile. "
                 + "Give them a moment before you Apply.\n\n";
+        }
+
+        // A teammate on another computer told every computer their Lasso could save this player from the waiting Trap
+        // (and has not said no); empty: none.
+        private PlayerId LassoOfferedBy(PlayerId active)
+        {
+            if (host.trapFloorAbilityResolutionState == null || !TryGetWaitingTrap(active, false, out TrapFloorTrapResolutionRecord trap))
+                return PlayerId.Empty;
+            IReadOnlyList<TrapFloorFallChoice> choices = host.trapFloorAbilityResolutionState.FallChoices;
+            for (int i = 0; i < choices.Count; i++)
+            {
+                TrapFloorFallChoice offer = choices[i];
+                if (!offer.Declined && !offer.IsCollapse && offer.IsLasso && offer.PlayerId == active && offer.FloorCardId == trap.FloorCardId)
+                    return offer.LassoPlayerId;
+            }
+
+            return PlayerId.Empty;
+        }
+
+        // Once per Trap and Lasso: the offer goes to every computer (rules state).
+        private void OfferLasso(TrapFloorTrapResolutionRecord trap, PlayerId holder, TabletopObjectId lasso)
+        {
+            if (host.Replicated.Replaying) return; // never a command inside another's replay
+            IReadOnlyList<TrapFloorFallChoice> choices = host.trapFloorAbilityResolutionState.FallChoices;
+            for (int i = 0; i < choices.Count; i++)
+            {
+                if (choices[i].PlayerId == trap.AffectedPlayerId && choices[i].FloorCardId == trap.FloorCardId && choices[i].CardInstanceId == lasso)
+                    return;
+            }
+
+            host.TableAuthority.Submit<TrapFloorFallChoiceCommand, TrapFloorEffectResult>(new TrapFloorFallChoiceCommand(
+                host.CreateCommandContext(holder), TrapFloorFallChoiceKind.Offer, trap.AffectedPlayerId, trap.FloorCardId, lasso, holder, false));
+        }
+
+        // USE LASSO? on the teammate's own screen: Use pulls the turn player off the Trap; Not now leaves it waiting.
+        private void ShowLassoQuestion(
+            TrapFloorTrapResolutionRecord trap, PlayerId holder, TabletopObjectId lasso, CardDefinition definition, Action afterNotNow)
+        {
+            if (host.runtimeUi == null) return;
+            PlayerId active = trap.AffectedPlayerId;
+            TabletopObjectId trapId = trap.FloorCardId;
+            string where = TryGetTrapFloorPlayerSetup(holder, out TrapFloorPlayerSetupDefinition setup)
+                && TryReadPawnTile(setup.PawnId, out TrapFloorCoordinate tile)
+                    ? $" {tile}"
+                    : string.Empty;
+            ShowFallQuestion(trapId, lasso, holder, definition.DisplayName, $"Save {FormatPlayerShortName(active)}",
+                $"Your teammate {FormatPlayerName(active)} landed on {trap.Content.DisplayName}: {TrapEffectText(trap.Content.TrapEffect)} "
+                    + $"Your {definition.DisplayName} pulls them off it to your tile{where}, and the Trap does not apply to them.\n\n"
+                    + $"{FormatPlayerName(holder)}: Use pulls {FormatPlayerShortName(active)} off the {trap.Content.DisplayName} to your "
+                    + $"tile{where} (the {definition.DisplayName} is used). Not now: the Trap waits for {FormatPlayerShortName(active)}.",
+                () =>
+                {
+                    CloseFocusedSearchReveal();
+                    BeginAbilityUse(lasso, definition);
+                },
+                () =>
+                {
+                    CloseFocusedSearchReveal();
+                    host.TableAuthority.Submit<TrapFloorFallChoiceCommand, TrapFloorEffectResult>(new TrapFloorFallChoiceCommand(
+                        host.CreateCommandContext(holder), TrapFloorFallChoiceKind.Decline, active, trapId, lasso, holder, false));
+                    afterNotNow?.Invoke();
+                },
+                "SAVE YOUR TEAMMATE?",
+                "Not now");
+        }
+
+        // The turn player and a teammate with a usable Lasso share this screen (hot-seat): Full asks the teammate first,
+        // and the Trap's own popup follows a "Not now" (a "Use" stops the Trap). False: nothing to ask.
+        private bool AskLassoBeforeTrapPopup(TrapFloorFloorCardState floor, Action showTrapPopup)
+        {
+            if (PlayAssist.Level != PlayAssistLevel.Full
+                || host.trapFloorAbilityResolutionState == null
+                || host.trapFloorTurnState == null
+                || !host.trapFloorAbilityResolutionState.TryGetTrap(floor.ObjectId, out TrapFloorTrapResolutionRecord trap)
+                || !trap.IsPending
+                || trap.AffectedPlayerId != host.trapFloorTurnState.ActivePlayerId
+                || !host.IsPlayerOnThisComputer(trap.AffectedPlayerId))
+            {
+                return false;
+            }
+
+            List<PlayerId> users = new List<PlayerId>(2);
+            List<TabletopObjectId> cards = new List<TabletopObjectId>(2);
+            List<CardDefinition> definitions = new List<CardDefinition>(2);
+            CollectUsableLassos(users, cards, definitions);
+            for (int i = 0; i < users.Count; i++)
+            {
+                if (host.trapFloorAbilityResolutionState.IsFallSaveDeclined(trap.AffectedPlayerId, trap.FloorCardId, cards[i])) continue;
+                OfferLasso(trap, users[i], cards[i]);
+                ShowLassoQuestion(trap, users[i], cards[i], definitions[i], showTrapPopup);
+                return true;
+            }
+
+            return false;
         }
 
         // The player who holds this card (hand, beside the Console, or a Console slot); empty: nobody.
@@ -1018,6 +1140,381 @@ namespace ConsoleCards.Presentation.Composition
             {
                 AlwaysAsk = true, // Free and Reminders too: a save the player did not see looks like a bug
             });
+        }
+
+        // ---------- Asked before a fall save (owner, 2026-12-23: Full asks; "Use will use it", "Don't use will not") ----------
+
+        private TrapFloorFallChoice shownFallAsk;
+        private bool fallAskShown;
+        private TrapFloorFallChoice announcedFallAsk;
+        private bool fallAskAnnounced;
+        private long fallFollowUpRefusedRevision = -1;
+        private TabletopObjectId launchAskTile; // the Spring or Crane whose drop onto a hole is asked about
+        private bool launchAskAnswered;
+        private int launchAskRound = -1;
+        private TabletopObjectId pendingLassoHint;
+
+        // Each frame (no allocation): the answerer's own screen shows the open ask, the other screens say whom the turn
+        // waits for, and the rules computer goes on after a "Don't use" (the next card that could save them, or the fall).
+        private void TickFallAsks()
+        {
+            TrapFloorAbilityResolutionState state = host.trapFloorAbilityResolutionState;
+            if (state == null || host.matchState == null || host.trapFloorTemplate == null || !host.ViewSync.Ready) return;
+            if (!pendingLassoHint.IsEmpty)
+            {
+                TabletopObjectId trapTile = pendingLassoHint;
+                pendingLassoHint = TabletopObjectId.Empty;
+                HintLasso(trapTile);
+            }
+
+            IReadOnlyList<TrapFloorFallChoice> choices = state.FallChoices;
+            if (choices.Count == 0)
+            {
+                fallAskShown = false;
+                fallAskAnnounced = false;
+                return;
+            }
+
+            if (MakesRuleSteps && FollowUpDeclinedFallSave(choices)) return;
+            for (int i = 0; i < choices.Count; i++)
+            {
+                TrapFloorFallChoice ask = choices[i];
+                if (ask.Declined || !ask.IsCollapse) continue;
+                if (host.IsPlayerOnThisComputer(ask.Answerer))
+                {
+                    if (fallAskShown && shownFallAsk.SameAs(ask)) return;
+                    shownFallAsk = ask;
+                    fallAskShown = true;
+                    ShowFallAskPopup(ask);
+                    return;
+                }
+
+                if (fallAskAnnounced && announcedFallAsk.SameAs(ask)) return;
+                announcedFallAsk = ask;
+                fallAskAnnounced = true;
+                string line = $"Waiting for {FormatPlayerName(ask.Answerer)}: does {SaveCardName(ask.CardInstanceId, "their card")} "
+                    + $"save {FormatPlayerName(ask.PlayerId)} from the fall?";
+                host.FeedbackLine(line, FeedbackSeverity.Info);
+                host.runtimeUi?.ShowFeedbackMessage(line, FeedbackSeverity.Warning);
+                return;
+            }
+        }
+
+        // The first card that could save the player from the fall into this hole and was not declined for it: their own
+        // Insurance, then a teammate's Lasso (seat order).
+        private bool NextFallSaveOption(PlayerId player, TabletopObjectId hole, out TabletopObjectId card, out PlayerId holder)
+        {
+            TrapFloorAbilityResolutionState state = host.trapFloorAbilityResolutionState;
+            TrapFloorEffectExecutor executor = EffectExecutor();
+            holder = PlayerId.Empty;
+            card = executor.SaveCardOf(host.matchState, player);
+            if (!card.IsEmpty && !state.IsFallSaveDeclined(player, hole, card)) return true;
+            for (int i = 0; i < host.trapFloorTemplate.Players.Count; i++)
+            {
+                TrapFloorPlayerSetupDefinition setup = host.trapFloorTemplate.Players[i];
+                if (!host.matchState.Seats.TryGetValue(setup.SeatId, out var seat)) continue;
+                card = executor.LassoSaverOf(host.matchState, player, seat.OccupantPlayerId);
+                if (card.IsEmpty
+                    || state.IsFallSaveDeclined(player, hole, card)
+                    || !TryReadPawnTile(setup.PawnId, out TrapFloorCoordinate holderTile)
+                    || !host.trapFloorTemplate.TryGetFloorCardId(holderTile, out _))
+                {
+                    continue;
+                }
+
+                holder = seat.OccupantPlayerId;
+                return true;
+            }
+
+            card = TabletopObjectId.Empty;
+            return false;
+        }
+
+        // The rules computer asks whether a card saves the player whose tile collapsed. False: no card could.
+        private bool TryAskFallSave(PlayerId player, TrapFloorCoordinate tile, PlayerId actor)
+        {
+            return host.trapFloorTemplate.TryGetFloorCardId(tile, out TabletopObjectId hole) && TryAskFallSave(player, hole, actor);
+        }
+
+        private bool TryAskFallSave(PlayerId player, TabletopObjectId hole, PlayerId actor)
+        {
+            if (!NextFallSaveOption(player, hole, out TabletopObjectId card, out PlayerId holder)) return false;
+            return host.TableAuthority.Submit<TrapFloorFallChoiceCommand, TrapFloorEffectResult>(new TrapFloorFallChoiceCommand(
+                LocalContextFor(actor), TrapFloorFallChoiceKind.Ask, player, hole, card, holder, true)).Succeeded;
+        }
+
+        // The rules computer, after a "Don't use": the next card is asked about, or the player falls. One step a frame.
+        private bool FollowUpDeclinedFallSave(IReadOnlyList<TrapFloorFallChoice> choices)
+        {
+            if (host.trapFloorTurnState == null || fallFollowUpRefusedRevision == host.matchState.Revision) return false;
+            for (int i = 0; i < choices.Count; i++)
+            {
+                TrapFloorFallChoice declined = choices[i];
+                if (!declined.Declined || !declined.IsCollapse || HasOpenCollapseAsk(choices, declined.PlayerId)) continue;
+                PlayerId player = declined.PlayerId;
+                bool stillThere = host.trapFloorTurnState.GetPlayerState(player) != TrapFloorCurrentFloorPlayerState.EliminatedForCurrentRound
+                    && !host.trapFloorTurnState.IsCurrentFloorFailed
+                    && HostSeesPawnOnTile(player, declined.FloorCardId);
+                if (stillThere && TryAskFallSave(player, declined.FloorCardId, player)) return true;
+                if (stillThere)
+                {
+                    TrapFloorTurnAdvanceResult knocked = SubmitElimination(player, TrapFloorEliminationReason.Fell, player);
+                    if (!knocked.Succeeded)
+                    {
+                        fallFollowUpRefusedRevision = host.matchState.Revision;
+                        UnityEngine.Debug.LogWarning($"[Collapse] {FormatPlayerName(player)} declined the save, but the fall was refused "
+                            + $"({knocked.Error}): the player stays in.", host);
+                        return false;
+                    }
+
+                    string line = $"{FormatPlayerName(player).ToUpperInvariant()} fell with the collapsing floor: ELIMINATED for this floor.";
+                    host.FeedbackLine(line, FeedbackSeverity.Loss); // a Loss line pops up by itself
+                }
+
+                host.TableAuthority.Submit<TrapFloorFallChoiceCommand, TrapFloorEffectResult>(new TrapFloorFallChoiceCommand(
+                    LocalContextFor(player), TrapFloorFallChoiceKind.Clear, player, declined.FloorCardId,
+                    TabletopObjectId.Empty, PlayerId.Empty, true));
+                RefreshTrapFloorStatusUi();
+                return true;
+            }
+
+            return false;
+        }
+
+        private static bool HasOpenCollapseAsk(IReadOnlyList<TrapFloorFallChoice> choices, PlayerId player)
+        {
+            for (int i = 0; i < choices.Count; i++)
+            {
+                if (!choices[i].Declined && choices[i].IsCollapse && choices[i].PlayerId == player) return true;
+            }
+
+            return false;
+        }
+
+        // Use / Don't use, on the answerer's own screen (hot-seat: named, as everyone sees it).
+        private void ShowFallAskPopup(TrapFloorFallChoice ask)
+        {
+            if (host.runtimeUi == null) return;
+            string name = SaveCardName(ask.CardInstanceId, ask.IsLasso ? "Lasso" : "Insurance");
+            string tile = host.trapFloorTemplate.TryGetFloorCardState(host.matchState, ask.FloorCardId, out TrapFloorFloorCardState hole)
+                ? $" at {hole.Coordinate}"
+                : string.Empty;
+            string falling = FormatPlayerName(ask.PlayerId);
+            // The chip beside the tile shows the second paragraph only: it names who answers and what each button does.
+            string answerer = FormatPlayerName(ask.Answerer);
+            string body = ask.IsLasso
+                ? $"The floor collapsed under your teammate {falling}{tile}. Your {name} pulls them to your tile, so they stay in.\n\n"
+                    + $"{answerer}: Use pulls {falling} to your tile (the {name} is used). Don't use: {falling} falls and is out for this floor."
+                : $"The floor collapsed under {falling}{tile}. Your {name} saves you: you stay in, standing on the hole, and step "
+                    + $"off it on your next turn.\n\n{answerer}: Use keeps you in (the {name} is used). Don't use: you fall and are "
+                    + "out for this floor.";
+            ShowFallQuestion(ask.FloorCardId, ask.CardInstanceId, ask.Answerer, name,
+                ask.IsLasso ? $"Save {FormatPlayerShortName(ask.PlayerId)}" : "Save yourself", body,
+                () => AnswerFallAsk(ask, true), () => AnswerFallAsk(ask, false));
+        }
+
+        private void ShowFallQuestion(
+            TabletopObjectId tile,
+            TabletopObjectId card,
+            PlayerId answerer,
+            string name,
+            string subtitle,
+            string body,
+            Action use,
+            Action dontUse,
+            string question = "SAVE FROM THE FALL?",
+            string noLabel = "Don't use")
+        {
+            UnityEngine.Texture front = host.matchState.Cards.TryGetValue(card, out CardInstanceState state)
+                && host.TryGetAuthoredCardDefinition(state.BaseState.DefinitionId, out CardDefinition definition)
+                    ? host.FrontArt(definition)
+                    : null;
+            host.runtimeUi.ShowFocusedCardReveal(new FocusedCardRevealModel(
+                tile.IsEmpty ? card : tile,
+                host.CurrentBoardCardBack(),
+                front,
+                $"{FormatPlayerName(answerer).ToUpperInvariant()}: {question}",
+                $"USE {name.ToUpperInvariant()}?",
+                name,
+                subtitle,
+                body,
+                "Use",
+                use,
+                noLabel,
+                dontUse)
+            {
+                AlwaysAsk = true,
+            });
+        }
+
+        private void AnswerFallAsk(TrapFloorFallChoice ask, bool use)
+        {
+            CloseFocusedSearchReveal();
+            if (host.trapFloorAbilityResolutionState == null || !IsOpenFallAsk(ask)) return;
+            CommandContext context = host.CreateCommandContext(ask.Answerer);
+            if (!use)
+            {
+                host.TableAuthority.Submit<TrapFloorFallChoiceCommand, TrapFloorEffectResult>(new TrapFloorFallChoiceCommand(
+                    context, TrapFloorFallChoiceKind.Decline, ask.PlayerId, ask.FloorCardId, ask.CardInstanceId, ask.LassoPlayerId, true));
+                return;
+            }
+
+            TabletopObjectId target = TabletopObjectId.Empty;
+            if (ask.IsLasso
+                && (!TryGetTrapFloorPlayerSetup(ask.LassoPlayerId, out TrapFloorPlayerSetupDefinition setup)
+                    || !TryReadPawnTile(setup.PawnId, out TrapFloorCoordinate holderTile)
+                    || !host.trapFloorTemplate.TryGetFloorCardId(holderTile, out target)))
+            {
+                host.ShowMessage("The Lasso needs your pawn on a floor tile.");
+                fallAskShown = false;
+                return;
+            }
+
+            TrapFloorSaveFromFallCommand save = ask.IsLasso
+                ? new TrapFloorSaveFromFallCommand(context, ask.PlayerId, ask.FloorCardId, ask.CardInstanceId, ask.LassoPlayerId, target)
+                : new TrapFloorSaveFromFallCommand(context, ask.PlayerId, ask.FloorCardId, ask.CardInstanceId);
+            TrapFloorEffectResult saved = host.TableAuthority.Submit<TrapFloorSaveFromFallCommand, TrapFloorEffectResult>(save);
+            if (SentToHost) return; // the host saves them; OnFallSaved says so here when it comes back
+            if (!saved.Succeeded)
+            {
+                host.ShowMessage($"{SaveCardName(ask.CardInstanceId, "The card")} could not be used ({saved.Error}).");
+                return;
+            }
+
+            AnnounceFallSaved(ask.PlayerId, ask.CardInstanceId, ask.IsLasso
+                ? $"{FormatPlayerShortName(ask.LassoPlayerId)} pulls them off the collapsing tile to their own tile"
+                : "the floor collapsed under them; they stay on the hole and step off next turn");
+            ShowSavedPopup(ask.PlayerId, ask.CardInstanceId, ask.IsLasso ? target : ask.FloorCardId, ask.IsLasso, ask.LassoPlayerId);
+            if (ask.IsLasso) PullToLassoTile(ask.PlayerId, target);
+        }
+
+        private bool IsOpenFallAsk(TrapFloorFallChoice ask)
+        {
+            IReadOnlyList<TrapFloorFallChoice> choices = host.trapFloorAbilityResolutionState.FallChoices;
+            for (int i = 0; i < choices.Count; i++)
+            {
+                if (choices[i].SameAs(ask)) return true;
+            }
+
+            return false;
+        }
+
+        // An ask, answer or Lasso offer made on another computer: this screen says what it means for its players.
+        private void OnFallChoice(TrapFloorFallChoiceCommand command, TrapFloorEffectResult result)
+        {
+            if (!result.Succeeded || !host.ViewSync.Ready) return;
+            RefreshTrapFloorStatusUi();
+            if (!ReplayedFromElsewhere || command.IsCollapse || !command.IsLasso) return;
+            // A teammate's Lasso on the turn player's waiting Trap (change 3): the turn player's screen is told.
+            if (!host.IsPlayerOnThisComputer(command.PlayerId) || !IsTrapFloorTrapPending(command.FloorCardId)) return;
+            string line = command.Kind == TrapFloorFallChoiceKind.Offer
+                ? $"LASSO — your teammate {FormatPlayerShortName(command.LassoPlayerId)} can pull {FormatPlayerShortName(command.PlayerId)} "
+                    + "off this Trap to their tile: wait for their answer before you Apply."
+                : command.Kind == TrapFloorFallChoiceKind.Decline
+                ? $"{FormatPlayerShortName(command.LassoPlayerId)} chose not to use their Lasso: the Trap waits for you."
+                : null;
+            if (line == null) return;
+            host.FeedbackLine(line, FeedbackSeverity.Info);
+            host.runtimeUi?.ShowFeedbackMessage(line, FeedbackSeverity.Warning);
+        }
+
+        // Full, before a Spring or Crane drops the player onto a hole while they hold Insurance: Use (it saves them) or
+        // Don't use (they fall). True while the question waits.
+        private bool AskBeforeLaunchFall(TabletopObjectId trapId, TrapFloorFloorContentDefinition content, PlayerId player)
+        {
+            int round = host.trapFloorTurnState != null ? host.trapFloorTurnState.CurrentRound : -1;
+            if (launchAskTile == trapId && launchAskRound == round)
+            {
+                if (!launchAskAnswered) return true;
+                launchAskTile = TabletopObjectId.Empty; // answered: this launch goes on
+                return false;
+            }
+
+            if (!LaunchDropsOntoHole(trapId, content, out TrapFloorCoordinate at)) return false;
+            TabletopObjectId card = EffectExecutor().UndeclinedSaveCard(host.matchState, player, trapId);
+            if (card.IsEmpty || host.runtimeUi == null) return false;
+            launchAskTile = trapId;
+            launchAskRound = round;
+            launchAskAnswered = false;
+            string name = SaveCardName(card, "Insurance");
+            ShowFallQuestion(trapId, card, player, name, "Save yourself",
+                $"The {content.DisplayName} drops {FormatPlayerName(player)} onto the hole at {at}. Your {name} saves you: you stay "
+                    + $"where you are.\n\n{FormatPlayerName(player)}: Use keeps you in (the {name} is used). Don't use: you fall onto the "
+                    + $"hole at {at} and are out for this floor.",
+                () =>
+                {
+                    CloseFocusedSearchReveal();
+                    launchAskAnswered = true;
+                    ResolveTrapFloorLaunchTrap(trapId, content);
+                },
+                () =>
+                {
+                    CloseFocusedSearchReveal();
+                    host.TableAuthority.Submit<TrapFloorFallChoiceCommand, TrapFloorEffectResult>(new TrapFloorFallChoiceCommand(
+                        host.CreateCommandContext(player), TrapFloorFallChoiceKind.Decline, player, trapId, card, PlayerId.Empty, false));
+                    launchAskAnswered = true;
+                    ResolveTrapFloorLaunchTrap(trapId, content);
+                });
+            return true;
+        }
+
+        // Where this Spring or Crane would put the pawn is a hole (the same reading the rules make: the Spring's direction,
+        // the Crane's dice as they lie).
+        private bool LaunchDropsOntoHole(TabletopObjectId trapId, TrapFloorFloorContentDefinition content, out TrapFloorCoordinate at)
+        {
+            at = default;
+            if (host.trapFloorTemplate == null
+                || host.trapFloorCollapseState == null
+                || !host.trapFloorTemplate.TryGetFloorCardState(host.matchState, trapId, out TrapFloorFloorCardState trapTile))
+            {
+                return false;
+            }
+
+            int x = trapTile.Coordinate.X;
+            int y = trapTile.Coordinate.Y;
+            if (content.TrapEffect == TrapFloorTrapEffectCategory.SpringLaunch)
+            {
+                switch (content.LaunchDirection)
+                {
+                    case TrapFloorBlindMovementDirection.Up: y += 1; break;
+                    case TrapFloorBlindMovementDirection.Down: y -= 1; break;
+                    case TrapFloorBlindMovementDirection.Left: x -= 1; break;
+                    case TrapFloorBlindMovementDirection.Right: x += 1; break;
+                    default: return false;
+                }
+            }
+            else
+            {
+                if (!TryGetFloorDice(out ConsoleCards.Core.Domain.Dice.DieState column, out ConsoleCards.Core.Domain.Dice.DieState row)) return false;
+                x = column.CurrentValue;
+                y = row.CurrentValue;
+            }
+
+            if (x < TrapFloorCoordinate.MinimumAxisValue || y < TrapFloorCoordinate.MinimumAxisValue
+                || x > host.trapFloorTemplate.GridColumns || y > host.trapFloorTemplate.GridRows)
+            {
+                return false;
+            }
+
+            at = new TrapFloorCoordinate(x, y);
+            return host.trapFloorTemplate.TryGetFloorCardId(at, out TabletopObjectId target) && host.trapFloorCollapseState.IsCollapsed(target);
+        }
+
+        // An explicit "no" to the Reactions while a Fall Trap waits ("Let it happen", "Apply (no Reaction)"): the Insurance
+        // that would have saved the player is declined for that Trap, so applying it lets them fall (owner, 2026-12-23).
+        internal void DeclineFallTrapInsurance(PlayerId player)
+        {
+            if (host.trapFloorAbilityResolutionState == null
+                || !host.IsPlayerOnThisComputer(player)
+                || !TryGetWaitingFallTrap(player, out TrapFloorTrapResolutionRecord fall))
+            {
+                return;
+            }
+
+            TabletopObjectId card = EffectExecutor().UndeclinedSaveCard(host.matchState, player, fall.FloorCardId);
+            if (card.IsEmpty) return;
+            host.TableAuthority.Submit<TrapFloorFallChoiceCommand, TrapFloorEffectResult>(new TrapFloorFallChoiceCommand(
+                host.CreateCommandContext(player), TrapFloorFallChoiceKind.Decline, player, fall.FloorCardId, card, PlayerId.Empty, false));
         }
 
         // A use made on another computer: the tiles it turned over are turned here too.

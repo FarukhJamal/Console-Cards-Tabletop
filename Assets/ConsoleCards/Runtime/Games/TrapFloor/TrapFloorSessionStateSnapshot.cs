@@ -49,6 +49,7 @@ namespace ConsoleCards.Games.TrapFloor
         private readonly TabletopObjectId[] rearmedFloors;
         private readonly TrapFloorSavedFromFall[] savedFromFalls;
         private readonly TabletopObjectId[] spentSaveCards; // owner, 2026-12-15: spent Insurance (null in an older table)
+        private readonly TrapFloorFallChoice[] fallChoices; // owner, 2026-12-23: Full's asks before a fall save
 
         private TrapFloorSessionStateSnapshot(
             TrapFloorActivityFeedState activity,
@@ -99,6 +100,7 @@ namespace ConsoleCards.Games.TrapFloor
             rearmedFloors = abilityResolution.CopyRearmed();
             savedFromFalls = abilityResolution.CopySavedFromFalls();
             spentSaveCards = abilityResolution.CopySpentSaveCards();
+            fallChoices = abilityResolution.CopyFallChoices();
         }
 
         public MatchId MatchId { get; }
@@ -174,6 +176,7 @@ namespace ConsoleCards.Games.TrapFloor
                 slowStatuses,
                 stickyStatuses);
             abilityResolution.RestoreArming(disarmedFloors, rearmedFloors, savedFromFalls, spentSaveCards);
+            abilityResolution.RestoreFallChoices(fallChoices);
             return new TrapFloorSessionState(
                 activity,
                 objective,
@@ -240,6 +243,7 @@ namespace ConsoleCards.Games.TrapFloor
                 slowStatuses,
                 stickyStatuses);
             abilityResolution.RestoreArming(disarmedFloors, rearmedFloors, savedFromFalls, spentSaveCards);
+            abilityResolution.RestoreFallChoices(fallChoices);
             return null;
         }
 

@@ -1452,6 +1452,15 @@ namespace ConsoleCards.Presentation.Composition
                         ? host.trapFloorTurnState.FloorOperatorPlayerId
                         : host.physicalFloorCollapseActor;
                     stoodThere++;
+                    // Owner, 2026-12-23 ("it should ask the player"): Full asks the player (or the teammate with the Lasso)
+                    // first; the answer saves them or lets them fall (FollowUpDeclinedFallSaves), and the turn waits for it.
+                    if (PlayAssist.Level == PlayAssistLevel.Full && TryAskFallSave(player, collapsedTile, actor.IsEmpty ? player : actor))
+                    {
+                        Debug.Log($"[Collapse] Tile {collapsedTile}: {FormatPlayerName(player)} stood on it; a card could save them: "
+                            + "asked first.", host);
+                        continue;
+                    }
+
                     if (TrySaveFromCollapse(player, collapsedTile, actor.IsEmpty ? player : actor)) // step 5
                     {
                         // Never which card (the players are told on screen): only that a save kept the player in.
@@ -2320,6 +2329,17 @@ namespace ConsoleCards.Presentation.Composition
                 return;
             }
 
+            // Owner, 2026-12-23: Full asked whether a card saves a player from a fall; the turn waits for the answer.
+            if (host.trapFloorAbilityResolutionState != null
+                && host.trapFloorAbilityResolutionState.TryGetOpenCollapseAsk(out TrapFloorFallChoice fallAsk))
+            {
+                lastFloorTurnRefusal = $"Wait: {FormatPlayerName(fallAsk.Answerer)} chooses first whether "
+                    + $"{SaveCardName(fallAsk.CardInstanceId, "a card")} saves {FormatPlayerName(fallAsk.PlayerId)} from the fall.";
+                host.FeedbackLine(lastFloorTurnRefusal, FeedbackSeverity.Warning);
+                fallAskShown = false; // the question shows again on the answerer's screen
+                return;
+            }
+
             // P8A (owner, 2026-11-12): Reminders enforces nothing, but never ends a turn silently past a rule it would
             // have applied: it says what is left and the same button pressed again ends the turn anyway.
             remindersOverrideUsed = false;
@@ -2615,7 +2635,7 @@ namespace ConsoleCards.Presentation.Composition
                 }
 
                 // R4 (doc 78): a command of the table's stream (the same service call, on every computer).
-                TabletopObjectId fallSaver = FallTrapSaver(trap.Content, player); // owner, 2026-12-23
+                TabletopObjectId fallSaver = FallTrapSaver(trap.Content, player, trap.FloorCardId); // owner, 2026-12-23
                 TrapFloorTurnAdvanceResult applied = TurnStep(TrapFloorTurnStepKind.ApplyTrap, player, player, trap.FloorCardId).Turn;
                 if (!applied.Succeeded)
                 {
@@ -3453,9 +3473,9 @@ namespace ConsoleCards.Presentation.Composition
         }
 
         // Owner, 2026-12-23: the Insurance that will keep this player off a Fall Trap (empty: none, or not a Fall Trap).
-        private TabletopObjectId FallTrapSaver(TrapFloorFloorContentDefinition content, PlayerId player) =>
+        private TabletopObjectId FallTrapSaver(TrapFloorFloorContentDefinition content, PlayerId player, TabletopObjectId trapTile) =>
             content != null && content.TrapEffect == TrapFloorTrapEffectCategory.EliminateForCurrentRound
-                ? EffectExecutor().SaveCardOf(host.matchState, player, false)
+                ? EffectExecutor().UndeclinedSaveCard(host.matchState, player, trapTile)
                 : TabletopObjectId.Empty;
 
         // After a Fall Trap was applied: the player is still in, so their Insurance saved them (said, popped up, discarded).
@@ -3542,7 +3562,7 @@ namespace ConsoleCards.Presentation.Composition
             }
 
             PlayerId affectedPlayerId = host.trapFloorTurnState.ActivePlayerId;
-            TabletopObjectId fallSaver = FallTrapSaver(floorCard.Content, affectedPlayerId); // owner, 2026-12-23
+            TabletopObjectId fallSaver = FallTrapSaver(floorCard.Content, affectedPlayerId, floorCardId); // owner, 2026-12-23
             // AUTH-EFFECTS: a command the host replays against its own table (the effect is decided there too).
             TrapFloorApplyTrapCommand apply = new TrapFloorApplyTrapCommand(host.CreateCommandContext(affectedPlayerId), floorCardId);
             TrapFloorTurnAdvanceResult submitted = host.TableAuthority.Submit<TrapFloorApplyTrapCommand, TrapFloorTurnAdvanceResult>(apply);
@@ -3603,6 +3623,8 @@ namespace ConsoleCards.Presentation.Composition
             // R2/R3: the host runs this for a joined computer's player too (their Crane, once its roll is read); what is
             // meant for that player's own eyes is then said on their screen (OnTrapLaunched there), not here.
             bool mine = host.PlaysOnThisScreen(affectedPlayerId);
+            // Owner, 2026-12-23: Full asks before Insurance keeps a player the Spring or Crane drops onto a hole.
+            if (full && mine && AskBeforeLaunchFall(floorCardId, content, affectedPlayerId)) return;
             TrapFloorLaunchTrapCommand launchCommand = new TrapFloorLaunchTrapCommand(host.CreateCommandContext(affectedPlayerId), floorCardId);
             TrapFloorLaunchResult submitted = host.TableAuthority.Submit<TrapFloorLaunchTrapCommand, TrapFloorLaunchResult>(launchCommand); // AUTH-EFFECTS
             // R4 (doc 78): a joined computer's Apply is the host's to run. What this screen says and closes runs when the
@@ -3993,6 +4015,8 @@ namespace ConsoleCards.Presentation.Composition
             if (host.runtimeUi == null || host.trapFloorTurnState == null) return;
             TabletopObjectId trapId = floor.ObjectId;
             PlayerId active = host.trapFloorTurnState.ActivePlayerId;
+            // Owner, 2026-12-23: a teammate's Lasso on this screen is asked about first (Use / Not now).
+            if (AskLassoBeforeTrapPopup(floor, () => ShowTrapPopup(floor, header, backArtwork, frontArtwork))) return;
             int usableReactions = CountUsableReactions(active);
             bool autoCrane = floor.Content.TrapEffect == TrapFloorTrapEffectCategory.CraneDrop
                 && PlayAssist.Level == PlayAssistLevel.Full
@@ -4013,6 +4037,7 @@ namespace ConsoleCards.Presentation.Composition
             Action apply = () =>
             {
                 CloseFocusedSearchReveal();
+                if (offerReaction) DeclineFallTrapInsurance(active); // "Apply (no Reaction)": Insurance not used (2026-12-23)
                 if (!autoCrane) ResolveTrapFloorTrap(trapId);
                 // Owner, 2026-12-23 ("the Crane moves so fast"): the dice are thrown once the popup is closed, so the roll,
                 // the arrow and the pawn's lift are seen, not hidden behind it.
@@ -7996,6 +8021,16 @@ namespace ConsoleCards.Presentation.Composition
                 return false;
             }
 
+            // Owner, 2026-12-23: the host asks before a fall save and ends the ask; a joined computer only answers for its
+            // own player (or offers its own Lasso).
+            if (command is TrapFloorFallChoiceCommand fallChoice)
+            {
+                bool hostsStep = fallChoice.Kind == TrapFloorFallChoiceKind.Ask || fallChoice.Kind == TrapFloorFallChoiceKind.Clear;
+                if (hostsStep ? host.IsPlayerOnThisComputer(sender) : fallChoice.Answerer == sender) return true;
+                hostRefusal = "The host refused that: only the host asks about a save, and only its player answers it.";
+                return false;
+            }
+
             if (!HostAllowsMainSlotMove(command, sender)) return false; // R3 (owner, 2026-11-12), every assist level
             if (!HostAllowsBuyPhaseCommand(command, sender)) return false; // rules v1.151126: each player buys for themselves
             if (command is TrapFloorRevealFloorCommand || command is TrapFloorClaimKeyCommand || command is TrapFloorAttemptEscapeCommand)
@@ -8355,6 +8390,7 @@ namespace ConsoleCards.Presentation.Composition
             CompleteCraneRollIfSettled();
             FlushCraneLanding(false); // owner, 2026-12-23: the Crane's tile turns over once its pawn has arrived
             CompleteRemoteOwedMoveIfReached(); // R2/R3: the host, for a joined player's owed move made by hand
+            TickFallAsks(); // owner, 2026-12-23: Full's "use your Insurance / Lasso?" and its answer
             if (IsCraneRollAsked) return;
             CompletePhysicalFloorfallIfSettled();
             ArmFloorCollapseForFloorTurn(); // COLLAPSE-3

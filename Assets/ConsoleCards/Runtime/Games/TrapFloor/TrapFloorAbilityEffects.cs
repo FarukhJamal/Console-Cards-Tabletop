@@ -573,6 +573,91 @@ namespace ConsoleCards.Games.TrapFloor
         private readonly HashSet<TabletopObjectId> rearmedFloors = new HashSet<TabletopObjectId>();
         private readonly List<TrapFloorSavedFromFall> savedFromFalls = new List<TrapFloorSavedFromFall>();
         private readonly HashSet<TabletopObjectId> spentSaveCards = new HashSet<TabletopObjectId>();
+        private readonly List<TrapFloorFallChoice> fallChoices = new List<TrapFloorFallChoice>();
+
+        /// <summary>
+        /// Owner, 2026-12-23 ("it should ask the player... Don't use will not use it, Use will use it"): Full asks before a
+        /// card saves a player from a fall. An open ask waits for its answerer (the falling player, or the teammate whose
+        /// Lasso could pull them off); a declined one is not offered again for that tile (the rules leave the player to fall).
+        /// </summary>
+        public IReadOnlyList<TrapFloorFallChoice> FallChoices => fallChoices;
+
+        /// <summary>A collapse save is asked and not answered yet: the turn waits for it.</summary>
+        public bool TryGetOpenCollapseAsk(out TrapFloorFallChoice ask)
+        {
+            for (int i = 0; i < fallChoices.Count; i++)
+            {
+                if (fallChoices[i].Declined || !fallChoices[i].IsCollapse) continue;
+                ask = fallChoices[i];
+                return true;
+            }
+
+            ask = default;
+            return false;
+        }
+
+        public bool HasOpenFallAsk(PlayerId player)
+        {
+            for (int i = 0; i < fallChoices.Count; i++)
+            {
+                if (!fallChoices[i].Declined && fallChoices[i].PlayerId == player) return true;
+            }
+
+            return false;
+        }
+
+        /// <summary>That card was declined for saving the player from the fall at this tile.</summary>
+        public bool IsFallSaveDeclined(PlayerId player, TabletopObjectId floorCardId, TabletopObjectId cardId)
+        {
+            for (int i = 0; i < fallChoices.Count; i++)
+            {
+                TrapFloorFallChoice choice = fallChoices[i];
+                if (choice.Declined && choice.PlayerId == player && choice.FloorCardId == floorCardId && choice.CardInstanceId == cardId)
+                    return true;
+            }
+
+            return false;
+        }
+
+        internal void AskFallSave(TrapFloorFallChoice ask)
+        {
+            for (int i = fallChoices.Count - 1; i >= 0; i--)
+            {
+                if (!fallChoices[i].Declined && fallChoices[i].PlayerId == ask.PlayerId && fallChoices[i].IsCollapse == ask.IsCollapse)
+                    fallChoices.RemoveAt(i);
+            }
+
+            fallChoices.Add(ask);
+        }
+
+        // The open ask for that card becomes declined; with none (a Trap's drop), the decline is written down by itself.
+        internal void DeclineFallSave(TrapFloorFallChoice declined)
+        {
+            for (int i = fallChoices.Count - 1; i >= 0; i--)
+            {
+                TrapFloorFallChoice open = fallChoices[i];
+                if (!open.Declined && open.PlayerId == declined.PlayerId && open.CardInstanceId == declined.CardInstanceId)
+                    fallChoices.RemoveAt(i);
+            }
+
+            if (!IsFallSaveDeclined(declined.PlayerId, declined.FloorCardId, declined.CardInstanceId)) fallChoices.Add(declined);
+        }
+
+        internal void ClearFallChoices(PlayerId player)
+        {
+            for (int i = fallChoices.Count - 1; i >= 0; i--)
+            {
+                if (fallChoices[i].PlayerId == player) fallChoices.RemoveAt(i);
+            }
+        }
+
+        internal TrapFloorFallChoice[] CopyFallChoices() => fallChoices.ToArray();
+
+        internal void RestoreFallChoices(IEnumerable<TrapFloorFallChoice> choices)
+        {
+            fallChoices.Clear();
+            if (choices != null) fallChoices.AddRange(choices);
+        }
 
         /// <summary>
         /// Owner, 2026-12-15: an Insurance that has saved someone is spent: it saves no one again while it stays in a hand or
@@ -703,6 +788,49 @@ namespace ConsoleCards.Games.TrapFloor
 
         public PlayerId PlayerId { get; }
         public TabletopObjectId FloorCardId { get; }
+    }
+
+    /// <summary>
+    /// Owner, 2026-12-23: a card that could save a player from a fall, asked for or declined (Full asks first). The tile is
+    /// the hole of a collapse, or the Trap that drops the player. Rules state: the same on every computer.
+    /// </summary>
+    public readonly struct TrapFloorFallChoice
+    {
+        public TrapFloorFallChoice(
+            PlayerId playerId,
+            TabletopObjectId floorCardId,
+            TabletopObjectId cardInstanceId,
+            PlayerId lassoPlayerId,
+            bool isCollapse,
+            bool declined)
+        {
+            PlayerId = playerId;
+            FloorCardId = floorCardId;
+            CardInstanceId = cardInstanceId;
+            LassoPlayerId = lassoPlayerId;
+            IsCollapse = isCollapse;
+            Declined = declined;
+        }
+
+        public PlayerId PlayerId { get; }
+        public TabletopObjectId FloorCardId { get; }
+        public TabletopObjectId CardInstanceId { get; }
+        /// <summary>The teammate whose Lasso would pull the player off (empty: the player's own card).</summary>
+        public PlayerId LassoPlayerId { get; }
+        /// <summary>The player's tile collapsed (else a Trap would drop them, or a teammate offers a Lasso on a Trap).</summary>
+        public bool IsCollapse { get; }
+        public bool Declined { get; }
+        public bool IsLasso => !LassoPlayerId.IsEmpty;
+        /// <summary>Who answers: the teammate for a Lasso, else the player.</summary>
+        public PlayerId Answerer => LassoPlayerId.IsEmpty ? PlayerId : LassoPlayerId;
+
+        public bool SameAs(TrapFloorFallChoice other) =>
+            PlayerId == other.PlayerId
+            && FloorCardId == other.FloorCardId
+            && CardInstanceId == other.CardInstanceId
+            && LassoPlayerId == other.LassoPlayerId
+            && IsCollapse == other.IsCollapse
+            && Declined == other.Declined;
     }
 
     /// <summary>Step 5: the tiles a player picked for Arm and Disarm or Safe Search (what they chose, never a result).</summary>

@@ -50,6 +50,12 @@ namespace ConsoleCards.Presentation.Composition
             || effect == TrapFloorAbilityEffect.Lasso
             || TrapFloorAbilityResolutionService.IsFriendEffect(effect); // Friends (owner, 2026-12-20)
 
+        // An Ability the game helps to use: one activated in a Console slot, or Insurance, which acts by itself (its card
+        // is not activated on insert, so the Fall Trap's Reaction offer never listed it: owner's test, 2026-12-23).
+        private static bool IsHeldAbility(CardDefinition definition, TrapFloorAbilityEffect effect) =>
+            IsAssistedAbility(effect)
+            && (definition.ConsoleBehavior == ConsoleCardBehavior.ActivateOnInsert || effect == TrapFloorAbilityEffect.Insurance);
+
         private static bool IsReaction(TrapFloorAbilityEffect effect) =>
             effect == TrapFloorAbilityEffect.Check
             || effect == TrapFloorAbilityEffect.Dodge
@@ -74,7 +80,8 @@ namespace ConsoleCards.Presentation.Composition
                     && host.trapFloorTurnState.ActivePlayerId == player
                     && host.trapFloorAbilityResolutionState != null
                     && !host.trapFloorAbilityResolutionState.IsSpentSaveCard(cardId)
-                    && TryGetWaitingFallTrap(player, out TrapFloorTrapResolutionRecord fall))
+                    && TryGetWaitingFallTrap(player, out TrapFloorTrapResolutionRecord fall)
+                    && !host.trapFloorAbilityResolutionState.IsFallSaveDeclined(player, fall.FloorCardId, cardId))
                 {
                     what = $"{fall.Content.DisplayName} would drop you through the floor. Insurance saves you: you stay on the "
                         + "tile and the Insurance is used.";
@@ -320,6 +327,7 @@ namespace ConsoleCards.Presentation.Composition
                 () =>
                 {
                     host.runtimeUi?.CloseFocusedCardSelection();
+                    DeclineFallTrapInsurance(player); // owner, 2026-12-23: "Let it happen" does not use the Insurance
                     host.ShowMessage(PlayAssist.Level == PlayAssistLevel.Full // P8A batch 4 (RM-2)
                         ? $"{trapName} still waits; End Turn applies it. Use a Reaction from the turn menu until then."
                         : $"{trapName} still waits. Choose Apply in the turn menu or the tile's menu; End Turn does not apply it.");
@@ -358,14 +366,13 @@ namespace ConsoleCards.Presentation.Composition
             foreach (KeyValuePair<TabletopObjectId, CardInstanceState> pair in host.matchState.Cards)
             {
                 if (!TrapFloorAbilityRules.IsLooseAbilityOf(host.matchState, host.trapFloorTemplate, player, pair.Key, pair.Value)
-                    || !host.TryGetAuthoredCardDefinition(pair.Value.BaseState.DefinitionId, out CardDefinition definition)
-                    || definition.ConsoleBehavior != ConsoleCardBehavior.ActivateOnInsert)
+                    || !host.TryGetAuthoredCardDefinition(pair.Value.BaseState.DefinitionId, out CardDefinition definition))
                 {
                     continue;
                 }
 
                 TrapFloorAbilityEffect effect = TrapFloorAbilityResolutionService.ResolveEffect(definition.EffectMetadata);
-                if (!IsAssistedAbility(effect) || (reactionsOnly && !IsReaction(effect))) continue;
+                if (!IsHeldAbility(definition, effect) || (reactionsOnly && !IsReaction(effect))) continue;
                 cards.Add(pair.Key);
                 definitions.Add(definition);
             }
@@ -382,14 +389,13 @@ namespace ConsoleCards.Presentation.Composition
             {
                 TabletopObjectId cardId = container.GetObjectAt(i);
                 if (!host.matchState.Cards.TryGetValue(cardId, out CardInstanceState card)
-                    || !host.TryGetAuthoredCardDefinition(card.BaseState.DefinitionId, out CardDefinition definition)
-                    || definition.ConsoleBehavior != ConsoleCardBehavior.ActivateOnInsert)
+                    || !host.TryGetAuthoredCardDefinition(card.BaseState.DefinitionId, out CardDefinition definition))
                 {
                     continue;
                 }
 
                 TrapFloorAbilityEffect effect = TrapFloorAbilityResolutionService.ResolveEffect(definition.EffectMetadata);
-                if (!IsAssistedAbility(effect) || (reactionsOnly && !IsReaction(effect))) continue;
+                if (!IsHeldAbility(definition, effect) || (reactionsOnly && !IsReaction(effect))) continue;
                 cards.Add(cardId);
                 definitions.Add(definition);
             }

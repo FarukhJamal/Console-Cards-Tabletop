@@ -273,6 +273,10 @@ namespace ConsoleCards.Presentation.Composition
             authority.Register<TrapFloorSaveFromFallCommand, TrapFloorEffectResult>(
                 command => EffectExecutor().SaveFromFall(host.matchState, command), result => result.Succeeded);
             authority.Observe<TrapFloorSaveFromFallCommand, TrapFloorEffectResult>(OnFallSaved);
+            // Owner, 2026-12-23: Full asks before a fall save (the ask, the answer and its end are rules state).
+            authority.Register<TrapFloorFallChoiceCommand, TrapFloorEffectResult>(
+                command => EffectExecutor().FallChoice(host.matchState, command), result => result.Succeeded);
+            authority.Observe<TrapFloorFallChoiceCommand, TrapFloorEffectResult>(OnFallChoice);
             // Rules v1.151126 Buy Phase: a player's Done Buying runs on every table (the host replays a joined computer's).
             authority.Register<TrapFloorFinishBuyingCommand, TrapFloorTurnAdvanceResult>(
                 command => host.trapFloorTurnService.FinishBuying(host.matchState, command.Context), result => result.Succeeded);

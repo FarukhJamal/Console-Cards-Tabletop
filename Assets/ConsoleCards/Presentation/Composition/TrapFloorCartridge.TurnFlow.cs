@@ -108,7 +108,7 @@ namespace ConsoleCards.Presentation.Composition
                     if (host.trapFloorAbilityResolutionService == null || host.trapFloorTurnService == null) return TrapFloorTurnStepResult.NotRun;
                     // Owner, 2026-12-23: through this table's save card, so Insurance keeps a player off a Fall Trap here too.
                     TrapFloorEffectExecutor executor = EffectExecutor();
-                    host.trapFloorAbilityResolutionService.FallSaver = p => executor.SaveCardOf(host.matchState, p, false);
+                    host.trapFloorAbilityResolutionService.FallSaver = p => executor.UndeclinedSaveCard(host.matchState, p, command.FloorCardId);
                     try
                     {
                         return TrapFloorTurnStepResult.OfTurn(host.trapFloorAbilityResolutionService.ResolveSupportedTrap(
