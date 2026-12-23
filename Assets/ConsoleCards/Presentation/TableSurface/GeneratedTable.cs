@@ -42,6 +42,22 @@ namespace ConsoleCards.Presentation.TableSurface
         private GameObject spikes;
         private MeshRenderer spikesRenderer;
         private Mesh spikesMesh;
+
+        // Owner, 2026-12-24: the top picture's border, drawn along the outline (BuildTrim) so round, oval and hexagon
+        // tables get it too; the picture itself is the plain field. Widths are the table art's (8000 px wide on the
+        // classic playing area): orange edge 0-25 px, red band 25-85, cyan neon line 157-186.
+        private static readonly float[] TrimPixels = { 0f, 25f, 25f, 85f, 157f, 186f };
+        private const float TrimArtWidth = 8000f;
+        private static readonly Color TrimOrange = new Color(0.988f, 0.486f, 0.137f, 1f); // #FC7C23
+        private static readonly Color TrimRed = new Color(0.882f, 0.192f, 0f, 1f); // #E13100
+        private static readonly Color TrimCyan = new Color(0.333f, 0.953f, 0.863f, 1f); // #55F3DC
+        private const float TrimGlow = 1.6f;
+        private readonly float[] trimInsets = new float[6];
+        private readonly Material[] trimMaterials = new Material[3];
+        private GameObject trim;
+        private MeshRenderer trimRenderer;
+        private Mesh trimMesh;
+        private float trimLift;
         private Transform edgeColliderRoot;
         private readonly List<BoxCollider> edgeBoxes = new List<BoxCollider>(128);
         private int edgeLayer;
@@ -75,6 +91,9 @@ namespace ConsoleCards.Presentation.TableSurface
 
         /// <summary>The spec this table was last built from (a copy), or null before the first build.</summary>
         public TableSpec Spec { get; private set; }
+
+        /// <summary>The plain body material (the theme's black) the sides and underside use; null before a build.</summary>
+        public Material Body => bodyMaterial;
 
         /// <summary>
         /// Makes an empty, inactive table under <paramref name="parent"/>. It stays inactive (and is not a placement
@@ -112,6 +131,10 @@ namespace ConsoleCards.Presentation.TableSurface
             table.spikes = Child(root.transform, "Edge Spikes", edgeLayer, out MeshFilter spikesFilter, out table.spikesRenderer);
             table.spikesMesh = new Mesh { name = "Generated Table Spikes" };
             spikesFilter.sharedMesh = table.spikesMesh;
+            table.trim = Child(root.transform, "Top Trim", topLayer, out MeshFilter trimFilter, out table.trimRenderer);
+            table.trimMesh = new Mesh { name = "Generated Table Trim" };
+            trimFilter.sharedMesh = table.trimMesh;
+            table.trimRenderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             GameObject colliders = new GameObject("Edge Colliders");
             colliders.layer = edgeLayer;
             colliders.transform.SetParent(root.transform, false);
@@ -162,6 +185,12 @@ namespace ConsoleCards.Presentation.TableSurface
             topMaterials[0] = playingArea;
             topMaterials[1] = sides;
             topRenderer.sharedMaterials = topMaterials;
+            float pixel = frame.ClassicSize.x * unit / TrimArtWidth;
+            for (int i = 0; i < trimInsets.Length; i++) trimInsets[i] = TrimPixels[i] * pixel;
+            trimLift = 0.004f * unit;
+            builder.BuildTrim(outline, trimInsets, trimLift, trimMesh);
+            trimRenderer.sharedMaterials = TrimMaterials(sides);
+            trim.SetActive(true);
 
             float edgeHeight = clean.edgeHeight * unit;
             float edgeWidth = (clean.edge == TableEdge.WoodenRail ? 1.6f : 1f) * clean.edgeWidth * unit;
@@ -247,6 +276,7 @@ namespace ConsoleCards.Presentation.TableSurface
             // The end: the finished table's own look, and its glow or spikes back on.
             morphing = false;
             builder.BuildTop(outline, builtThickness, builtTextureSize, topMesh, true);
+            builder.BuildTrim(outline, trimInsets, trimLift, trimMesh);
             if (edge.activeSelf)
             {
                 builder.BuildEdge(outline, Spec.edge, builtEdgeHeight, builtEdgeWidth, builtThickness, builtTextureSize.x, edgeMesh);
@@ -260,6 +290,7 @@ namespace ConsoleCards.Presentation.TableSurface
         {
             if (!morphShape.BuildBlend(morphFrom, outline, t, MorphPoints)) return;
             builder.BuildTop(morphShape, builtThickness, builtTextureSize, topMesh, true, true);
+            builder.BuildTrim(morphShape, trimInsets, trimLift, trimMesh);
             if (edge.activeSelf)
             {
                 builder.BuildEdge(morphShape, Spec.edge, builtEdgeHeight, builtEdgeWidth, builtThickness, builtTextureSize.x, edgeMesh);
@@ -279,6 +310,7 @@ namespace ConsoleCards.Presentation.TableSurface
             if (!previewOutline.Build(clean, worldPerUnit, VisualSpacing)) return;
             morphing = false;
             builder.BuildTop(previewOutline, builtThickness, builtTextureSize, topMesh, true, true);
+            builder.BuildTrim(previewOutline, trimInsets, trimLift, trimMesh);
             if (edge.activeSelf)
             {
                 builder.BuildEdge(previewOutline, Spec.edge, builtEdgeHeight, builtEdgeWidth, builtThickness, builtTextureSize.x, edgeMesh);
@@ -322,6 +354,9 @@ namespace ConsoleCards.Presentation.TableSurface
             DestroyMesh(edgeMesh);
             DestroyMesh(glowMesh);
             DestroyMesh(spikesMesh);
+            DestroyMesh(trimMesh);
+            for (int i = 0; i < trimMaterials.Length; i++)
+                if (trimMaterials[i] != null) Destroy(trimMaterials[i]);
             if (bodyMaterial != null) Destroy(bodyMaterial);
             if (woodMaterial != null) Destroy(woodMaterial);
             if (neonMaterial != null) Destroy(neonMaterial);
@@ -397,6 +432,26 @@ namespace ConsoleCards.Presentation.TableSurface
             bool picture = (rim.HasProperty("_BaseMap") && rim.GetTexture("_BaseMap") != null)
                 || (rim.HasProperty("_MainTex") && rim.GetTexture("_MainTex") != null);
             return picture ? sides : rim;
+        }
+
+        // The trim's three colours: plain copies of the body material, the neon line glowing as the Neon edge does.
+        private Material[] TrimMaterials(Material body)
+        {
+            if (trimMaterials[0] != null || body == null) return trimMaterials;
+            trimMaterials[0] = new Material(body) { name = "Generated Table Trim Orange" };
+            SetColour(trimMaterials[0], TrimOrange);
+            trimMaterials[1] = new Material(body) { name = "Generated Table Trim Red" };
+            SetColour(trimMaterials[1], TrimRed);
+            trimMaterials[2] = new Material(body) { name = "Generated Table Trim Neon" };
+            SetColour(trimMaterials[2], TrimCyan);
+            if (trimMaterials[2].HasProperty("_EmissionColor"))
+            {
+                trimMaterials[2].EnableKeyword("_EMISSION");
+                trimMaterials[2].globalIlluminationFlags = MaterialGlobalIlluminationFlags.RealtimeEmissive;
+                trimMaterials[2].SetColor("_EmissionColor", TrimCyan * TrimGlow);
+            }
+
+            return trimMaterials;
         }
 
         private Material NeonMaterial(Material body)

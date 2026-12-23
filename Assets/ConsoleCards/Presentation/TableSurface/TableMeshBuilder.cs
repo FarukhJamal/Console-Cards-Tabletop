@@ -22,6 +22,7 @@ namespace ConsoleCards.Presentation.TableSurface
         private readonly Vector2[] profile = new Vector2[MaximumProfilePoints];
         private readonly List<int> fill = new List<int>(1536);
         private readonly List<int> remaining = new List<int>(512);
+        private readonly List<int> trimTriangles = new List<int>(2048);
         public const int MaximumOrnaments = 256;
 
         /// <summary>
@@ -118,6 +119,72 @@ namespace ConsoleCards.Presentation.TableSurface
         }
 
         /// <summary>The Neon edge's glowing strip (T2): a thin band along the middle of the lip's top.</summary>
+        /// <summary>
+        /// Owner, 2026-12-24 ("in round, oval and hexagon the textures don't look good … the neon especially"): the
+        /// top picture's border (orange edge, red band, cyan neon line) is drawn as three flat bands just inside the
+        /// outline, <paramref name="lift"/> above the playing area, so it follows every shape. Band i (sub-mesh i)
+        /// runs from <paramref name="insets"/>[2i] to [2i + 1] world units in from the edge. Corners are mitred.
+        /// </summary>
+        public void BuildTrim(TableOutline outline, float[] insets, float lift, Mesh mesh)
+        {
+            Begin();
+            trimTriangles.Clear();
+            int count = outline.Count;
+            int bands = insets.Length / 2;
+            for (int band = 0; band < bands && band < 3; band++)
+            {
+                List<int> triangles = band == 0 ? playingAreaTriangles : band == 1 ? bodyTriangles : trimTriangles;
+                int first = vertices.Count;
+                for (int i = 0; i < count; i++)
+                {
+                    Vector2 p = outline.Points[i];
+                    Vector2 inward = InwardMiter(outline, i);
+                    Vector2 outer = p + (inward * insets[2 * band]);
+                    Vector2 inner = p + (inward * insets[(2 * band) + 1]);
+                    AddVertex(new Vector3(outer.x, lift, outer.y), Vector3.up, Vector2.zero);
+                    AddVertex(new Vector3(inner.x, lift, inner.y), Vector3.up, Vector2.one);
+                }
+
+                for (int i = 0; i < count; i++)
+                {
+                    int a = first + (2 * i);
+                    int b = first + (2 * ((i + 1) % count));
+                    // Counter-clockwise outline seen from above: these face up.
+                    AddTriangle(triangles, a, b + 1, b);
+                    AddTriangle(triangles, a, a + 1, b + 1);
+                }
+            }
+
+            mesh.Clear();
+            mesh.SetVertices(vertices);
+            mesh.SetNormals(normals);
+            mesh.SetUVs(0, uvs);
+            mesh.subMeshCount = 3;
+            mesh.SetTriangles(playingAreaTriangles, 0, false);
+            mesh.SetTriangles(bodyTriangles, 1, false);
+            mesh.SetTriangles(trimTriangles, 2, false);
+            mesh.RecalculateBounds();
+        }
+
+        // The way in from outline point i, scaled so an inset keeps its width along both neighbouring edges.
+        private static Vector2 InwardMiter(TableOutline outline, int i)
+        {
+            int count = outline.Count;
+            Vector2 p = outline.Points[i];
+            Vector2 before = p - outline.Points[(i + count - 1) % count];
+            Vector2 after = outline.Points[(i + 1) % count] - p;
+            if (before.sqrMagnitude < 1e-10f) before = after;
+            if (after.sqrMagnitude < 1e-10f) after = before;
+            before.Normalize();
+            after.Normalize();
+            Vector2 n1 = new Vector2(-before.y, before.x); // left of the way round: inside, counter-clockwise
+            Vector2 n2 = new Vector2(-after.y, after.x);
+            Vector2 n = n1 + n2;
+            if (n.sqrMagnitude < 1e-10f) n = n2;
+            n.Normalize();
+            return n / Mathf.Max(0.35f, Vector2.Dot(n, n2));
+        }
+
         public void BuildNeonStrip(TableOutline outline, float height, float width, float textureLength, Mesh mesh)
         {
             float raise = Mathf.Max(0.01f, 0.25f * height);

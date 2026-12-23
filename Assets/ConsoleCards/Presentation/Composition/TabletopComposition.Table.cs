@@ -85,11 +85,9 @@ namespace ConsoleCards.Presentation.Composition
             {
                 if (!FindClassicTable()) return;
                 TableSpec saved = SaveFiles.ReadJson<TableSpec>(TableSpecPath, TableArea);
-                if (saved == null || saved.shape == TableShape.Classic)
-                {
-                    ShowClassicTable();
-                    return;
-                }
+                // Owner, 2026-12-24 ("we don't need the classic table"): no table, or a Classic one, is the Rectangle
+                // over the same playing area, so every game layout still fits.
+                if (saved == null || saved.shape == TableShape.Classic) saved = ClassicAsRectangle(saved);
 
                 if (saved.shape != TableShape.Model && (saved.width <= 0f || saved.depth <= 0f))
                 {
@@ -183,11 +181,27 @@ namespace ConsoleCards.Presentation.Composition
             return TableShapeText();
         }
 
+        // The retired Classic table (owner, 2026-12-24): a Rectangle over the classic playing area, keeping the
+        // spec's edge, top and Fit the players.
+        private TableSpec ClassicAsRectangle(TableSpec classic)
+        {
+            TableSpec rectangle = TableSpec.DefaultFor(TableShape.Rectangle, classicFrame.ClassicSize.x, classicFrame.ClassicSize.y);
+            if (classic != null)
+            {
+                rectangle.edge = classic.edge;
+                rectangle.top = classic.top;
+                rectangle.fitPlayers = classic.fitPlayers;
+            }
+
+            return rectangle;
+        }
+
         // Shows the table for the spec. Only one playing area is ever the placement surface: the others are off first.
         private bool ShowTable(TableSpec spec, out string error)
         {
             error = null;
-            if (spec.shape == TableShape.Classic || (spec.shape == TableShape.Model && IsBaseModel(spec.modelId)))
+            if (spec.shape == TableShape.Classic) spec = ClassicAsRectangle(spec); // a game or host that still names it
+            if (spec.shape == TableShape.Model && IsBaseModel(spec.modelId))
             {
                 ShowClassicTable();
                 if (baseTable != null && baseTable.PlayingArea != null && spec.top > 0)
@@ -283,6 +297,9 @@ namespace ConsoleCards.Presentation.Composition
                 float distance = flat.magnitude;
                 float edge = table.EdgeDistance(flat);
                 Renderer legRenderer = legs[i].GetComponent<Renderer>();
+                // Owner, 2026-12-24 ("the legs … bad colouring"): the base model's leather and metal picture does not
+                // fit the theme; the legs take the built table's own body colour.
+                if (legRenderer != null && table.Body != null) legRenderer.sharedMaterial = table.Body;
                 float halfWidth = legRenderer != null ? Mathf.Max(legRenderer.bounds.extents.x, legRenderer.bounds.extents.z) : 0f;
                 float allowed = edge - halfWidth - (0.05f * edge);
                 Vector2 fitted = distance > allowed && distance > 1e-4f && allowed > 0f ? flat * (allowed / distance) : flat;
@@ -474,7 +491,7 @@ namespace ConsoleCards.Presentation.Composition
             {
                 int nextModel = NextCycleModel(tableModels.IndexOf(FindTableModel(tableSpec.modelId)));
                 if (nextModel >= 0) model = ModelSpec(tableModels[nextModel]);
-                else return new TableSpec { shape = TableShape.Classic, edge = tableSpec.edge };
+                else return ClassicAsRectangle(tableSpec); // Classic is retired: back to the first built shape
             }
 
             if (model != null) return model;
