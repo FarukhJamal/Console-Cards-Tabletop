@@ -66,6 +66,35 @@ namespace ConsoleCards.Editor.Board
             if (abilities.Count > 0 && GUILayout.Button("Give one of every Ability"))
                 Done(TrapFloorDevFixtures.GiveSeatEveryAbility(host, seat));
 
+            // Owner, 2026-12-23: test Lasso (and Insurance) with a teammate in Team Play.
+            EditorGUILayout.Space();
+            EditorGUILayout.LabelField("Team Play: Lasso and Insurance", EditorStyles.boldLabel);
+            int turnSeat = TrapFloorDevFixtures.TurnSeat(host);
+            int teammate = TrapFloorDevFixtures.TeammateSeatOfTurnPlayer(host);
+            EditorGUILayout.HelpBox(
+                (turnSeat < 0 ? "No player turn now." : $"Turn: seat {turnSeat + 1}.")
+                    + (teammate < 0 ? " (Teams only in Team Play: seats 1+3 are TEAM 1, 2+4 TEAM 2, on the name tags.)" : $" Teammate: seat {teammate + 1}.")
+                    + "\nLasso: give it to the teammate and put the teammate on the floor (Lasso pulls to the holder's tile, so they "
+                    + "must stand on a tile, not at their start corner). Then put the turn player next to a Fall Trap (or a Spring off "
+                    + "the floor) and step on it: right-click the Trap tile › Lasso. For a collapse: roll the floor dice in the floor "
+                    + "turn, put the seat on the tile waiting for Collapse, then Collapse.",
+                MessageType.None);
+            EditorGUI.BeginDisabledGroup(teammate < 0);
+            if (GUILayout.Button(teammate < 0 ? "Give Lasso to the turn player's teammate" : $"Give Lasso to the turn player's teammate (seat {teammate + 1})"))
+                Done(TrapFloorDevFixtures.GiveTeammateLasso(host));
+            if (teammate >= 0 && GUILayout.Button($"Put the teammate (seat {teammate + 1}) on the floor"))
+                Done(TrapFloorDevFixtures.PutSeatPawnOnFloor(host, teammate));
+            EditorGUI.EndDisabledGroup();
+            EditorGUI.BeginDisabledGroup(turnSeat < 0);
+            if (GUILayout.Button(turnSeat < 0 ? "Give Insurance to the turn player" : $"Give Insurance to the turn player (seat {turnSeat + 1})"))
+                Done(TrapFloorDevFixtures.GiveSeatAbility(host, turnSeat, "Insurance"));
+            if (GUILayout.Button("Turn player: next to a face-down Fall Trap")) Done(TrapFloorDevFixtures.StageActivePawnNextToFaceDown(host, "Fall Trap"));
+            if (GUILayout.Button("Turn player: next to a Spring that throws off the floor"))
+                Done(TrapFloorDevFixtures.StageActivePawnNextToEdgeSpring(host));
+            EditorGUI.EndDisabledGroup();
+            if (GUILayout.Button($"Seat {seat + 1} (picked above): onto the tile waiting for Collapse"))
+                Done(TrapFloorDevFixtures.PutSeatPawnOnCollapseTile(host, seat));
+
             EditorGUILayout.Space();
             EditorGUILayout.LabelField("Put the turn player's pawn next to a tile", EditorStyles.boldLabel);
             EditorGUILayout.HelpBox(

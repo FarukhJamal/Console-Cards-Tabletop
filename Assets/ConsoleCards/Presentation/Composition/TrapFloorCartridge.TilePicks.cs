@@ -834,6 +834,8 @@ namespace ConsoleCards.Presentation.Composition
                 {
                     host.ContextMenus.CloseContextMenu();
                     BeginAbilityUse(card, definition);
+                    // Owner's test, 2026-12-23: the Trap's own popup (Apply) stayed up after the Lasso stopped it.
+                    if (!IsTrapFloorTrapPending(tileId)) CloseFocusedSearchReveal();
                 }));
             }
         }

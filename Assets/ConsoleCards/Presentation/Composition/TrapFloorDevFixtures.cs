@@ -172,7 +172,10 @@ namespace ConsoleCards.Presentation.Composition
         // Editor only (this whole file), host only (it refuses on a joined computer), logged as "[Scenario] SETUP".
 
         /// <summary>Places the turn player's pawn next to the nearest tile named <paramref name="targetName"/>; returns the step to take.</summary>
-        public static string StageActivePawnNextTo(TabletopComposition host, string targetName)
+        public static string StageActivePawnNextTo(TabletopComposition host, string targetName) =>
+            StageActivePawnNextToCells(host, CellsNamed(host != null ? host.trapFloorTemplate : null, targetName), targetName);
+
+        private static string StageActivePawnNextToCells(TabletopComposition host, List<TrapFloorCoordinate> cells, string targetName)
         {
             if (host == null || host.trapFloorTemplate == null || host.TrapFloorGame == null || host.trapFloorTurnState == null || host.matchState == null)
                 return "[Scenario] FAIL setup: no Trap Floor table in play.";
@@ -194,7 +197,7 @@ namespace ConsoleCards.Presentation.Composition
             TrapFloorCoordinate? bestTarget = null, bestStand = null;
             int bestDistance = int.MaxValue;
             int named = 0, collapsed = 0, taken = 0;
-            foreach (TrapFloorCoordinate target in CellsNamed(template, targetName))
+            foreach (TrapFloorCoordinate target in cells)
             {
                 named++;
                 if (!template.TryGetFloorCardId(target, out TabletopObjectId targetId)) continue;
@@ -237,6 +240,152 @@ namespace ConsoleCards.Presentation.Composition
             int stepX = bestTarget.Value.X - bestStand.Value.X, stepY = bestTarget.Value.Y - bestStand.Value.Y;
             return $"[Scenario] SETUP (host-only, no rules run): {host.FormatPlayerName(active)}'s pawn {from} → {bestStand.Value}, next to "
                 + $"'{targetName}' at {bestTarget.Value}. Production step to make now: Pawn ({stepX:+0;-0;0},{stepY:+0;-0;0}).";
+        }
+
+        // ---------- Team Play tests (owner, 2026-12-23: "give myself Lasso and test that with my teammate") ----------
+
+        /// <summary>The seat (0-based, as the Test Bench counts them) of the turn player; -1: none.</summary>
+        public static int TurnSeat(TabletopComposition host)
+        {
+            if (host == null || host.trapFloorTemplate == null || host.trapFloorTurnState == null || host.matchState == null) return -1;
+            PlayerId active = host.trapFloorTurnState.ActivePlayerId;
+            for (int i = 0; i < host.trapFloorTemplate.Players.Count; i++)
+            {
+                if (host.matchState.Seats.TryGetValue(host.trapFloorTemplate.Players[i].SeatId, out ConsoleCards.Core.Domain.Seats.SeatState seat)
+                    && seat.OccupantPlayerId == active)
+                    return i;
+            }
+
+            return -1;
+        }
+
+        /// <summary>The turn player's teammate's seat (Team Play: partners sit opposite); -1: none.</summary>
+        public static int TeammateSeatOfTurnPlayer(TabletopComposition host)
+        {
+            int turnSeat = TurnSeat(host);
+            if (turnSeat < 0 || host.TrapFloorGame == null || host.TrapFloorGame.WinMode != TrapFloorWinMode.TeamPlay) return -1;
+            int team = host.trapFloorTemplate.Players[turnSeat].LayoutSeatIndex % 2;
+            for (int i = 0; i < host.trapFloorTemplate.Players.Count; i++)
+            {
+                if (i != turnSeat && host.trapFloorTemplate.Players[i].LayoutSeatIndex % 2 == team) return i;
+            }
+
+            return -1;
+        }
+
+        /// <summary>
+        /// Setup only: puts seat <paramref name="seatIndex"/>'s pawn on the free floor tile nearest to it (a Lasso pulls a
+        /// teammate to the holder's tile, so the holder must stand on the floor). Written straight into the host's table
+        /// like the other scenario setups (no rules run: the tile is not turned over).
+        /// </summary>
+        public static string PutSeatPawnOnFloor(TabletopComposition host, int seatIndex)
+        {
+            if (host == null || (host.HasOnline && host.Online.InRoom && !host.Online.IsHosting && !host.Online.IsPrivateHost))
+                return "[Scenario] FAIL setup: host only.";
+            TrapFloorTemplateDefinition template = host.trapFloorTemplate;
+            TrapFloorCartridge game = host.TrapFloorGame;
+            if (template == null || game == null || host.matchState == null || seatIndex < 0 || seatIndex >= template.Players.Count)
+                return "[Scenario] FAIL setup: no such seat on this Trap Floor table.";
+            TrapFloorPlayerSetupDefinition setup = template.Players[seatIndex];
+            if (!host.matchState.Pawns.TryGetValue(setup.PawnId, out PawnState pawn)
+                || !host.matchState.Seats.TryGetValue(setup.SeatId, out ConsoleCards.Core.Domain.Seats.SeatState seat))
+                return "[Scenario] FAIL setup: the seat has no pawn.";
+            if (game.TryReadPawnTile(setup.PawnId, out TrapFloorCoordinate already)
+                && game.IsWalkableTile(already.X, already.Y))
+                return $"[Scenario] SETUP: seat {seatIndex + 1}'s pawn already stands on the floor at {already}.";
+            TabletopPose at = pawn.BaseState.Pose;
+            TrapFloorCoordinate? best = null;
+            CardInstanceState bestCard = null;
+            float bestDistance = float.MaxValue;
+            foreach (KeyValuePair<TrapFloorCoordinate, TabletopObjectId> cell in template.FloorCardIds)
+            {
+                if (!game.IsWalkableTile(cell.Key.X, cell.Key.Y) || !host.matchState.Cards.TryGetValue(cell.Value, out CardInstanceState card)) continue;
+                bool taken = false;
+                for (int i = 0; i < template.Players.Count && !taken; i++)
+                    taken = i != seatIndex && game.TryReadPawnTile(template.Players[i].PawnId, out TrapFloorCoordinate other) && other.Equals(cell.Key);
+                if (taken) continue;
+                double dx = card.BaseState.Pose.Position.X - at.Position.X, dy = card.BaseState.Pose.Position.Y - at.Position.Y;
+                float distance = (float)((dx * dx) + (dy * dy));
+                if (distance >= bestDistance) continue;
+                bestDistance = distance;
+                best = cell.Key;
+                bestCard = card;
+            }
+
+            if (!best.HasValue) return "[Scenario] FAIL setup: no free floor tile.";
+            PawnView view = null;
+            foreach (PawnView candidate in host.Registry.pawnViews)
+                if (candidate != null && candidate.IsBound && candidate.ObjectId == setup.PawnId) view = candidate;
+            TabletopObjectState state = pawn.BaseState;
+            TabletopPose pose = new TabletopPose(bestCard.BaseState.Pose.Position, state.Pose.RotationDegrees, state.Pose.Layer, state.Pose.LocalOrder);
+            if (state.PhysicalState != null && view != null && view.PhysicalObject != null && host.physicalAuthority != null)
+            {
+                if (!host.physicalAuthority.Surfaces.TryResolveAuthoredLooseObject(pose, seat.OccupantPlayerId, view.PhysicalObject.PhysicalCollider, state.IsUserLocked, out PhysicalObjectState placed))
+                    return "[Scenario] FAIL setup: the tile's place is not on the table.";
+                state.SetPhysicalState(view.PhysicalObject.RestingOnTable(placed));
+            }
+
+            state.SetPose(pose);
+            view?.ApplyAcceptedState();
+            return $"[Scenario] SETUP (host-only, no rules run): seat {seatIndex + 1}'s pawn put on the floor at {best.Value} (the tile is not turned over).";
+        }
+
+        /// <summary>A Lasso from the Ability deck for the turn player's teammate, owned like a bought card.</summary>
+        public static string GiveTeammateLasso(TabletopComposition host)
+        {
+            int teammate = TeammateSeatOfTurnPlayer(host);
+            return teammate < 0
+                ? "[Scenario] FAIL setup: Team Play only, during a player turn (the teammate of the turn player gets the Lasso)."
+                : GiveSeatAbility(host, teammate, "Lasso");
+        }
+
+        /// <summary>Puts the turn player's pawn next to a face-down tile named <paramref name="targetName"/> (one already turned over does nothing again).</summary>
+        public static string StageActivePawnNextToFaceDown(TabletopComposition host, string targetName)
+        {
+            TrapFloorTemplateDefinition template = host != null ? host.trapFloorTemplate : null;
+            if (template == null || host.matchState == null) return "[Scenario] FAIL setup: no Trap Floor table in play.";
+            List<TrapFloorCoordinate> cells = CellsNamed(template, targetName);
+            for (int i = cells.Count - 1; i >= 0; i--)
+            {
+                if (!template.TryGetFloorCardId(cells[i], out TabletopObjectId id)
+                    || !template.TryGetFloorCardState(host.matchState, id, out TrapFloorFloorCardState floor)
+                    || floor.IsRevealed)
+                    cells.RemoveAt(i);
+            }
+
+            return cells.Count == 0
+                ? $"[Scenario] FAIL setup: no face-down '{targetName}' is left on this floor."
+                : StageActivePawnNextToCells(host, cells, targetName + " (face down)");
+        }
+
+        /// <summary>Puts the turn player's pawn next to a face-down Spring Trap that throws off the floor.</summary>
+        public static string StageActivePawnNextToEdgeSpring(TabletopComposition host)
+        {
+            List<TrapFloorCoordinate> cells = new List<TrapFloorCoordinate>();
+            TrapFloorTemplateDefinition template = host != null ? host.trapFloorTemplate : null;
+            if (template == null || host.matchState == null) return "[Scenario] FAIL setup: no Trap Floor table in play.";
+            foreach (KeyValuePair<TrapFloorCoordinate, TabletopObjectId> cell in template.FloorCardIds)
+            {
+                if (!template.TryGetFloorCardState(host.matchState, cell.Value, out TrapFloorFloorCardState floor)
+                    || floor.IsRevealed
+                    || floor.Content.TrapEffect != TrapFloorTrapEffectCategory.SpringLaunch)
+                    continue;
+                int x = cell.Key.X, y = cell.Key.Y;
+                switch (floor.Content.LaunchDirection)
+                {
+                    case TrapFloorBlindMovementDirection.Up: y += 1; break;
+                    case TrapFloorBlindMovementDirection.Down: y -= 1; break;
+                    case TrapFloorBlindMovementDirection.Left: x -= 1; break;
+                    case TrapFloorBlindMovementDirection.Right: x += 1; break;
+                    default: continue;
+                }
+
+                if (x < 1 || y < 1 || x > template.GridColumns || y > template.GridRows) cells.Add(cell.Key);
+            }
+
+            return cells.Count == 0
+                ? "[Scenario] FAIL setup: no face-down Spring on this floor throws off the floor (deal again: Debug › Deal Next Trap Floor)."
+                : StageActivePawnNextToCells(host, cells, "Spring Trap (throws off the floor)");
         }
 
         /// <summary>The state every computer must agree on, from the host's table (Editor Console only; names no hidden tile).</summary>
@@ -285,7 +434,9 @@ namespace ConsoleCards.Presentation.Composition
         /// </summary>
         public static string PutSeatPawnOnCollapseTile(TabletopComposition host, int seatIndex)
         {
-            if (host == null || (host.HasOnline && host.Online.InRoom && !host.Online.IsPrivateHost)) return "[Scenario] FAIL setup: host only.";
+            // Owner, 2026-12-23: a normal room's host may stage it too (as StageActivePawnNextTo); a joined computer may not.
+            if (host == null || (host.HasOnline && host.Online.InRoom && !host.Online.IsHosting && !host.Online.IsPrivateHost))
+                return "[Scenario] FAIL setup: host only.";
             TrapFloorTemplateDefinition template = host.trapFloorTemplate;
             TrapFloorCartridge game = host.TrapFloorGame;
             if (template == null || game == null || host.matchState == null || seatIndex < 0 || seatIndex >= template.Players.Count)
