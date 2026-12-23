@@ -845,7 +845,7 @@ namespace ConsoleCards.Presentation.Composition
         {
             if (host.Replicated.Replaying)
             {
-                pendingLassoHint = trapTileId; // its offer is a command: sent after the replay (TickFallAsks)
+                QueueLassoHint(trapTileId); // its offer is a command: sent after the replay (TickFallAsks)
                 return;
             }
 
@@ -869,7 +869,13 @@ namespace ConsoleCards.Presentation.Composition
             if (!PlayAssist.IsFree) OfferLasso(trap, users[0], cards[0]);
             if (!PlayAssist.IsFree)
             {
-                if (!host.IsPlayerOnThisComputer(trap.AffectedPlayerId)) ShowLassoQuestion(trap, users[0], cards[0], definitions[0], null);
+                // Asked once per Trap on this screen (the hint can come from the landing and from its replay).
+                if (!host.IsPlayerOnThisComputer(trap.AffectedPlayerId) && lassoAskedForTrap != trapTileId)
+                {
+                    lassoAskedForTrap = trapTileId;
+                    ShowLassoQuestion(trap, users[0], cards[0], definitions[0], null);
+                }
+
                 return;
             }
 
@@ -1154,6 +1160,9 @@ namespace ConsoleCards.Presentation.Composition
         private bool launchAskAnswered;
         private int launchAskRound = -1;
         private TabletopObjectId pendingLassoHint;
+        private TabletopObjectId lassoAskedForTrap;
+
+        internal void QueueLassoHint(TabletopObjectId trapTileId) => pendingLassoHint = trapTileId;
 
         // Each frame (no allocation): the answerer's own screen shows the open ask, the other screens say whom the turn
         // waits for, and the rules computer goes on after a "Don't use" (the next card that could save them, or the fall).
@@ -1522,6 +1531,22 @@ namespace ConsoleCards.Presentation.Composition
         private void OnAbilityUsed(TrapFloorUseAbilityCommand command, TrapFloorAbilityActivationResult result)
         {
             OnEffectAccepted();
+            // Online test, 2026-12-24: a teammate's Lasso used on another computer left the pulled player's Trap popup
+            // (Apply) up here, with no word of the pull. The host runs a joined computer's use itself (no replay), so this
+            // runs before the replay check.
+            if (result.Succeeded && host.ViewSync.Ready && result.Effect == TrapFloorAbilityEffect.Lasso && result.Trap != null
+                && host.IsPlayerOnThisComputer(result.Trap.AffectedPlayerId)
+                && !host.IsPlayerOnThisComputer(command.Context.RequestedByPlayerId)
+                && !IsTrapFloorTrapPending(result.Trap.FloorCardId))
+            {
+                CloseFocusedSearchReveal();
+                RefreshMovementAssistancePresentation();
+                string line = $"LASSO — {FormatPlayerShortName(command.Context.RequestedByPlayerId)} pulls you off "
+                    + $"{result.Trap.Content.DisplayName}: it does not apply. Move your pawn to the lit tile.";
+                host.FeedbackLine(line, FeedbackSeverity.Info);
+                host.runtimeUi?.ShowFeedbackMessage(line, FeedbackSeverity.Info);
+            }
+
             if (!result.Succeeded || !host.ViewSync.Ready || !ReplayedFromElsewhere) return; // R4: not this screen's own use coming back
             if (TrapFloorAbilityResolutionService.IsFriendEffect(result.Effect)) // Friends (2026-12-20), on the other computers
             {

@@ -325,11 +325,16 @@ namespace ConsoleCards.Presentation.Composition
             // the landings its own player was shown.
             if (result.Succeeded && command.SearchKind == TrapFloorSearchKind.Landing && result.FloorCard != null)
                 host.CountRevealForRecap(result.FloorCard.Content.Category.ToString());
+            // Owner's online test, 24 Dec: the host runs a joined player's landing itself (it is not a replay there), so a
+            // Lasso holder on the host was never asked. A computer where the landing player does not sit checks its own
+            // Lasso holders, next frame (outside this command).
+            if (result.Succeeded && host.ViewSync.Ready && host.trapFloorTurnState != null
+                && !host.IsPlayerOnThisComputer(host.trapFloorTurnState.ActivePlayerId))
+                QueueLassoHint(command.FloorCardId);
             if (!host.ViewSync.Ready || !ReplayedFromElsewhere || !result.Succeeded) return;
             if (host.Registry.TryGetCardView(command.FloorCardId, out CardView floorCardView)) RevealFloorCardView(floorCardView);
             host.RefreshCardContentVisibility();
             RefreshTrapFloorStatusUi();
-            HintLasso(command.FloorCardId); // step 5: a teammate here may pull the turn player off it
             host.StartCoroutine(EnsureRevealShownSoon(command.FloorCardId)); // P8A: the screen shows what the table says
             // R2/R3 (doc 78): the host turned this tile over in this screen's turn player's name (the landing of a Trap's
             // forced move it made for them): the "you landed on" popup, its offers and its messages are shown here, on
