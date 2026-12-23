@@ -94,6 +94,7 @@ namespace ConsoleCards.Presentation.UI
             RemoveListeners();
             model = rules ?? throw new ArgumentNullException(nameof(rules));
             close = closeBook;
+            boundFrame = Time.frameCount;
             lineTemplate.gameObject.SetActive(false);
             tabTemplate.gameObject.SetActive(false);
             BuildSections();
@@ -145,10 +146,32 @@ namespace ConsoleCards.Presentation.UI
             RemoveListeners();
             model = null;
             close = null;
+            if (fade != null) fade.alpha = 1f;
+            introStart = -1f;
+        }
+
+        // Owner, 2026-12-24: over the book that rose from the table, the pages fade in.
+        private const float IntroSeconds = 0.2f;
+        private CanvasGroup fade;
+        private float introStart = -1f;
+        private int boundFrame = -1; // the R that opened the book does not close it again
+
+        public void PlayIntro()
+        {
+            if (fade == null && !TryGetComponent(out fade)) fade = gameObject.AddComponent<CanvasGroup>();
+            fade.alpha = 0f;
+            introStart = Time.unscaledTime;
         }
 
         private void Update()
         {
+            if (introStart >= 0f && fade != null)
+            {
+                float t = Mathf.Clamp01((Time.unscaledTime - introStart) / IntroSeconds);
+                fade.alpha = t * t * (3f - (2f * t));
+                if (t >= 1f) introStart = -1f;
+            }
+
             if (model == null || Keyboard.current == null || IsCovered()) return;
             if (Keyboard.current.escapeKey.wasPressedThisFrame)
             {
@@ -157,6 +180,13 @@ namespace ConsoleCards.Presentation.UI
             }
 
             if (searchField.isFocused) return;
+            // R closes the book as it opens it (the HUD's keys wait while it is open).
+            if (Keyboard.current.rKey.wasPressedThisFrame && Time.frameCount != boundFrame)
+            {
+                Close();
+                return;
+            }
+
             if (Keyboard.current.rightArrowKey.wasPressedThisFrame || Keyboard.current.pageDownKey.wasPressedThisFrame) Turn(2);
             if (Keyboard.current.leftArrowKey.wasPressedThisFrame || Keyboard.current.pageUpKey.wasPressedThisFrame) Turn(-2);
         }

@@ -759,6 +759,7 @@ namespace ConsoleCards.Presentation.Composition
             {
                 // A new or reset table: forget who had the screen when (Undo and seat switches keep it).
                 seatLeftAtLog.Clear();
+                ForgetRulebookSpot(); // the book lies in its own place on a new table (owner, 2026-12-24)
                 seatLeftHandCount.Clear();
                 handSeatSyncFailedFor = PlayerId.Empty;
                 seatSwitchPending = false;

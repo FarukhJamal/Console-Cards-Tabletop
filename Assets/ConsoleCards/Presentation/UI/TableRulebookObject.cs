@@ -170,6 +170,16 @@ namespace ConsoleCards.Presentation.UI
         private float flipTime = -1f;
         private int flipDirection;
         private bool placed;
+        // Owner, 2026-12-24 ("it used to come onto the screen from the table … like Red Dead Redemption"): the book
+        // rises from the table and opens, then the designed screen rulebook takes over (Rise). The 3D book waits
+        // hidden in front of the camera and goes back down when that rulebook is closed.
+        private bool handOff;
+        private bool handedOver;
+        private Action risen;
+        private Func<bool> screenBookOpen;
+        private Renderer[] bookRenderers;
+        private Collider[] bookColliders;
+        private readonly RaycastHit[] surfaceHits = new RaycastHit[16];
 
         /// <summary>True from the moment it starts to rise until it lies on the table again.</summary>
         public bool IsReading => wantOpen || openAmount > 0f;
@@ -335,6 +345,7 @@ namespace ConsoleCards.Presentation.UI
         /// <summary>Where the closed book lies.</summary>
         public void PlaceOnTable(Vector3 position, Quaternion rotation)
         {
+            position.y = SurfaceHeight(position, rotation, position.y);
             restPosition = position;
             restRotation = rotation;
             placed = true;
@@ -344,10 +355,33 @@ namespace ConsoleCards.Presentation.UI
             }
         }
 
+        /// <summary>
+        /// The book rises from the table in front of this camera and opens; once it is up, <paramref name="onRisen"/>
+        /// opens the screen rulebook and the book waits hidden until <paramref name="screenOpen"/> turns false, then it
+        /// goes back down.
+        /// </summary>
+        public void Rise(UnityEngine.Camera camera, Action onRisen, Func<bool> screenOpen)
+        {
+            if (camera == null) return;
+            readingCamera = camera;
+            if (!wantOpen && openAmount <= 0f) readingChanged?.Invoke(true);
+            handOff = true;
+            handedOver = false;
+            risen = onRisen;
+            screenBookOpen = screenOpen;
+            wantOpen = true;
+            openedFrame = Time.frameCount; // the R that opened it does not close it again
+            readingCanvas.SetActive(false);
+            SetBookShown(true);
+        }
+
         /// <summary>Lifts the book in front of this camera and opens it (at the bookmark when there is one).</summary>
         public void Open(UnityEngine.Camera camera)
         {
             if (camera == null || pages.Count == 0) return;
+            handOff = false;
+            handedOver = false;
+            SetBookShown(true);
             readingCamera = camera;
             if (!wantOpen && openAmount <= 0f)
             {
@@ -367,6 +401,7 @@ namespace ConsoleCards.Presentation.UI
 
         public void Close()
         {
+            SetBookShown(true); // a handed-over book goes back down where it can be seen
             if (wantOpen && openAmount <= 0f)
             {
                 // Closed before it began to rise: say so now, or the table's input would stay off.
@@ -386,6 +421,9 @@ namespace ConsoleCards.Presentation.UI
             bool wasReading = IsReading;
             wantOpen = false;
             openAmount = 0f;
+            handOff = false;
+            handedOver = false;
+            SetBookShown(true);
             readingCanvas.SetActive(false);
             flipPage.SetActive(false);
             flipTime = -1f;
@@ -395,7 +433,8 @@ namespace ConsoleCards.Presentation.UI
 
         private void Update()
         {
-            if (wantOpen) ReadKeys();
+            if (handedOver && wantOpen && (screenBookOpen == null || !screenBookOpen())) Close();
+            if (wantOpen && !handedOver) ReadKeys();
             else if (openAmount <= 0f) WatchForClick();
             if (pressing) FollowPress();
 
@@ -404,11 +443,23 @@ namespace ConsoleCards.Presentation.UI
             {
                 openAmount = Mathf.MoveTowards(openAmount, target, Time.unscaledDeltaTime / Mathf.Max(0.05f, openSeconds));
                 Pose(openAmount);
-                if (openAmount <= 0f) readingChanged?.Invoke(false);
+                if (openAmount <= 0f)
+                {
+                    handOff = false;
+                    handedOver = false;
+                    readingChanged?.Invoke(false);
+                }
             }
             else if (wantOpen)
             {
                 Pose(1f); // the camera may still settle
+            }
+
+            if (handOff && wantOpen && !handedOver && openAmount >= 1f)
+            {
+                handedOver = true;
+                SetBookShown(false);
+                risen?.Invoke();
             }
 
             AnimateFlip();
@@ -426,6 +477,7 @@ namespace ConsoleCards.Presentation.UI
                 return;
             }
 
+            if (handOff) return; // rising to hand over: its pages are not read
             if (keys.rightArrowKey.wasPressedThisFrame || keys.dKey.wasPressedThisFrame || keys.pageDownKey.wasPressedThisFrame)
             {
                 NextSpread();
@@ -484,7 +536,7 @@ namespace ConsoleCards.Presentation.UI
 
             if (!moving || !PointOnRestPlane(eye, screen, out Vector3 point)) return;
             Vector3 target = point + grabOffset;
-            target.y = restPosition.y + CarryLift;
+            target.y = SurfaceHeight(target, restRotation, restPosition.y) + CarryLift;
             float follow = 1f - Mathf.Exp(-18f * Time.unscaledDeltaTime);
             transform.position = Vector3.Lerp(transform.position, target, follow);
         }
@@ -501,11 +553,62 @@ namespace ConsoleCards.Presentation.UI
             }
 
             Vector3 put = transform.position;
-            put.y = restPosition.y;
+            put.y = SurfaceHeight(put, restRotation, restPosition.y);
             restPosition = put;
             transform.SetPositionAndRotation(restPosition, restRotation);
             holdingChanged?.Invoke(false);
             movedTo?.Invoke(restPosition);
+        }
+
+        /// <summary>True when this screen point is on the closed book (a press there is the book's own).</summary>
+        public bool IsUnder(UnityEngine.Camera eye, Vector2 screen)
+        {
+            if (!placed || IsReading || eye == null || clickCollider == null || !clickCollider.enabled) return false;
+            return clickCollider.Raycast(eye.ScreenPointToRay(screen), out _, 200f);
+        }
+
+        // Owner, 2026-12-24 ("sometimes it's bugged with the table"): the book was laid at the table's height even on
+        // a Console or a board mat, so it sank into them. It lies on the highest fixed surface under its corners and
+        // middle (loose pieces, which move, and the book itself do not count); never below the given height.
+        private float SurfaceHeight(Vector3 at, Quaternion rotation, float floor)
+        {
+            if (bookColliders == null) bookColliders = GetComponentsInChildren<Collider>(true);
+            Vector3 scale = transform.lossyScale;
+            Vector3 across = rotation * Vector3.right * (scale.x * 0.55f);
+            Vector3 deep = rotation * Vector3.forward * (scale.z * 0.7f);
+            float best = floor;
+            for (int corner = 0; corner < 5; corner++)
+            {
+                Vector3 sample = corner == 0 ? at
+                    : at + (corner == 1 || corner == 2 ? across : -across) + (corner == 1 || corner == 3 ? deep : -deep);
+                int count = Physics.RaycastNonAlloc(
+                    new Ray(new Vector3(sample.x, floor + 3f, sample.z), Vector3.down),
+                    surfaceHits, 3.5f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
+                for (int i = 0; i < count; i++)
+                {
+                    Collider hit = surfaceHits[i].collider;
+                    if (hit == null || IsOwnCollider(hit)) continue;
+                    Rigidbody body = hit.attachedRigidbody;
+                    if (body != null && !body.isKinematic) continue;
+                    if (surfaceHits[i].point.y > best) best = surfaceHits[i].point.y;
+                }
+            }
+
+            return best;
+        }
+
+        private bool IsOwnCollider(Collider collider)
+        {
+            for (int i = 0; i < bookColliders.Length; i++)
+                if (bookColliders[i] == collider) return true;
+            return false;
+        }
+
+        private void SetBookShown(bool shown)
+        {
+            if (bookRenderers == null) bookRenderers = GetComponentsInChildren<Renderer>(true);
+            for (int i = 0; i < bookRenderers.Length; i++)
+                if (bookRenderers[i] != null) bookRenderers[i].forceRenderingOff = !shown;
         }
 
         private bool PointOnRestPlane(UnityEngine.Camera eye, Vector2 screen, out Vector3 point)
@@ -554,7 +657,7 @@ namespace ConsoleCards.Presentation.UI
         // The tabs hang off the open book's right edge, from just under its top.
         private void PlaceTabs()
         {
-            bool show = wantOpen && openAmount >= 0.99f && readingCamera != null && sectionPages.Count > 0;
+            bool show = wantOpen && !handOff && openAmount >= 0.99f && readingCamera != null && sectionPages.Count > 0;
             if (show != tabsShown)
             {
                 tabsShown = show;

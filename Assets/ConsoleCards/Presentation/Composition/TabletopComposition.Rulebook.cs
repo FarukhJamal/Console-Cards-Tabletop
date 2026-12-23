@@ -118,12 +118,41 @@ namespace ConsoleCards.Presentation.Composition
             return true;
         }
 
+        // Owner, 2026-12-24: the book rises from the table to the screen and opens, then the designed rulebook (the
+        // screen book, 10 Dec) takes over; closing it lays the book back on the table. Without the screen book the
+        // 3D book's own pages are read, as before.
         private bool OpenRulebookObject()
         {
             if (rulebookObject == null || !rulebookObject.gameObject.activeInHierarchy || targetCamera == null) return false;
             runtimeUi?.ClosePanelsForBook();
-            rulebookObject.Open(targetCamera);
+            rulebookObject.Rise(targetCamera, rulebookRisen ??= HandOverRulebook, screenRulebookOpen ??= IsScreenRulebookOpen);
             return true;
+        }
+
+        private Action rulebookRisen;
+        private Func<bool> screenRulebookOpen;
+
+        private bool IsScreenRulebookOpen() => runtimeUi != null && runtimeUi.IsRulebookOpen;
+
+        private void HandOverRulebook()
+        {
+            runtimeUi?.OpenScreenRulebook();
+            if (IsScreenRulebookOpen()) runtimeUi.PlayRulebookIntro();
+            else if (rulebookObject != null && targetCamera != null) rulebookObject.Open(targetCamera);
+        }
+
+        /// <summary>Owner, 2026-12-24: a press on the closed book is the book's (a click opens it, a hold carries it).</summary>
+        internal bool IsPointerOnRulebook(Vector2 screen)
+        {
+            return rulebookObject != null && rulebookObject.gameObject.activeInHierarchy
+                && rulebookObject.IsUnder(targetCamera, screen);
+        }
+
+        /// <summary>A new or reset table: the book goes back to its own place (a moved spot was kept across games).</summary>
+        internal void ForgetRulebookSpot()
+        {
+            rulebookMovedTo = null;
+            rulebookPlacedAt = null;
         }
 
         private void RebindRulebookObject(RulesCardModel rules)
@@ -212,23 +241,15 @@ namespace ConsoleCards.Presentation.Composition
             rulebookMovedTo = position;
             if (rulebookObject != null && rulebookObject.gameObject.activeInHierarchy) PlaceRulebookObject();
         }
-        private bool rulebookHeldInputWasOn;
-
-        // While the book is carried the table does not also start a selection box or a camera drag under it.
+        // While the book is carried the table does not also start a selection box or a camera drag under it. Owner,
+        // 2026-12-24 ("the selection box is made with it"): the table's input was switched off for the carry, so the
+        // object input ran on its own and drew a box from the screen's corner. It stays on: the press on the book is
+        // taken by TryBeginSelect, and anything the press began is cancelled here.
         private void SetRulebookHeld(bool held)
         {
-            if (inputFrameCoordinator == null) return;
-            if (held)
-            {
-                rulebookHeldInputWasOn = inputFrameCoordinator.enabled;
-                inputFrameCoordinator.enabled = false;
-                return;
-            }
-
-            if (rulebookHeldInputWasOn && frameCoordinatorEnabledByComposition && !rulebookReading)
-            {
-                inputFrameCoordinator.enabled = true;
-            }
+            if (!held) return;
+            interactionRouter?.Cancel();
+            CancelSelectPress();
         }
 
         private bool TryGetBoardRulebookPose(out Vector3 position, out Quaternion rotation)

@@ -336,6 +336,16 @@ namespace ConsoleCards.Presentation.Composition
 
         bool ITabletopSelectHandler.TryBeginSelect(TabletopObjectView viewUnderPointer, Vector2 screenPosition)
         {
+            // Owner, 2026-12-24 ("when you hold it and drag it, the selection box is made with it"): a press on the
+            // closed rulebook is the book's own. The press is taken (no selection box, no board or Console pick-up and
+            // no camera drag under it) and nothing else happens.
+            if (viewUnderPointer == null && IsPointerOnRulebook(screenPosition))
+            {
+                selectPressActive = false;
+                selectBoxShown = false;
+                return true;
+            }
+
             // Doc 57: a press on the turn cartridge picks it up; let go on the next Console to pass the turn.
             if (TryPressTurnCartridge(screenPosition))
             {

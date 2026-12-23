@@ -1801,8 +1801,16 @@ namespace ConsoleCards.Presentation.UI
         /// <summary>Opens the reading view from the HUD or keyboard. The tabletop object is opened directly.</summary>
         public void OpenRulebook()
         {
+            if (rulebookRules == null || IsRulebookOpen) return;
+            // Owner, 2026-12-24: the book on the table rises to the screen first, then opens this rulebook.
+            if (physicalRulebookOpen != null && physicalRulebookOpen()) return;
             OpenScreenRulebook();
-            if (rulebookRules != null && !IsRulebookOpen) physicalRulebookOpen?.Invoke();
+        }
+
+        /// <summary>The screen rulebook fades in over the risen book.</summary>
+        public void PlayRulebookIntro()
+        {
+            if (IsVisible(rulebookView)) rulebookView.PlayIntro();
         }
 
         /// <summary>The full screen rulebook (search, tabs, house rules).</summary>
