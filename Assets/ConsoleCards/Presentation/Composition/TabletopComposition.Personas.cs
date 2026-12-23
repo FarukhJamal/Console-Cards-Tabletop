@@ -33,6 +33,7 @@ namespace ConsoleCards.Presentation.Composition
             public PersonaAvatarView Avatar;
             public TextMesh RimName;
             public int AvatarIndex = int.MinValue;
+            public int Team = int.MinValue; // owner, 2026-12-23: Team Play's team (-1: no teams)
             public SeatId SeatId;
             public PlayerId Occupant;
             public string Name;
@@ -47,6 +48,10 @@ namespace ConsoleCards.Presentation.Composition
         }
 
         private readonly List<SeatPersona> seatPersonas = new List<SeatPersona>(8);
+
+        // Owner, 2026-12-23: the team's colour on the seat's name tag (not the seat colours, so the two teams read apart).
+        private static readonly Color Team1TagColour = new Color(1f, 1f, 1f, 1f);
+        private static readonly Color Team2TagColour = new Color(0.75f, 0.5f, 1f, 1f);
         private PersonaSet personaSet;
         private bool personaSetUnavailable;
         private Transform personaRoot;
@@ -326,7 +331,11 @@ namespace ConsoleCards.Presentation.Composition
             string nameSource = profile != null ? profile.displayName : null;
             PersonaLook wanted = profile != null && profile.persona != null ? profile.persona : null;
             int avatarIndex = profile != null ? profile.avatar : seat.LayoutSeatIndex;
+            int team = ActiveCartridge is TrapFloorCartridge game && game.WinMode == TrapFloorWinMode.TeamPlay
+                ? seat.LayoutSeatIndex % 2
+                : -1; // Team Play: partners sit opposite (seats 1 and 3, seats 2 and 4)
             bool changed = persona.SeatId != seat.SeatId
+                || persona.Team != team
                 || persona.Occupant != occupant
                 || !ReferenceEquals(persona.NameSource, nameSource)
                 || persona.AvatarIndex != avatarIndex
@@ -340,6 +349,7 @@ namespace ConsoleCards.Presentation.Composition
             (wanted ?? PersonaLook.ForSeat(seat.LayoutSeatIndex)).CopyTo(persona.Look);
             persona.Colour = PlayerSeatColor(seat.LayoutSeatIndex);
             persona.AvatarIndex = avatarIndex;
+            persona.Team = team;
             if (persona.View != null) persona.View.Apply(persona.Look, personaSet, persona.Colour, persona.Name);
             if (persona.Tag != null) persona.Tag.Apply(persona.Name, persona.Colour);
             if (persona.Avatar != null)
@@ -349,7 +359,8 @@ namespace ConsoleCards.Presentation.Composition
                 string colour = PlayerColorName(seat.LayoutSeatIndex).ToLowerInvariant();
                 if (colour.Length > 0) colour = char.ToUpperInvariant(colour[0]) + colour.Substring(1);
                 persona.Avatar.ShowNameTag(persona.Name, personaSet.AvatarNameTag, personaSet.NameTagLetters,
-                    personaSet.NameTagGap, colour, occupant == localPlayerId && !occupant.IsEmpty);
+                    personaSet.NameTagGap, colour, occupant == localPlayerId && !occupant.IsEmpty,
+                    team < 0 ? null : TrapFloorCartridge.TeamName(team).ToUpperInvariant(), team == 0 ? Team1TagColour : Team2TagColour);
                 if (newTag && persona.Avatar.NameTag != null)
                     WorldTextDepth.Apply(persona.Avatar.NameTag, persona.Avatar.UsesStyledNameTag);
             }

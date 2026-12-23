@@ -36,7 +36,7 @@ namespace ConsoleCards.Presentation.Feedback
         /// player's name, over the picture or under it (made once, from the frame's own quad and material).
         /// </summary>
         public void ShowNameTag(string displayName, PersonaSet.NameTagPlace place, float letters, float gap,
-            string seatColour = null, bool isLocal = false)
+            string seatColour = null, bool isLocal = false, string team = null, Color teamColour = default)
         {
             if (place == PersonaSet.NameTagPlace.Off || frame == null)
             {
@@ -76,12 +76,15 @@ namespace ConsoleCards.Presentation.Feedback
             string name = displayName ?? string.Empty;
             string suffix = showSeatColourInTag && !string.IsNullOrEmpty(seatColour)
                 ? " - " + seatColour + (isLocal ? " (You)" : string.Empty) : string.Empty;
+            // Owner, 2026-12-23 (Team Play: "unable to identify which teams"): the team follows, in its own colour.
+            string teamPart = showSeatColourInTag && !string.IsNullOrEmpty(team) ? " · " + team : string.Empty;
             if (showSeatColourInTag) width *= 1.4f;
-            float nameLength = name.Length + suffix.Length;
+            float nameLength = name.Length + suffix.Length + teamPart.Length;
             float fit = width * 0.9f / Mathf.Max(1f, nameLength * 0.62f * 6.4f);
             tagText.characterSize = Mathf.Min(letters, fit);
             tagText.text = !showSeatColourInTag ? name : name.Replace('<', '‹').Replace('>', '›')
-                + $"<color=#{ColorUtility.ToHtmlStringRGB(colour)}>{suffix}</color>";
+                + $"<color=#{ColorUtility.ToHtmlStringRGB(colour)}>{suffix}</color>"
+                + (teamPart.Length > 0 ? $"<color=#{ColorUtility.ToHtmlStringRGB(teamColour)}>{teamPart}</color>" : string.Empty);
             tagText.color = Color.white;
             float height = tagText.characterSize * 6.4f * 1.6f;
             tagPlate.transform.localScale = new Vector3(width, height, 1f);
