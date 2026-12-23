@@ -114,6 +114,7 @@ namespace ConsoleCards.Presentation.UI
             SetLabel(cancelButton, model.CancelText, ref cancelLabelText);
             SetLabel(doneButton, model.DoneText, ref doneLabelText);
 
+            LayOutShapes(model);
             for (int i = 0; i < shapeButtons.Length; i++)
             {
                 int shape = i;
@@ -146,6 +147,7 @@ namespace ConsoleCards.Presentation.UI
 
             BindLook(model);
             statusLabel.text = model.Status;
+            LayOutPage(model);
             undoButton.interactable = model.CanUndo;
             redoButton.interactable = model.CanRedo;
             closeButton.onClick.AddListener(HandleCancel);
@@ -175,7 +177,182 @@ namespace ConsoleCards.Presentation.UI
             PlaceHandles();
         }
 
-        private void LateUpdate() => PlaceHandles();
+        private void LateUpdate()
+        {
+            // The canvas can change size while the panel is open (a resized window): lay the page out again.
+            if (shown != null && transform is RectTransform page && !Mathf.Approximately(page.rect.height, laidOutHeight))
+                LayOutPage(shown);
+            PlaceHandles();
+        }
+
+        // ---- Layout (owner, 2026-12-24: "look at the UI layouts, anchoring … they are not looking good") ----
+        // The page is authored for 1920 × 1080 with every part pinned to the top left, so on a wider window its bottom
+        // (the note and Apply) fell off the screen, rows a shape hides left gaps, and TOP / Fit the players lay over
+        // the edge rows. Here the bottom bar keeps to the bottom, the two frames fill the height between, the settings
+        // stack with no gaps or overlaps, and the camera's view follows the From above frame. Classic is retired:
+        // its tile is hidden and the other five close up.
+        private const float PageTop = 220f;
+        private const float BottomBar = 64f;
+        private const float RowStep = 84f;
+        private const float PreviewTopInset = 53.33f;
+        private static readonly Vector2[] ShapeSlots =
+        {
+            new Vector2(26.67f, -60f), new Vector2(249.33f, -60f), new Vector2(472f, -60f),
+            new Vector2(138f, -173.33f), new Vector2(360.67f, -173.33f),
+        };
+
+        private static readonly int[][] FieldLines =
+        {
+            new[] { (int)TableField.Width, (int)TableField.Depth },
+            new[] { (int)TableField.Corners, (int)TableField.Points, (int)TableField.InnerSize },
+            new[] { (int)TableField.EdgeHeight, (int)TableField.EdgeWidth },
+        };
+
+        private float laidOutHeight = -1f;
+        private RectTransform fromAbove;
+        private RectTransform settings;
+        private RectTransform pageBottom;
+        private RectTransform pageLeft;
+        private RectTransform pageRight;
+        private RectTransform note;
+        private RectTransform done;
+        private bool partsFound;
+
+        private void FindParts()
+        {
+            if (partsFound) return;
+            partsFound = true;
+            fromAbove = transform.Find("FromAbove") as RectTransform;
+            settings = transform.Find("Settings") as RectTransform;
+            pageBottom = transform.Find("PageBottom") as RectTransform;
+            pageLeft = transform.Find("PageLeft") as RectTransform;
+            pageRight = transform.Find("PageRight") as RectTransform;
+            note = transform.Find("Note") as RectTransform;
+            done = doneButton != null ? doneButton.transform as RectTransform : null;
+        }
+
+        private void LayOutShapes(TablePanelModel model)
+        {
+            FindParts();
+            if (settings == null || shapeButtons.Length != TablePanelModel.ShapeCount || shapeButtons[0] == null) return;
+            shapeButtons[0].gameObject.SetActive(model.ShowClassicShape);
+            if (model.ShowClassicShape) return;
+            for (int i = 1; i < shapeButtons.Length && i - 1 < ShapeSlots.Length; i++)
+            {
+                if (shapeButtons[i] != null && shapeButtons[i].transform is RectTransform tile)
+                    tile.anchoredPosition = ShapeSlots[i - 1];
+            }
+        }
+
+        private void LayOutPage(TablePanelModel model)
+        {
+            if (!(transform is RectTransform page)) return;
+            FindParts();
+            if (settings == null || fromAbove == null) return; // an older panel without the board 12 parts
+            float height = page.rect.height;
+            float width = page.rect.width;
+            if (height <= 0f || width <= 0f) return;
+            laidOutHeight = height;
+            float frameHeight = Mathf.Max(300f, height - PageTop - BottomBar);
+
+            if (note != null) SetTop(note, height - 56f);
+            if (done != null) SetTop(done, height - 53.33f);
+            // The page's cover strips frame the camera's view: the bottom one now covers the whole bottom bar (the
+            // table HUD showed through above it).
+            if (pageBottom != null)
+            {
+                pageBottom.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, BottomBar);
+                SetTop(pageBottom, height - BottomBar);
+            }
+
+            if (pageLeft != null) pageLeft.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, height - 273.33f - BottomBar);
+            if (pageRight != null) pageRight.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, height - 273.33f - BottomBar);
+            SizeFrame(fromAbove, frameHeight, 1f);
+
+            // One scale for every shape (sized for the most rows), so the panel does not jump between shapes.
+            float needed = StackSettings(model, out int lines) + ((FieldLines.Length - lines) * RowStep);
+            float fit = needed > frameHeight ? frameHeight / needed : 1f;
+            settings.localScale = new Vector3(fit, fit, 1f);
+            SizeFrame(settings, frameHeight / fit, fit);
+
+            // The camera draws inside the From above frame, under its caption.
+            float left = fromAbove.anchoredPosition.x / width;
+            float bottom = BottomBar / height;
+            float top = (-fromAbove.anchoredPosition.y + PreviewTopInset) / height;
+            previewViewport = new Rect(left, bottom, fromAbove.rect.width / width, Mathf.Max(0.1f, 1f - bottom - top));
+            FrameCamera(model.Camera);
+        }
+
+        // The settings rows top to bottom: shapes, the size rows a shape shows (two to a line), the edge, TOP and Fit the
+        // players, the status, Save as new table and Reset. Returns the height they need.
+        private float StackSettings(TablePanelModel model, out int lines)
+        {
+            lines = 0;
+            float y = model.ShowShapes ? -276f : -60f;
+            for (int line = 0; line < FieldLines.Length; line++)
+            {
+                int placed = 0;
+                int[] fields = FieldLines[line];
+                for (int f = 0; f < fields.Length; f++)
+                {
+                    int i = fields[f];
+                    if (i >= fieldRows.Length || fieldRows[i] == null || !model.ShowField[i]) continue;
+                    if (placed < 2 && fieldRows[i].transform is RectTransform row)
+                        row.anchoredPosition = new Vector2(placed == 0 ? 25.5f : 354f, y);
+                    placed++;
+                }
+
+                if (placed == 0) continue;
+                y -= RowStep;
+                lines++;
+            }
+
+            if (model.ShowEdge && edgeRow.transform is RectTransform edgeRect)
+            {
+                edgeRect.anchoredPosition = new Vector2(edgeRect.anchoredPosition.x, y - 6f);
+                y -= 6f + edgeRect.rect.height + 12f;
+            }
+
+            if (lookRoot != null && model.ShowLook && lookRoot.transform is RectTransform look)
+            {
+                look.anchoredPosition = new Vector2(look.anchoredPosition.x, y);
+                y -= look.rect.height + 6f;
+            }
+
+            RectTransform status = statusLabel.rectTransform;
+            status.anchoredPosition = new Vector2(status.anchoredPosition.x, y);
+            y -= status.rect.height + 6f;
+            float buttons = 0f;
+            if (saveAsButton != null && saveAsButton.transform is RectTransform save)
+            {
+                save.anchoredPosition = new Vector2(save.anchoredPosition.x, y);
+                buttons = save.rect.height;
+            }
+
+            if (resetButton.transform is RectTransform reset)
+            {
+                reset.anchoredPosition = new Vector2(reset.anchoredPosition.x, y);
+                buttons = Mathf.Max(buttons, reset.rect.height);
+            }
+
+            return -y + buttons + 24f;
+        }
+
+        // A frame's height, with its two lower corner pieces kept at its bottom.
+        private static void SizeFrame(RectTransform frame, float height, float scale)
+        {
+            frame.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, height);
+            for (int i = 0; i < frame.childCount; i++)
+            {
+                if (!(frame.GetChild(i) is RectTransform child)) continue;
+                if (child.name == "FrameCorner2" || child.name == "FrameCorner3")
+                    child.anchoredPosition = new Vector2(child.anchoredPosition.x, -(height - child.rect.height));
+            }
+        }
+
+        // Moves a top-left pinned part so its top is this far below the page's top.
+        private static void SetTop(RectTransform part, float fromTop) =>
+            part.anchoredPosition = new Vector2(part.anchoredPosition.x, -fromTop);
 
         // Keeps each handle over its point of the table as the camera moves. No allocation.
         private void PlaceHandles()
@@ -357,6 +534,9 @@ namespace ConsoleCards.Presentation.UI
 
         /// <summary>LAYOUT-1: false hides the shape buttons (the Arrange table panel).</summary>
         public bool ShowShapes = true;
+
+        /// <summary>Owner, 2026-12-24: the Classic table is retired, so its tile is hidden unless this is set.</summary>
+        public bool ShowClassicShape;
 
         /// <summary>LAYOUT-1: false hides Undo and Redo.</summary>
         public bool ShowHistory = true;
