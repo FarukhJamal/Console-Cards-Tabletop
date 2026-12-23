@@ -494,10 +494,15 @@ namespace ConsoleCards.Presentation.Composition
                     continue;
                 }
 
+                // Online test, 24 Dec: a joined computer's seat is not played here, so a step in that player's name is
+                // not run on the host ("another computer plays that seat"); the host's own player makes the move for it.
                 ConsoleCards.Application.Results.TransferCardResult moved =
                     host.TableAuthority.Submit<ConsoleCards.Application.Commands.TransferCardCommand, ConsoleCards.Application.Results.TransferCardResult>(
                         new ConsoleCards.Application.Commands.TransferCardCommand(
-                            host.CreateCommandContext(seat.OccupantPlayerId), cardId, deck.Id, setup.HandContainerId, null));
+                            host.IsPlayerOnThisComputer(seat.OccupantPlayerId)
+                                ? host.CreateCommandContext(seat.OccupantPlayerId)
+                                : host.CreateCommandContext(),
+                            cardId, deck.Id, setup.HandContainerId, null));
                 if (!moved.Succeeded) return $"[Scenario] FAIL setup: the move was refused ({moved.Error}).";
                 // Owned like a bought card (TrapFloorShop sets the owner); an unowned card is an unbought draw.
                 card.BaseState.SetOwner(seat.OccupantPlayerId);
