@@ -68,7 +68,8 @@ namespace ConsoleCards.Presentation.Composition
                     continue;
                 }
 
-                float t = Mathf.Clamp01((now - hop.Started) / Mathf.Max(0.05f, hop.Spring ? PawnSpringArc.Seconds : pawnHopSeconds));
+                float seconds = hop.Seconds > 0f ? hop.Seconds : hop.Spring ? PawnSpringArc.Seconds : pawnHopSeconds;
+                float t = Mathf.Clamp01((now - hop.Started - hop.Delay) / Mathf.Max(0.05f, seconds));
                 if (t >= 1f || hop.Visual.parent == null)
                 {
                     hop.Visual.localPosition = hop.RestLocal;
@@ -86,7 +87,7 @@ namespace ConsoleCards.Presentation.Composition
 
                 float eased = t * t * (3f - (2f * t));
                 hop.Visual.position = Vector3.Lerp(hop.StartWorld, restWorld, eased)
-                    + (Vector3.up * (pawnHopHeight * 4f * t * (1f - t)));
+                    + (Vector3.up * ((hop.Height > 0f ? hop.Height : pawnHopHeight) * 4f * t * (1f - t)));
             }
         }
 

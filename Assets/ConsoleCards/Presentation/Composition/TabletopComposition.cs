@@ -348,6 +348,11 @@ namespace ConsoleCards.Presentation.Composition
             public float Started;
             // P8A polish (owner, 2026-11-13): a Spring's forced move springs (a high arc, then two small bounces).
             public bool Spring;
+            // Owner, 2026-12-23 (the Crane "moves so fast"): a hop of its own length, started after a pause, and its height
+            // (0: the usual).
+            public float Seconds;
+            public float Delay;
+            public float Height;
         }
 
         internal readonly List<PawnHop> pawnHops = new List<PawnHop>(4);

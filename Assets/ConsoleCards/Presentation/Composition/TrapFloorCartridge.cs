@@ -2065,6 +2065,7 @@ namespace ConsoleCards.Presentation.Composition
                 return;
             }
 
+            FlushCraneLanding(true); // a Crane's pawn still in the air lands first
             RevealWaitingLandingTile(true); // the tile under the pawn turns over first, then the turn ends
             List<string> lines = new List<string>(4);
             if (PendingEndTurnEffects(actor, lines) == 0)
@@ -2750,6 +2751,7 @@ namespace ConsoleCards.Presentation.Composition
             TabletopTransformSnapshot hopRootStart = pawnView != null
                 ? host.presentationTransitions.Capture(pawnView.transform)
                 : default;
+            Vector3 rootBefore = pawnView != null ? pawnView.transform.position : Vector3.zero;
             bool moved;
             if (pawn.BaseState.PhysicalState != null
                 && host.physicalAuthority != null
@@ -2799,8 +2801,50 @@ namespace ConsoleCards.Presentation.Composition
             landingPawnTiles[pawn.BaseState.Id] = targetTile;
             // P8A polish: a Spring's move already started its spring when the move was accepted (OnPawnCommitted, on
             // every computer); the plain hop would replace it.
-            if (!IsSpringHopRunning(hopVisual)) StartPawnHop(pawnView, hopVisual, hopStart, hopRootStart);
+            if (craneForcedHop && pawnView != null && !IsSpringHopRunning(hopVisual))
+            {
+                // Owner, 2026-12-23 ("the Crane moves so fast you can't see where it points"): the lit tile and the arrow
+                // from the pawn show first; then the pawn is lifted over the floor to it, slower and higher than a step.
+                Vector3 at = pawnView.transform.position;
+                at.y = rootBefore.y;
+                host.ShowCraneHoleTarget(rootBefore, at, host.FeedbackColour(player), CraneHopDelaySeconds + CraneHopSeconds);
+                StartPawnHop(pawnView, hopVisual, hopStart, hopRootStart, CraneHopSeconds, CraneHopDelaySeconds, host.pawnHopHeight * 2.5f);
+                craneForcedHopStarted = true;
+            }
+            else if (!IsSpringHopRunning(hopVisual)) StartPawnHop(pawnView, hopVisual, hopStart, hopRootStart);
             return true;
+        }
+
+        // Owner, 2026-12-23: the Crane's forced move (Full): a pause with the arrow on its tile, then a slow lift there.
+        private const float CraneHopDelaySeconds = 1.1f;
+        private const float CraneHopSeconds = 1.3f;
+        private bool craneForcedHop;
+        private bool craneForcedHopStarted;
+        private TabletopObjectId craneLandingTile;
+        private PlayerId craneLandingPlayer;
+        private float craneLandingAt;
+
+        // The Crane's landing waits for its pawn (offline and hot-seat only; online every step stays in the table's order).
+        // Done once the hop has ended, or at once when the turn is ended first. Event-time check: one field when nothing waits.
+        private void FlushCraneLanding(bool now)
+        {
+            if (craneLandingTile.IsEmpty || (!now && Time.unscaledTime < craneLandingAt)) return;
+            TabletopObjectId tile = craneLandingTile;
+            PlayerId player = craneLandingPlayer;
+            craneLandingTile = TabletopObjectId.Empty;
+            if (host.trapFloorTurnState == null
+                || host.trapFloorTurnState.Phase != TrapFloorTurnPhase.PlayerTurn
+                || host.trapFloorTurnState.ActivePlayerId != player
+                || host.trapFloorTemplate == null
+                || !host.trapFloorTemplate.TryGetFloorCardState(host.matchState, tile, out TrapFloorFloorCardState landed)
+                || landed.IsRevealed
+                || (host.trapFloorCollapseState != null && host.trapFloorCollapseState.IsCollapsed(tile)))
+            {
+                return;
+            }
+
+            host.landedFloorCards.Add(tile);
+            TriggerLandedTile(tile, player);
         }
 
         // OUT-PAWN-OFF (owner, 2026-11-26: "Eliminated pawn: in Full the game moves it off the board if safe; otherwise the host or
@@ -2985,12 +3029,19 @@ namespace ConsoleCards.Presentation.Composition
             PawnView pawnView,
             Transform visual,
             Vector3 startWorld,
-            TabletopTransformSnapshot rootStart)
+            TabletopTransformSnapshot rootStart,
+            float seconds = 0f,
+            float delay = 0f,
+            float height = 0f)
         {
             if (pawnView == null) return;
             if (visual == null)
             {
-                host.presentationTransitions?.AnimateFromCurrentResult(pawnView.transform, rootStart, host.pawnHopSeconds, host.pawnHopHeight);
+                host.presentationTransitions?.AnimateFromCurrentResult(
+                    pawnView.transform,
+                    rootStart,
+                    seconds > 0f ? seconds : host.pawnHopSeconds,
+                    height > 0f ? height : host.pawnHopHeight);
                 return;
             }
 
@@ -3010,6 +3061,9 @@ namespace ConsoleCards.Presentation.Composition
                 RestLocal = restLocal,
                 StartWorld = startWorld,
                 Started = Time.unscaledTime,
+                Seconds = seconds,
+                Delay = delay,
+                Height = height,
             });
         }
 
@@ -3655,7 +3709,8 @@ namespace ConsoleCards.Presentation.Composition
                 ? host.IsRulesAuthority
                 : host.IsPlayerOnThisComputer(affectedPlayerId) && !host.IsActingForAnotherComputer;
             if (full && movesHere
-                && RunForcedMove(affectedPlayerId, result.TargetFloorCardId, trapName, result.TargetX, result.TargetY))
+                && RunForcedMove(affectedPlayerId, result.TargetFloorCardId, trapName, result.TargetX, result.TargetY,
+                    !spring && !host.IsOnlineTable)) // owner, 2026-12-23: the Crane lands when its pawn arrives (one computer)
             {
                 return;
             }
@@ -3675,11 +3730,15 @@ namespace ConsoleCards.Presentation.Composition
         // ends the lit guidance through the table's command (the host replays it and marks the occurrence done), then the
         // new tile lands like any landing: it turns over and its own effect (an active Fall Trap) waits with its popup.
         // A tile already face up does nothing again. False: the pawn could not be moved (the player moves it by hand).
-        private bool RunForcedMove(PlayerId player, TabletopObjectId target, string trapName, int x, int y)
+        private bool RunForcedMove(PlayerId player, TabletopObjectId target, string trapName, int x, int y, bool landWhenArrived = false)
         {
             bool moveWasGuided = guidedMoveThisTurn;
             guidedMoveThisTurn = true; // R4: a rule's move, not the turn's move
-            if (!TryAutoMovePawnToFloor(player, target, out TrapFloorCoordinate tile))
+            craneForcedHop = string.Equals(trapName, "CRANE", StringComparison.Ordinal); // owner, 2026-12-23
+            craneForcedHopStarted = false;
+            bool forcedMoved = TryAutoMovePawnToFloor(player, target, out TrapFloorCoordinate tile);
+            craneForcedHop = false;
+            if (!forcedMoved)
             {
                 guidedMoveThisTurn = moveWasGuided;
                 Debug.LogWarning($"[Crane] The forced move to ({x},{y}) was refused; the player moves the pawn by hand.");
@@ -3702,6 +3761,16 @@ namespace ConsoleCards.Presentation.Composition
                 && (host.trapFloorCollapseState == null || !host.trapFloorCollapseState.IsCollapsed(target)))
             {
                 if (mine) host.FeedbackLine($"{trapName} — your pawn is dropped on ({tile.X},{tile.Y}); that tile turns over.", FeedbackSeverity.Info);
+                if (landWhenArrived && craneForcedHopStarted)
+                {
+                    // Owner, 2026-12-23: the tile turns over (and its popup shows) once the Crane's pawn has arrived, not
+                    // while it is still in the air. End Turn before then lands it at once (FlushCraneLanding).
+                    craneLandingTile = target;
+                    craneLandingPlayer = player;
+                    craneLandingAt = Time.unscaledTime + CraneHopDelaySeconds + CraneHopSeconds;
+                    return true;
+                }
+
                 host.landedFloorCards.Add(target);
                 TriggerLandedTile(target, player);
             }
@@ -3939,12 +4008,15 @@ namespace ConsoleCards.Presentation.Composition
                     : string.Empty)
                 + TeammateLassoText(active) // QA 2026-12-20: a teammate's Lasso is said here too
                 + $"{floor.Content.DisplayText}\n\n{TrapTimingText(floor.Content)}"
-                + (autoCrane ? "\n\nThe two floor dice are rolled for you now." : string.Empty);
+                + (autoCrane ? "\n\nOK rolls the two floor dice for you; the Crane then shows where it drops you." : string.Empty);
             string applyLabel = autoCrane ? "OK" : NeedsCraneRoll(trapId, floor.Content) ? "Roll the dice" : "Apply";
             Action apply = () =>
             {
                 CloseFocusedSearchReveal();
                 if (!autoCrane) ResolveTrapFloorTrap(trapId);
+                // Owner, 2026-12-23 ("the Crane moves so fast"): the dice are thrown once the popup is closed, so the roll,
+                // the arrow and the pawn's lift are seen, not hidden behind it.
+                else if (!IsCraneRollAsked && CanResolveTrapFloorTrap(trapId)) BeginCraneRoll(trapId);
             };
             ShowRevealFor(host.trapFloorTurnState != null ? host.trapFloorTurnState.ActivePlayerId : PlayerId.Empty, new FocusedCardRevealModel(
                 trapId,
@@ -3961,11 +4033,11 @@ namespace ConsoleCards.Presentation.Composition
                 offerReaction ? apply : null));
             HintLasso(trapId); // step 5: a teammate on this computer may pull them off it
             // P8A batch 4 (owner: "Full: Crane must automatically roll"): with no Reaction to offer first, the dice are
-            // thrown at once for the turn player (on their own computer; the host decides the faces).
-            if (autoCrane) BeginCraneRoll(trapId);
+            // thrown for the turn player (on their own computer; the host decides the faces) when its popup is closed (OK).
             // Reminders: the roll is asked for this Crane as it shows, so the player's next throw counts (not only one
             // made after pressing the button); a roll already made for it keeps its Apply.
-            else if (floor.Content.TrapEffect == TrapFloorTrapEffectCategory.CraneDrop
+            if (!autoCrane
+                && floor.Content.TrapEffect == TrapFloorTrapEffectCategory.CraneDrop
                 && PlayAssist.Level == PlayAssistLevel.Reminders
                 && CanResolveTrapFloorTrap(trapId)
                 && !IsCraneRollAsked
@@ -8281,6 +8353,7 @@ namespace ConsoleCards.Presentation.Composition
             // Crane roll was taken as a collapse roll and showed the collapse popup).
             TickAskedCraneOnThisScreen(); // R2/R3: a roll asked for this screen's player by the host
             CompleteCraneRollIfSettled();
+            FlushCraneLanding(false); // owner, 2026-12-23: the Crane's tile turns over once its pawn has arrived
             CompleteRemoteOwedMoveIfReached(); // R2/R3: the host, for a joined player's owed move made by hand
             if (IsCraneRollAsked) return;
             CompletePhysicalFloorfallIfSettled();

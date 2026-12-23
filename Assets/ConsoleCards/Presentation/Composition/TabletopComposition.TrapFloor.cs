@@ -749,18 +749,18 @@ namespace ConsoleCards.Presentation.Composition
 
         // CRANEARROW: the lit tile + arrow of a launch that sent the pawn onto a hole (the player is then out, so no move is
         // owed and no guidance exists). Kept for a moment here and drawn by RefreshTrapFloorBoardFeedback on every computer.
-        private const float CraneHoleShownSeconds = 1.5f;
+        private const float CraneHoleShownSeconds = 2.5f; // owner, 2026-12-23: 1.5 s was too fast to see where it points
         private Vector3 craneHoleFrom;
         private Vector3 craneHoleAt;
         private Color craneHoleColour;
         private float craneHoleUntil;
 
-        internal void ShowCraneHoleTarget(Vector3 from, Vector3 at, Color colour)
+        internal void ShowCraneHoleTarget(Vector3 from, Vector3 at, Color colour, float seconds = CraneHoleShownSeconds)
         {
             craneHoleFrom = from;
             craneHoleAt = at;
             craneHoleColour = colour;
-            craneHoleUntil = Time.unscaledTime + CraneHoleShownSeconds;
+            craneHoleUntil = Time.unscaledTime + seconds;
         }
 
         // The table positions of these floor tiles (each frame: no allocation).
