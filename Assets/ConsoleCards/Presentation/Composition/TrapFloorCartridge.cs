@@ -1452,9 +1452,10 @@ namespace ConsoleCards.Presentation.Composition
                         ? host.trapFloorTurnState.FloorOperatorPlayerId
                         : host.physicalFloorCollapseActor;
                     stoodThere++;
-                    // Owner, 2026-12-23 ("it should ask the player"): Full asks the player (or the teammate with the Lasso)
-                    // first; the answer saves them or lets them fall (FollowUpDeclinedFallSaves), and the turn waits for it.
-                    if (PlayAssist.Level == PlayAssistLevel.Full && TryAskFallSave(player, collapsedTile, actor.IsEmpty ? player : actor))
+                    // Owner, 2026-12-23 ("it should ask the player"): Full and Reminders ask the player (or the teammate with
+                    // the Lasso) first; the answer saves them or lets them fall (FollowUpDeclinedFallSaves), and the turn
+                    // waits for it. (Free never gets here: the players knock out by hand.)
+                    if (!PlayAssist.IsFree && TryAskFallSave(player, collapsedTile, actor.IsEmpty ? player : actor))
                     {
                         Debug.Log($"[Collapse] Tile {collapsedTile}: {FormatPlayerName(player)} stood on it; a card could save them: "
                             + "asked first.", host);
@@ -3623,8 +3624,8 @@ namespace ConsoleCards.Presentation.Composition
             // R2/R3: the host runs this for a joined computer's player too (their Crane, once its roll is read); what is
             // meant for that player's own eyes is then said on their screen (OnTrapLaunched there), not here.
             bool mine = host.PlaysOnThisScreen(affectedPlayerId);
-            // Owner, 2026-12-23: Full asks before Insurance keeps a player the Spring or Crane drops onto a hole.
-            if (full && mine && AskBeforeLaunchFall(floorCardId, content, affectedPlayerId)) return;
+            // Owner, 2026-12-23: Full and Reminders ask before Insurance keeps a player the Spring or Crane drops onto a hole.
+            if (!PlayAssist.IsFree && mine && AskBeforeLaunchFall(floorCardId, content, affectedPlayerId)) return;
             TrapFloorLaunchTrapCommand launchCommand = new TrapFloorLaunchTrapCommand(host.CreateCommandContext(affectedPlayerId), floorCardId);
             TrapFloorLaunchResult submitted = host.TableAuthority.Submit<TrapFloorLaunchTrapCommand, TrapFloorLaunchResult>(launchCommand); // AUTH-EFFECTS
             // R4 (doc 78): a joined computer's Apply is the host's to run. What this screen says and closes runs when the
@@ -4055,7 +4056,12 @@ namespace ConsoleCards.Presentation.Composition
                 offerReaction ? "USE A REACTION" : applyLabel,
                 offerReaction ? (Action)(() => ShowReactionOffer(active)) : apply,
                 offerReaction ? $"{applyLabel} (no Reaction)" : null,
-                offerReaction ? apply : null));
+                offerReaction ? apply : null)
+            {
+                // Owner's test, 23 Dec evening: in Reminders the Trap only showed a line, and the player holding Insurance
+                // had to find Resolve Trap in the tile's menu. A card that can stop the Trap is a real choice: it is asked.
+                AlwaysAsk = offerReaction && !PlayAssist.IsFree,
+            });
             HintLasso(trapId); // step 5: a teammate on this computer may pull them off it
             // P8A batch 4 (owner: "Full: Crane must automatically roll"): with no Reaction to offer first, the dice are
             // thrown for the turn player (on their own computer; the host decides the faces) when its popup is closed (OK).
@@ -5684,7 +5690,6 @@ namespace ConsoleCards.Presentation.Composition
             }
 
             if (!(interaction is ConsoleCardInserted insertion)
-                || behavior != ConsoleCardBehavior.ActivateOnInsert
                 || host.trapFloorAbilityResolutionService == null
                 || !host.TryGetAuthoredCardDefinition(
                     interaction.CardDefinitionId,
@@ -5693,9 +5698,11 @@ namespace ConsoleCards.Presentation.Composition
                 return;
             }
 
+            // Owner's test, 23 Dec evening ("I put the Insurance into the slot, no popup"): the Insurance card is not one
+            // that activates on insert, so its USE popup never came. It is offered like the others (IsHeldAbility).
             TrapFloorAbilityEffect effect =
                 TrapFloorAbilityResolutionService.ResolveEffect(definition.EffectMetadata);
-            if (!IsAssistedAbility(effect))
+            if (!IsHeldAbility(definition, effect))
             {
                 return;
             }

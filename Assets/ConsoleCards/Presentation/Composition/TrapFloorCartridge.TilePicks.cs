@@ -863,10 +863,11 @@ namespace ConsoleCards.Presentation.Composition
             }
 
             // Owner, 2026-12-23: every computer is told this teammate's Lasso could save the turn player (their hand is
-            // secret there), and Full asks the teammate on their own screen (Use / Not now). The turn player's own screen
-            // asks before its Trap popup (AskLassoBeforeTrapPopup).
+            // secret there), and Full and Reminders ask the teammate on their own screen (Use / Not now; owner's test,
+            // 23 Dec evening: Reminders showed a line only). The turn player's own screen asks before its Trap popup
+            // (AskLassoBeforeTrapPopup).
             if (!PlayAssist.IsFree) OfferLasso(trap, users[0], cards[0]);
-            if (PlayAssist.Level == PlayAssistLevel.Full)
+            if (!PlayAssist.IsFree)
             {
                 if (!host.IsPlayerOnThisComputer(trap.AffectedPlayerId)) ShowLassoQuestion(trap, users[0], cards[0], definitions[0], null);
                 return;
@@ -967,11 +968,11 @@ namespace ConsoleCards.Presentation.Composition
                 "Not now");
         }
 
-        // The turn player and a teammate with a usable Lasso share this screen (hot-seat): Full asks the teammate first,
-        // and the Trap's own popup follows a "Not now" (a "Use" stops the Trap). False: nothing to ask.
+        // The turn player and a teammate with a usable Lasso share this screen (hot-seat): Full and Reminders ask the
+        // teammate first, and the Trap's own popup follows a "Not now" (a "Use" stops the Trap). False: nothing to ask.
         private bool AskLassoBeforeTrapPopup(TrapFloorFloorCardState floor, Action showTrapPopup)
         {
-            if (PlayAssist.Level != PlayAssistLevel.Full
+            if (PlayAssist.IsFree
                 || host.trapFloorAbilityResolutionState == null
                 || host.trapFloorTurnState == null
                 || !host.trapFloorAbilityResolutionState.TryGetTrap(floor.ObjectId, out TrapFloorTrapResolutionRecord trap)
