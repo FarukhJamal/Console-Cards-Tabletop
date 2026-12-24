@@ -100,6 +100,11 @@ namespace ConsoleCards.Presentation.Composition
             }
 
             boardViews.Clear();
+            // Owner, 2026-12-24 (the grid numbers stood on their edge on guests): a guest takes down its board and builds
+            // the host's in the same frame. The numbers were still alive under the board being destroyed, so they were
+            // moved onto the new one with their upright script already switched off by that destruction. They go with
+            // their board; the next board makes its own.
+            boardNumbers.Clear();
             if (templateBoardMat != null) DestroyRuntimeOwnedGameObject(templateBoardMat.gameObject);
             templateBoardMat = null;
             cardsSetOnBoardSpaces.Clear();
