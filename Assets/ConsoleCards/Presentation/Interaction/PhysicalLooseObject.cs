@@ -1357,7 +1357,11 @@ namespace ConsoleCards.Presentation.Interaction
             {
                 body.linearVelocity = Vector3.zero;
                 body.angularVelocity = Vector3.zero;
-                body.Sleep();
+                // Owner, 2026-12-24 (bought Abilities floating beside the Console, on host and guests): a new loose piece's
+                // first place is Dynamic, a settling clearance above the table. Put to sleep there, it stayed in the air and
+                // that floating rest was committed for everyone. Only a resting state rests where the glide ends.
+                if (applied != null && applied.Mode == PhysicalObjectMode.Dynamic) body.WakeUp();
+                else body.Sleep();
             }
         }
 
