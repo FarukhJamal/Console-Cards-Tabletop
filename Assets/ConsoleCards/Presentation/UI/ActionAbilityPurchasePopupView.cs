@@ -40,6 +40,9 @@ namespace ConsoleCards.Presentation.UI
         [SerializeField] private Text drawSkipLabel;
         [SerializeField] private Button drawBuy;
         [SerializeField] private Color drawScrim = new Color32(15, 24, 27, 157);
+        [Tooltip("Designer feedback 07 (2026-12-26): the lighter neutral grey behind each drawn card, so a dimmed card "
+            + "(the hand cannot pay for it) still stands apart from the window.")]
+        [SerializeField] private Color drawTileFill = new Color32(60, 67, 70, 255);
 
         [Serializable]
         private sealed class DrawCard
@@ -200,6 +203,12 @@ namespace ConsoleCards.Presentation.UI
                 // To-do 19 (owner, 2026-12-19): a card the hand cannot pay for is greyed (it can still be looked at).
                 slot.artwork.color = option.CanAfford ? Color.white : UnaffordableTint;
                 slot.title.color = option.CanAfford ? drawTitleColour : UnaffordableTint;
+                if (slot.button.transform.Find("Card tile fill") is RectTransform tileRect
+                    && tileRect.TryGetComponent(out Graphic tile) && tile.color != drawTileFill)
+                {
+                    tile.color = drawTileFill; // feedback 07; the teal Selected tile still draws over it
+                }
+
                 BindButton(slot.button, () => SelectDrawnCard(index));
             }
 
