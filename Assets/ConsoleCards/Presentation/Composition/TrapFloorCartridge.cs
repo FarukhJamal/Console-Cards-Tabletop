@@ -4739,7 +4739,20 @@ namespace ConsoleCards.Presentation.Composition
                 prizeDefinition.InputCost.CardCount,
                 IsPurchasePaymentReady,
                 ConfirmFocusedPurchasePayment,
-                CancelFocusedPurchaseSelection));
+                CancelFocusedPurchaseSelection)
+            {
+                // Owner, 2026-12-26: taking a card from the floor uses the same panel as buying one.
+                Purchase = new FocusedCardSelectionModel.PurchaseSummary
+                {
+                    Name = prizeDefinition.DisplayName,
+                    Cost = costText,
+                    Requirements = prizeDefinition.InputCost,
+                    Artwork = Guid.TryParse(prizeDefinition.StableId, out Guid prizeGuid)
+                        && host.TryGetAuthoredCardDefinition(new ObjectDefinitionId(prizeGuid), out CardDefinition prizeAuthored)
+                        ? host.FrontArt(prizeAuthored) : null,
+                    Verb = "take"
+                }
+            });
         }
 
         // P7 (s158) UNDO-KEY: a prize taken, its payment and the rules' return to the starting tile are one Undo step.

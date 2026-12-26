@@ -75,6 +75,7 @@ namespace ConsoleCards.Presentation.UI
         private int markFontSize;
 
         private bool UsesPurchasePanel => model?.Purchase != null && purchasePanel != null;
+        private string PurchaseVerb => string.IsNullOrWhiteSpace(model?.Purchase?.Verb) ? "buy" : model.Purchase.Verb;
         private ScrollRect CardScroll => UsesPurchasePanel ? purchaseScroll : optionsScrollRect;
         private RectTransform CardsRoot => UsesPurchasePanel ? purchaseScroll.content : optionsRoot;
 
@@ -139,8 +140,8 @@ namespace ConsoleCards.Presentation.UI
                 purchaseSummary.SetActive(buying);
                 if (buying)
                 {
-                    titleLabel.text = "BUY CARD";
-                    instructionLabel.text = "Spend cards from your hand to buy this card.";
+                    titleLabel.text = $"{PurchaseVerb.ToUpperInvariant()} CARD";
+                    instructionLabel.text = $"Spend cards from your hand to {PurchaseVerb} this card.";
                     purchaseName.text = model.Purchase.Name;
                     purchaseArtwork.texture = model.Purchase.Artwork;
                     purchaseCost.text = model.Purchase.Cost;
@@ -157,11 +158,17 @@ namespace ConsoleCards.Presentation.UI
                 ShowPurchaseScrim();
                 purchaseCancelLabel.text = cancelButtonLabel.text;
                 int count = model.MaximumSelectionCount;
-                purchaseConfirmLabel.text = $"Spend {count} {(count == 1 ? "card" : "cards")} & buy";
+                purchaseConfirmLabel.text = $"Spend {count} {(count == 1 ? "card" : "cards")} & {PurchaseVerb}";
                 // The panel's subtitle is authored text with no field of its own (owner's Buy Card design, 2026-12-24).
                 if (purchasePanel.transform.Find("Instructions") is Transform subtitle
                     && subtitle.TryGetComponent(out Text subtitleText))
-                    subtitleText.text = "Spend cards from your hand to buy this card.";
+                    subtitleText.text = $"Spend cards from your hand to {PurchaseVerb} this card.";
+                // So are its title and the caption under the card's name.
+                if (purchasePanel.transform.Find("Title") is Transform heading && heading.TryGetComponent(out Text headingText))
+                    headingText.text = $"{PurchaseVerb.ToUpperInvariant()} CARD";
+                if (purchasePanel.transform.Find("PurchaseSummary/Card/Caption") is Transform caption
+                    && caption.TryGetComponent(out Text captionText))
+                    captionText.text = $"Card to {PurchaseVerb}";
                 BindButton(purchaseCancel, model.Dismiss);
                 BindButton(purchaseConfirm, Confirm);
                 purchasePanel.SetActive(true);
@@ -764,6 +771,9 @@ namespace ConsoleCards.Presentation.UI
             public Texture Artwork;
             public string Cost;
             public InputCostData Requirements;
+            // Owner, 2026-12-26 ("when you take a card from the floor… it should be same as when we're buying"): a card
+            // taken from the floor uses this panel too, with its own word ("take").
+            public string Verb = "buy";
         }
 
         /// <summary>Choices shown spread (side by side): the Avatar draft. A guest rebuilds the model from its title.</summary>
