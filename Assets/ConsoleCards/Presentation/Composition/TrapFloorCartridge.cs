@@ -7049,7 +7049,9 @@ namespace ConsoleCards.Presentation.Composition
             {
                 PlayerId playerId = host.trapFloorTurnState.PlayerOrder[i];
                 bool seated = host.TryGetSeatIndex(playerId, out int seatIndex);
-                string name = seated ? TitleCase(PlayerColorName(seatIndex)) : FormatPlayerName(playerId);
+                // Designer feedback 02 (2026-12-26): the row's dot already shows the colour; the row names the player
+                // (online, the name they play under; offline, "Player 2").
+                string name = FormatPlayerName(playerId);
                 Color color = PlayerSeatColor(seated ? seatIndex : -1);
                 bool gone = host.trapFloorTurnState.GetPlayerState(playerId) == TrapFloorCurrentFloorPlayerState.EliminatedForCurrentRound
                     || (host.trapFloorObjectiveState != null && host.trapFloorObjectiveState.IsPlayerEscaped(playerId));

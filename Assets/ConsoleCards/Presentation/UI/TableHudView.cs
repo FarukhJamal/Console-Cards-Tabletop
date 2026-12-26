@@ -255,6 +255,7 @@ namespace ConsoleCards.Presentation.UI
                 railToggle.onClick.AddListener(ToggleRail);
                 ShowRail(!RailHiddenPreference());
             }
+            FitRail();
 
             hintGotIt.onClick.AddListener(PressGotIt);
             hintClose.onClick.AddListener(PressLater);
@@ -266,6 +267,7 @@ namespace ConsoleCards.Presentation.UI
             {
                 playersToggle.onClick.AddListener(TogglePlayers);
                 SetPlayersExpanded(true);
+                PlacePlayersPanel();
             }
             gameLabel.text = gameTitle ?? string.Empty;
             ClearStatus();
@@ -620,6 +622,27 @@ namespace ConsoleCards.Presentation.UI
             if (!open && IsToolActive(TableToolKind.Draw)) actions?.ChooseTool?.Invoke(TableToolKind.Grab); // its bar sits beside the hidden button
         }
 
+        // Designer feedback 03 (2026-12-26): the rail covered part of the right player's portrait and name. Its width,
+        // buttons and spacing shrink together (one scale about its top right corner); the Draw bar and its rows, which
+        // open beside the rail, keep their gap to its left edge. Done once per HUD.
+        private const float RailScale = 0.8f;
+
+        private void FitRail()
+        {
+            if (railBody == null || !(railBody.transform.parent is RectTransform rail) || !(transform is RectTransform hud)
+                || Mathf.Approximately(rail.localScale.x, RailScale)) return;
+            Vector2 railBefore = LeftTop(rail, hud);
+            rail.localScale = new Vector3(RailScale, RailScale, 1f);
+            if (drawBar == null || !(drawBar.transform is RectTransform bars)) return;
+            bars.anchoredPosition += new Vector2(LeftTop(rail, hud).x - railBefore.x, 0f);
+        }
+
+        private static Vector2 LeftTop(RectTransform part, RectTransform hud)
+        {
+            part.GetWorldCorners(Corners);
+            return hud.InverseTransformPoint(Corners[1]);
+        }
+
         private void ShowRail(bool open)
         {
             if (railBody == null) return;
@@ -629,8 +652,35 @@ namespace ConsoleCards.Presentation.UI
 
         private void TogglePlayers() => SetPlayersExpanded(!playersList.activeSelf);
 
+        // Designer feedback 02 (2026-12-26): the players list sat far down the screen. Its top goes just below the round
+        // bar: below the lower of the logo and the turn guidance line, with a small gap. Recomputed when the screen
+        // changes size (the panel's anchor is a share of the height); event-time only.
+        private const float PlayersGap = 12f;
+        private static readonly Vector3[] Corners = new Vector3[4];
+
+        private void PlacePlayersPanel()
+        {
+            if (playersPanel == null || !(playersPanel.transform is RectTransform panel) || !(transform is RectTransform hud)) return;
+            float bottom = float.MaxValue;
+            LowestEdge(logoButton != null ? logoButton.transform as RectTransform : null, hud, ref bottom);
+            LowestEdge(hintBar != null ? hintBar.transform as RectTransform : null, hud, ref bottom);
+            if (bottom == float.MaxValue) return;
+            panel.GetWorldCorners(Corners);
+            float top = hud.InverseTransformPoint(Corners[1]).y;
+            float shift = (bottom - PlayersGap) - top;
+            if (Mathf.Abs(shift) > 0.5f) panel.anchoredPosition += new Vector2(0f, shift);
+        }
+
+        private static void LowestEdge(RectTransform part, RectTransform hud, ref float bottom)
+        {
+            if (part == null) return;
+            part.GetWorldCorners(Corners);
+            bottom = Mathf.Min(bottom, hud.InverseTransformPoint(Corners[0]).y);
+        }
+
         private void OnRectTransformDimensionsChange()
         {
+            PlacePlayersPanel();
             if (compactPlayersWidth <= 0f || playersPanel == null || !(transform is RectTransform hud)
                 || !(playersPanel.transform is RectTransform panel) || hud.rect.height <= 0f) return;
 
