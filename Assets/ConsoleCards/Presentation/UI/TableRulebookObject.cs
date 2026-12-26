@@ -625,7 +625,10 @@ namespace ConsoleCards.Presentation.UI
         private void Pose(float amount)
         {
             float eased = amount * amount * (3f - (2f * amount));
-            coverHinge.localRotation = Quaternion.AngleAxis(180f * Mathf.Clamp01((eased - 0.15f) / 0.85f), Vector3.forward);
+            // Owner, 2026-12-26 ("when it's coming towards the screen, the pages look like the old design"): rising to
+            // hand over to the screen rulebook, the book stays shut, so its own (older) pages never show.
+            float coverOpen = handOff ? 0f : Mathf.Clamp01((eased - 0.15f) / 0.85f);
+            coverHinge.localRotation = Quaternion.AngleAxis(180f * coverOpen, Vector3.forward);
             if (amount <= 0f || readingCamera == null)
             {
                 transform.SetPositionAndRotation(restPosition, restRotation);
