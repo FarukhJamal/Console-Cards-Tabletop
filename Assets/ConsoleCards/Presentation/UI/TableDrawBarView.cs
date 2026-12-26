@@ -89,6 +89,40 @@ namespace ConsoleCards.Presentation.UI
             closeButton.onClick.AddListener(() => close?.Invoke());
         }
 
+        // Owner, 2026-12-26 (screenshot: the keys line lay over the right player's name and could not be read): the line
+        // under the bar (keys, the label's words or the shapes) sits just under the bar, right-aligned with it, and the keys line gets the
+        // shapes line's backing. Done once, when the HUD fits its rail.
+        public void TuckLinesUnderBar(float gap)
+        {
+            if (!(barRoot != null && barRoot.transform is RectTransform bar)) return;
+            float top = bar.anchoredPosition.y - bar.rect.height - gap;
+            float right = bar.anchoredPosition.x; // right-aligned with the bar, clear of the rail
+            Tuck(keysLine, right, top);
+            Tuck(labelInput != null ? labelInput.gameObject : null, right, top);
+            Tuck(shapesLine, right, top);
+            if (keysLine == null || keysLine.GetComponent<Graphic>() != null) return;
+            Image backing = shapesLine != null ? shapesLine.GetComponent<Image>() : null;
+            Image keysBacking = keysLine.AddComponent<Image>();
+            keysBacking.raycastTarget = false;
+            if (backing != null)
+            {
+                keysBacking.sprite = backing.sprite;
+                keysBacking.type = backing.type;
+                keysBacking.pixelsPerUnitMultiplier = backing.pixelsPerUnitMultiplier;
+                keysBacking.color = backing.color;
+            }
+            else
+            {
+                keysBacking.color = new Color(0.05f, 0.07f, 0.08f, 0.9f);
+            }
+        }
+
+        private static void Tuck(GameObject line, float right, float top)
+        {
+            if (line != null && line.transform is RectTransform rect)
+                rect.anchoredPosition = new Vector2(right, top); // its pivot is its top right corner, as the bar's
+        }
+
         private static void Listen(Button[] buttons, Action<int> press)
         {
             for (int i = 0; i < buttons.Length; i++)

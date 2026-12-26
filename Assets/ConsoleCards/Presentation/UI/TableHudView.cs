@@ -626,6 +626,7 @@ namespace ConsoleCards.Presentation.UI
         // buttons and spacing shrink together (one scale about its top right corner); the Draw bar and its rows, which
         // open beside the rail, keep their gap to its left edge. Done once per HUD.
         private const float RailScale = 0.8f;
+        private const float DrawLineGap = 8f; // between the Draw bar and the line of keys (or words, or shapes) under it
 
         private void FitRail()
         {
@@ -635,6 +636,7 @@ namespace ConsoleCards.Presentation.UI
             rail.localScale = new Vector3(RailScale, RailScale, 1f);
             if (drawBar == null || !(drawBar.transform is RectTransform bars)) return;
             bars.anchoredPosition += new Vector2(LeftTop(rail, hud).x - railBefore.x, 0f);
+            drawBar.TuckLinesUnderBar(DrawLineGap);
         }
 
         private static Vector2 LeftTop(RectTransform part, RectTransform hud)
@@ -875,6 +877,11 @@ namespace ConsoleCards.Presentation.UI
 
             Color wanted = available ? availableBlue : idle;
             if (fill.color != wanted) fill.color = wanted;
+            // Owner, 2026-12-26 ("an oval line with the buttons"): an action chip's grey pill outline (its Edge) is rounder
+            // than its rounded fill, so on the blue fill it showed as an oval ring around the button. A blue chip drops it.
+            if (button.transform.Find("Edge") is Transform edge && edge.TryGetComponent(out Image outline)
+                && outline.sprite != null && outline.sprite.name.Contains("PillFrame") && outline.enabled == available)
+                outline.enabled = !available;
         }
 
         // ---------- the turn's actions ----------

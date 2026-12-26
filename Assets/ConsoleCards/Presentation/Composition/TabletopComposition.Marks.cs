@@ -234,7 +234,7 @@ namespace ConsoleCards.Presentation.Composition
         private bool markSetLooked;
         private GameObject markRoot;
         private int drawMode = DrawModePen;
-        private int drawShape = ShapeHexagon;
+        private int drawShape = ShapeCircle; // owner, 2026-12-26: J's button shows a circle, so J starts with the circle
         private Vector3 shapeAnchor;
         private int drawColour;
         private int drawSize = 1;
