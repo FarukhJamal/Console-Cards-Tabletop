@@ -532,6 +532,7 @@ namespace ConsoleCards.Presentation.UI
         {
             bool spread = model != null && model.Spread;
             bool purchase = model?.Purchase != null && purchaseSummary != null;
+            SetHandWindowWidth(-1f); // feedback 06: only a hand pick widens the window
             if (purchase || spread && purchaseSummary != null)
             {
                 ArrangeStraight(purchase ? purchaseCardSize : avatarCardSize, purchase);
@@ -539,6 +540,7 @@ namespace ConsoleCards.Presentation.UI
             }
             float spacing = spread ? fanSpacing * 1.75f : fanSpacing;
             float width = Mathf.Max(fanMinimumWidth, ((optionViews.Count - 1) * spacing) + 170f);
+            if (!spread) width = FitHandRow(width, ref spacing);
             optionsRoot.sizeDelta = new Vector2(width, fanHeight);
             float center = (optionViews.Count - 1) * 0.5f;
             for (int i = 0; i < optionViews.Count; i++)
@@ -554,6 +556,55 @@ namespace ConsoleCards.Presentation.UI
                     animateEntry);
             }
             optionsScrollRect.horizontalNormalizedPosition = 0.5f;
+        }
+
+        // Designer feedback 06 (2026-12-26): with a full hand the first and last cards were cut off while the screen beside
+        // the window was empty. The window widens into that space (keeping a margin to the screen's edges); if the hand
+        // still does not fit, the cards overlap a little more. The row then fills the card area, so the cards sit centred
+        // with even margins. Every pick from the hand uses this layout. Event-time only.
+        // The window's size comes from its layout (the standard dimensions' layout element), so that is what widens.
+        private const float HandRowScreenMargin = 60f;
+        private LayoutElement standardSize;
+        private float standardAuthoredWidth = -1f;
+
+        // A width below zero puts the authored width back.
+        private void SetHandWindowWidth(float width)
+        {
+            if (standardSize == null && standardDimensions != null) standardSize = standardDimensions.GetComponent<LayoutElement>();
+            if (standardSize == null) return;
+            if (standardAuthoredWidth < 0f) standardAuthoredWidth = standardSize.preferredWidth;
+            if (width < 0f) width = standardAuthoredWidth;
+            if (Mathf.Approximately(standardSize.preferredWidth, width)) return;
+            standardSize.minWidth = width;
+            standardSize.preferredWidth = width;
+            LayoutRebuilder.ForceRebuildLayoutImmediate((RectTransform)panel.transform);
+        }
+
+        private float FitHandRow(float needed, ref float spacing)
+        {
+            RectTransform strip = panel.transform as RectTransform;
+            RectTransform area = optionsScrollRect.viewport != null
+                ? optionsScrollRect.viewport : optionsScrollRect.transform as RectTransform;
+            RectTransform screen = strip != null ? strip.parent as RectTransform : null;
+            if (strip == null || area == null || screen == null) return needed;
+            float view = area.rect.width;
+            if (needed > view && view > 0f && standardAuthoredWidth > 0f)
+            {
+                float share = view / Mathf.Max(1f, strip.rect.width); // how much of the window the card area spans
+                float room = screen.rect.width - (2f * HandRowScreenMargin);
+                float wanted = standardAuthoredWidth + ((needed - view) / Mathf.Max(0.1f, share));
+                SetHandWindowWidth(Mathf.Clamp(wanted, standardAuthoredWidth, Mathf.Max(standardAuthoredWidth, room)));
+                view = area.rect.width;
+            }
+
+            int count = optionViews.Count;
+            if (needed > view && count > 1)
+            {
+                spacing = Mathf.Max(24f, (view - 170f) / (count - 1));
+                needed = ((count - 1) * spacing) + 170f;
+            }
+
+            return Mathf.Max(needed, view);
         }
 
         private void ArrangeStraight(Vector2 size, bool purchase)
