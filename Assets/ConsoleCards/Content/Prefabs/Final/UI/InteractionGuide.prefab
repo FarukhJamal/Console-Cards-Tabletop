@@ -1321,8 +1321,8 @@ MonoBehaviour:
   pageTurn: {fileID: 9130401003}
   firstRightPage: {fileID: 2800000, guid: 5db03609d89940918a37a7713f995ffe, type: 3}
   secondLeftPage: {fileID: 2800000, guid: 44f2c30cc9ce417c8b40445da56ca040, type: 3}
-  activeGetStartedArt: {fileID: 21300000, guid: 6cd1ca89e978407bb4b482e6321b5721, type: 3}
-  inactiveGetStartedArt: {fileID: 21300000, guid: 69025523b4d04f3faeff227d91c8478a, type: 3}
+  activeGetStartedArt: {fileID: 21300000, guid: 85947fc04a7040d7afa8730347770665, type: 3}
+  inactiveGetStartedArt: {fileID: 21300000, guid: 5cb889324c1f4b9da932a591bcdb331f, type: 3}
   chapterTabs:
   - {fileID: 9120401027}
   - {fileID: 9120401077}
@@ -1854,7 +1854,7 @@ MonoBehaviour:
   m_OnCullStateChanged:
     m_PersistentCalls:
       m_Calls: []
-  m_Sprite: {fileID: 21300000, guid: 6cd1ca89e978407bb4b482e6321b5721, type: 3}
+  m_Sprite: {fileID: 21300000, guid: 85947fc04a7040d7afa8730347770665, type: 3}
   m_Type: 0
   m_PreserveAspect: 1
   m_FillCenter: 1
@@ -1925,7 +1925,7 @@ GameObject:
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
-  m_IsActive: 0
+  m_IsActive: 1
 --- !u!224 &9120401029
 RectTransform:
   m_ObjectHideFlags: 0
@@ -1942,8 +1942,8 @@ RectTransform:
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
   m_AnchorMin: {x: 0, y: 1}
   m_AnchorMax: {x: 0, y: 1}
-  m_AnchoredPosition: {x: 40, y: -3}
-  m_SizeDelta: {x: 110, y: 102}
+  m_AnchoredPosition: {x: 30, y: -3}
+  m_SizeDelta: {x: 126, y: 102}
   m_Pivot: {x: 0, y: 1}
 --- !u!222 &9120401030
 CanvasRenderer:
@@ -1975,7 +1975,7 @@ MonoBehaviour:
       m_Calls: []
   m_FontData:
     m_Font: {fileID: 12800000, guid: ad4532f3e9c4c0543b7e0b5863034d9d, type: 3}
-    m_FontSize: 22
+    m_FontSize: 18
     m_FontStyle: 0
     m_BestFit: 0
     m_MinSize: 10
@@ -1983,10 +1983,10 @@ MonoBehaviour:
     m_Alignment: 3
     m_AlignByGeometry: 0
     m_RichText: 1
-    m_HorizontalOverflow: 0
+    m_HorizontalOverflow: 1
     m_VerticalOverflow: 1
-    m_LineSpacing: 1
-  m_Text: "GET STARTED"
+    m_LineSpacing: 0.95
+  m_Text: "GET\nSTARTED"
 --- !u!1 &9120401032
 GameObject:
   m_ObjectHideFlags: 0
@@ -2925,8 +2925,8 @@ RectTransform:
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
   m_AnchorMin: {x: 0, y: 1}
   m_AnchorMax: {x: 0, y: 1}
-  m_AnchoredPosition: {x: 40, y: -3}
-  m_SizeDelta: {x: 110, y: 102}
+  m_AnchoredPosition: {x: 30, y: -3}
+  m_SizeDelta: {x: 126, y: 102}
   m_Pivot: {x: 0, y: 1}
 --- !u!222 &9120401080
 CanvasRenderer:
@@ -2958,7 +2958,7 @@ MonoBehaviour:
       m_Calls: []
   m_FontData:
     m_Font: {fileID: 12800000, guid: ad4532f3e9c4c0543b7e0b5863034d9d, type: 3}
-    m_FontSize: 22
+    m_FontSize: 18
     m_FontStyle: 0
     m_BestFit: 0
     m_MinSize: 10
@@ -2966,10 +2966,10 @@ MonoBehaviour:
     m_Alignment: 3
     m_AlignByGeometry: 0
     m_RichText: 1
-    m_HorizontalOverflow: 0
+    m_HorizontalOverflow: 1
     m_VerticalOverflow: 1
-    m_LineSpacing: 1
-  m_Text: "PLAYER PROFILE"
+    m_LineSpacing: 0.95
+  m_Text: "PLAYER\nPROFILE"
 --- !u!1 &9120401082
 GameObject:
   m_ObjectHideFlags: 0
@@ -3104,7 +3104,7 @@ MonoBehaviour:
     m_Alignment: 0
     m_AlignByGeometry: 0
     m_RichText: 1
-    m_HorizontalOverflow: 0
+    m_HorizontalOverflow: 1
     m_VerticalOverflow: 1
     m_LineSpacing: 1
   m_Text: "<color=#FF8500>3</color>  PLAYER PROFILE"
@@ -3816,8 +3816,8 @@ RectTransform:
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
   m_AnchorMin: {x: 0, y: 1}
   m_AnchorMax: {x: 0, y: 1}
-  m_AnchoredPosition: {x: 40, y: -3}
-  m_SizeDelta: {x: 110, y: 102}
+  m_AnchoredPosition: {x: 30, y: -3}
+  m_SizeDelta: {x: 126, y: 102}
   m_Pivot: {x: 0, y: 1}
 --- !u!222 &9120401125
 CanvasRenderer:
@@ -3849,7 +3849,7 @@ MonoBehaviour:
       m_Calls: []
   m_FontData:
     m_Font: {fileID: 12800000, guid: ad4532f3e9c4c0543b7e0b5863034d9d, type: 3}
-    m_FontSize: 19
+    m_FontSize: 18
     m_FontStyle: 0
     m_BestFit: 0
     m_MinSize: 10
@@ -3857,9 +3857,9 @@ MonoBehaviour:
     m_Alignment: 3
     m_AlignByGeometry: 0
     m_RichText: 1
-    m_HorizontalOverflow: 0
+    m_HorizontalOverflow: 1
     m_VerticalOverflow: 1
-    m_LineSpacing: 1
+    m_LineSpacing: 0.95
   m_Text: "GAMEPLAY\nBASICS"
 --- !u!1 &9120401127
 GameObject:
@@ -3979,7 +3979,7 @@ MonoBehaviour:
     m_Alignment: 0
     m_AlignByGeometry: 0
     m_RichText: 1
-    m_HorizontalOverflow: 0
+    m_HorizontalOverflow: 1
     m_VerticalOverflow: 1
     m_LineSpacing: 1
   m_Text: "GAMEPLAY BASICS"
@@ -4691,8 +4691,8 @@ RectTransform:
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
   m_AnchorMin: {x: 0, y: 1}
   m_AnchorMax: {x: 0, y: 1}
-  m_AnchoredPosition: {x: 40, y: -3}
-  m_SizeDelta: {x: 110, y: 102}
+  m_AnchoredPosition: {x: 30, y: -3}
+  m_SizeDelta: {x: 126, y: 102}
   m_Pivot: {x: 0, y: 1}
 --- !u!222 &9120401170
 CanvasRenderer:
@@ -4724,7 +4724,7 @@ MonoBehaviour:
       m_Calls: []
   m_FontData:
     m_Font: {fileID: 12800000, guid: ad4532f3e9c4c0543b7e0b5863034d9d, type: 3}
-    m_FontSize: 22
+    m_FontSize: 18
     m_FontStyle: 0
     m_BestFit: 0
     m_MinSize: 10
@@ -4732,10 +4732,10 @@ MonoBehaviour:
     m_Alignment: 3
     m_AlignByGeometry: 0
     m_RichText: 1
-    m_HorizontalOverflow: 0
+    m_HorizontalOverflow: 1
     m_VerticalOverflow: 1
-    m_LineSpacing: 1
-  m_Text: "CONSOLE CARDS"
+    m_LineSpacing: 0.95
+  m_Text: "CONSOLE\nCARDS"
 --- !u!1 &9120401172
 GameObject:
   m_ObjectHideFlags: 0
@@ -4854,7 +4854,7 @@ MonoBehaviour:
     m_Alignment: 0
     m_AlignByGeometry: 0
     m_RichText: 1
-    m_HorizontalOverflow: 0
+    m_HorizontalOverflow: 1
     m_VerticalOverflow: 1
     m_LineSpacing: 1
   m_Text: "CONSOLE CARDS"
@@ -5566,8 +5566,8 @@ RectTransform:
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
   m_AnchorMin: {x: 0, y: 1}
   m_AnchorMax: {x: 0, y: 1}
-  m_AnchoredPosition: {x: 40, y: -3}
-  m_SizeDelta: {x: 110, y: 102}
+  m_AnchoredPosition: {x: 30, y: -3}
+  m_SizeDelta: {x: 126, y: 102}
   m_Pivot: {x: 0, y: 1}
 --- !u!222 &9120401215
 CanvasRenderer:
@@ -5599,7 +5599,7 @@ MonoBehaviour:
       m_Calls: []
   m_FontData:
     m_Font: {fileID: 12800000, guid: ad4532f3e9c4c0543b7e0b5863034d9d, type: 3}
-    m_FontSize: 22
+    m_FontSize: 18
     m_FontStyle: 0
     m_BestFit: 0
     m_MinSize: 10
@@ -5607,9 +5607,9 @@ MonoBehaviour:
     m_Alignment: 3
     m_AlignByGeometry: 0
     m_RichText: 1
-    m_HorizontalOverflow: 0
+    m_HorizontalOverflow: 1
     m_VerticalOverflow: 1
-    m_LineSpacing: 1
+    m_LineSpacing: 0.95
   m_Text: "MODES"
 --- !u!1 &9120401217
 GameObject:
@@ -5729,7 +5729,7 @@ MonoBehaviour:
     m_Alignment: 0
     m_AlignByGeometry: 0
     m_RichText: 1
-    m_HorizontalOverflow: 0
+    m_HorizontalOverflow: 1
     m_VerticalOverflow: 1
     m_LineSpacing: 1
   m_Text: "MODES"
@@ -6441,8 +6441,8 @@ RectTransform:
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
   m_AnchorMin: {x: 0, y: 1}
   m_AnchorMax: {x: 0, y: 1}
-  m_AnchoredPosition: {x: 40, y: -3}
-  m_SizeDelta: {x: 110, y: 102}
+  m_AnchoredPosition: {x: 30, y: -3}
+  m_SizeDelta: {x: 126, y: 102}
   m_Pivot: {x: 0, y: 1}
 --- !u!222 &9120401260
 CanvasRenderer:
@@ -6474,7 +6474,7 @@ MonoBehaviour:
       m_Calls: []
   m_FontData:
     m_Font: {fileID: 12800000, guid: ad4532f3e9c4c0543b7e0b5863034d9d, type: 3}
-    m_FontSize: 22
+    m_FontSize: 18
     m_FontStyle: 0
     m_BestFit: 0
     m_MinSize: 10
@@ -6482,9 +6482,9 @@ MonoBehaviour:
     m_Alignment: 3
     m_AlignByGeometry: 0
     m_RichText: 1
-    m_HorizontalOverflow: 0
+    m_HorizontalOverflow: 1
     m_VerticalOverflow: 1
-    m_LineSpacing: 1
+    m_LineSpacing: 0.95
   m_Text: "TIPS &\nTRICKS"
 --- !u!1 &9120401262
 GameObject:
@@ -6604,10 +6604,10 @@ MonoBehaviour:
     m_Alignment: 0
     m_AlignByGeometry: 0
     m_RichText: 1
-    m_HorizontalOverflow: 0
+    m_HorizontalOverflow: 1
     m_VerticalOverflow: 1
     m_LineSpacing: 1
-  m_Text: "TIPS &\nTRICKS"
+  m_Text: "TIPS & TRICKS"
 --- !u!1 &9120401270
 GameObject:
   m_ObjectHideFlags: 0

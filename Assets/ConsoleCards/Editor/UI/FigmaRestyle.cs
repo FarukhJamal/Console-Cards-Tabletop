@@ -102,6 +102,182 @@ namespace ConsoleCards.Editor.UI
             Debug.Log("[FR-4] The Players panel is wider; rows read \"Player 1 · Blue\" on one line.");
         }
 
+        // FR-5 (owner, 2026-12-27): the guidebook's chapter tabs spilled past their art ("GAMEPLAY", "CONSOLE") and
+        // "TIPS & TRICKS" broke onto a second line over its page text. Every tab now has the same words box inside its art,
+        // one word per line at one size (the longest word fits), and GET STARTED uses the same tab art and real words
+        // instead of its own picture with small printed words. Chapter headings stay on one line.
+        private const string GuidePath = "Assets/ConsoleCards/Content/Prefabs/Final/UI/InteractionGuide.prefab";
+
+        [MenuItem("Console Cards/UI/Figma Restyle: Guidebook Tabs and Headings (FR-5)")]
+        public static void RestyleGuidebook()
+        {
+            Edit(GuidePath, root =>
+            {
+                Transform spread = root.transform.Find("Console Cards Guidebook/Book Spread");
+                if (spread == null) return;
+                string[,] tabs =
+                {
+                    { "Get Started", "GET\nSTARTED" }, { "Player Profile", "PLAYER\nPROFILE" },
+                    { "Gameplay Basics", "GAMEPLAY\nBASICS" }, { "Console Cards", "CONSOLE\nCARDS" },
+                    { "Modes", "MODES" }, { "Tips & Tricks", "TIPS &\nTRICKS" },
+                };
+                for (int i = 0; i < tabs.GetLength(0); i++)
+                {
+                    Transform words = spread.Find(tabs[i, 0] + " Tab/Tab Text");
+                    if (words == null) continue;
+                    words.gameObject.SetActive(true);
+                    Text text = words.GetComponent<Text>();
+                    text.text = tabs[i, 1];
+                    text.fontSize = 18;
+                    text.resizeTextForBestFit = false;
+                    text.alignment = TextAnchor.MiddleLeft;
+                    text.horizontalOverflow = HorizontalWrapMode.Overflow; // the line breaks above decide the lines
+                    text.verticalOverflow = VerticalWrapMode.Overflow;
+                    text.lineSpacing = 0.95f;
+                    RectTransform rect = (RectTransform)words;
+                    rect.anchoredPosition = new Vector2(30f, rect.anchoredPosition.y);
+                    rect.sizeDelta = new Vector2(126f, rect.sizeDelta.y);
+
+                    Transform heading = spread.Find(tabs[i, 0] + " Pages/Chapter Heading");
+                    Text title = heading != null ? heading.GetComponent<Text>() : null;
+                    if (title == null) continue;
+                    title.text = title.text.Replace("\n", " ");
+                    title.horizontalOverflow = HorizontalWrapMode.Overflow;
+                }
+
+                Component view = root.GetComponent<ConsoleCards.Presentation.UI.InteractionGuideView>();
+                if (view != null)
+                {
+                    SerializedObject serialized = new SerializedObject(view);
+                    Object active = serialized.FindProperty("activeTabArt").objectReferenceValue;
+                    Object inactive = serialized.FindProperty("inactiveTabArt").objectReferenceValue;
+                    if (active != null && inactive != null)
+                    {
+                        serialized.FindProperty("activeGetStartedArt").objectReferenceValue = active;
+                        serialized.FindProperty("inactiveGetStartedArt").objectReferenceValue = inactive;
+                        serialized.ApplyModifiedPropertiesWithoutUndo();
+                        Image first = spread.Find("Get Started Tab")?.GetComponent<Image>();
+                        if (first != null) first.sprite = (Sprite)active;
+                    }
+                }
+            });
+            AssetDatabase.SaveAssets();
+            Debug.Log("[FR-5] Guidebook tabs keep their words inside the art; chapter headings stay on one line.");
+        }
+
+        // FR-6 (owner, 2026-12-27: the Draw bar "is still very long ... the only thing that is custom that we made"): the
+        // same parts and look, packed tighter (about a fifth shorter), on a nearly solid face so the table's printed
+        // words do not show through. The sizes are the builder's (TableHudBuilder.Draw17).
+        [MenuItem("Console Cards/UI/Figma Restyle: Shorter Draw Bar (FR-6)")]
+        public static void ShortenDrawBar()
+        {
+            Edit(EditorFolder + "TableHud.prefab", root =>
+            {
+                Transform bar = root.transform.Find("Draw/Bar");
+                if (bar == null) return;
+                bar.GetComponent<HorizontalLayoutGroup>().spacing = 8f;
+                Image face = bar.GetComponent<Image>();
+                if (face != null) face.color = TableHudBuilder.BarFace17;
+                Pack(bar.Find("Tool"), 2f, TableHudBuilder.ToolWidth17, -1f, null);
+                Pack(bar.Find("Line"), 2f, TableHudBuilder.LineWidth17, -1f, new Vector2(38f, 16f));
+                Pack(bar.Find("Size"), 2f, TableHudBuilder.SizeWidth17, -1f, null);
+                Transform colours = bar.Find("Colour");
+                Pack(colours, 4f, TableHudBuilder.SwatchSize17, TableHudBuilder.SwatchSize17, null);
+                for (int i = 0; colours != null && i < colours.childCount; i++)
+                {
+                    Transform swatch = colours.GetChild(i);
+                    if (swatch.Find("Ring") is RectTransform ring) ring.sizeDelta = Vector2.one * TableHudBuilder.SwatchSize17;
+                    if (swatch.Find("Colour") is RectTransform dot) dot.sizeDelta = Vector2.one * (TableHudBuilder.SwatchSize17 - 9f);
+                }
+
+                Widen(bar.Find("Undo"), TableHudBuilder.ToolWidth17, -1f);
+                Widen(bar.Find("Clear"), TableHudBuilder.ClearWidth17, -1f);
+                if (bar.Find("Clear/Label") is RectTransform clear) clear.sizeDelta = new Vector2(TableHudBuilder.ClearWidth17 - 4f, clear.sizeDelta.y);
+                Widen(bar.Find("Close"), TableHudBuilder.ToolWidth17, -1f);
+                if (bar.Find("Close/Label") is RectTransform close) close.sizeDelta = new Vector2(TableHudBuilder.ToolWidth17 - 2f, close.sizeDelta.y);
+            });
+            AssetDatabase.SaveAssets();
+            Debug.Log("[FR-6] The Draw bar is shorter; its parts and look are unchanged.");
+        }
+
+        // A bar group: the gap between its buttons and each button's width (its title tag is left as it is).
+        private static void Pack(Transform group, float spacing, float width, float height, Vector2? icon)
+        {
+            if (group == null) return;
+            HorizontalLayoutGroup row = group.GetComponent<HorizontalLayoutGroup>();
+            if (row != null) row.spacing = spacing;
+            for (int i = 0; i < group.childCount; i++)
+            {
+                Transform button = group.GetChild(i);
+                if (button.name == "Title") continue;
+                Widen(button, width, height);
+                if (icon.HasValue && button.Find("Icon") is RectTransform picture) picture.sizeDelta = icon.Value;
+            }
+        }
+
+        private static void Widen(Transform part, float width, float height)
+        {
+            LayoutElement element = part != null ? part.GetComponent<LayoutElement>() : null;
+            if (element == null) return;
+            element.minWidth = width;
+            element.preferredWidth = width;
+            if (height > 0f) element.preferredHeight = height;
+        }
+
+        // FR-7 (owner, 2026-12-27): Settings' old rules-card switch now keeps the rulebook on the table or takes it off.
+        [MenuItem("Console Cards/UI/Figma Restyle: Rulebook on the Table Setting (FR-7)")]
+        public static void RenameRulebookSetting()
+        {
+            Edit(EditorFolder + "TableSettings.prefab", root =>
+            {
+                Transform row = FindDeep(root.transform, "RulesCardRow");
+                if (row == null) return;
+                Text title = row.Find("Title")?.GetComponent<Text>();
+                Text hint = row.Find("Hint")?.GetComponent<Text>();
+                if (title != null) title.text = TableHudBuilder.RulebookRowTitle;
+                if (hint != null) hint.text = TableHudBuilder.RulebookRowHint;
+                Component view = root.GetComponentInChildren<ConsoleCards.Presentation.UI.TableSettingsView>(true);
+                if (view == null) return;
+                // The switch shows its row's hint as its words (on and off): both read the new line.
+                SerializedObject serialized = new SerializedObject(view);
+                SerializedProperty rulesCard = serialized.FindProperty("rulesCardSwitch");
+                foreach (string field in new[] { "onHint", "offHint" })
+                {
+                    SerializedProperty words = rulesCard?.FindPropertyRelative(field);
+                    if (words != null && words.propertyType == SerializedPropertyType.String) words.stringValue = TableHudBuilder.RulebookRowHint;
+                }
+
+                // It still had the old cyan switch: it takes the look of its neighbours (Confirm table reset).
+                SerializedProperty like = serialized.FindProperty("askResetSwitch");
+                foreach (string field in new[] { "onFill", "offFill", "knobOnColor", "knobOffColor" })
+                {
+                    SerializedProperty from = like?.FindPropertyRelative(field);
+                    SerializedProperty to = rulesCard?.FindPropertyRelative(field);
+                    if (from != null && to != null) to.colorValue = from.colorValue;
+                }
+
+                SerializedProperty offset = rulesCard?.FindPropertyRelative("knobOffset");
+                SerializedProperty likeOffset = like?.FindPropertyRelative("knobOffset");
+                if (offset != null && likeOffset != null) offset.floatValue = likeOffset.floatValue;
+
+                serialized.ApplyModifiedPropertiesWithoutUndo();
+            });
+            AssetDatabase.SaveAssets();
+            Debug.Log("[FR-7] Settings has \"Rulebook on the table\".");
+        }
+
+        private static Transform FindDeep(Transform parent, string name)
+        {
+            if (parent.name == name) return parent;
+            for (int i = 0; i < parent.childCount; i++)
+            {
+                Transform found = FindDeep(parent.GetChild(i), name);
+                if (found != null) return found;
+            }
+
+            return null;
+        }
+
         // The editor's title (40 px Good Timing Bold with a dark edge at 50, 121): the Text under the picture is shown.
         private static void EditorTitle(GameObject root, string words)
         {
