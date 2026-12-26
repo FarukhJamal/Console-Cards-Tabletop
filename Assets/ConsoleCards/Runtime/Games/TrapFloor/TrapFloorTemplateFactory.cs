@@ -243,14 +243,14 @@ namespace ConsoleCards.Games.TrapFloor
             // Owner, 2026-12-26 ("we can't have a combined console deck… 56 cards in each deck and 7 of each type"): every
             // seat has its own Console deck, owned by that seat, in the bay beside its Console (right of the Console,
             // before the hand zone). Its cards go back into it at every Buy Phase.
+            // The decks themselves are laid after the game's shared piles (below), clear of them.
+            TabletopPose[] seatConsoles = new TabletopPose[playerCount];
             for (int seatIndex = 0; seatIndex < playerCount; seatIndex++)
             {
                 playerLayout.TryGetSeat(seatIndex, out PlayerSeatLayoutEntry layoutSeat);
                 TabletopPose seatConsole = tableLayout?.SeatConsole(seatIndex) ?? ConsolePoseFor(layoutSeat, tableSetup);
-                ContainerId controllerDeckId = CreateSharedControllerDeck(
-                    controllerInputCards, playerCount, grid, randomValueSource, containers, memberships, objects, labels,
-                    ConsoleAdjacentPlacement.ToTablePose(seatConsole, seatPieces.ControllerDeck),
-                    seatIndex);
+                seatConsoles[seatIndex] = seatConsole;
+                ContainerId controllerDeckId = ConsoleDeckIdFor(seatIndex);
                 CreatePlayerSetup(
                     seatIndex,
                     layoutSeat,
@@ -315,6 +315,15 @@ namespace ConsoleCards.Games.TrapFloor
                 memberships,
                 objects,
                 labels);
+
+            List<TableCoordinate> sharedPiles = PlacedSharedPiles(containers);
+            for (int seatIndex = 0; seatIndex < playerCount; seatIndex++)
+            {
+                CreateSharedControllerDeck(
+                    controllerInputCards, playerCount, grid, randomValueSource, containers, memberships, objects, labels,
+                    SeatConsoleDeckPose(seatConsoles[seatIndex], seatPieces.ControllerDeck, sharedPiles, CreateBoardBounds(grid)),
+                    seatIndex);
+            }
 
             TabletopBounds boardBounds = CreateBoardBounds(grid);
             // A saved layout is the players' own choice of places: the default seat check does not apply to it.
@@ -730,6 +739,62 @@ namespace ConsoleCards.Games.TrapFloor
             TableCoordinate other = new TableCoordinate(from.X - ax, from.Y - ay);
             bool oneIsInward = (one.X * one.X) + (one.Y * one.Y) <= (other.X * other.X) + (other.Y * other.Y);
             return new TabletopPose(oneIsInward ? one : other, abilityDeckPose.RotationDegrees, 0, 0);
+        }
+
+        // Owner, 2026-12-26 (screenshot: P3's Console deck lay on STARTING ABILITIES): a seat's deck keeps its bay beside
+        // the Console unless that bay meets one of the game's shared piles; then it slides along the Console's side
+        // (toward the board first, never onto it) to the first place clear of them.
+        // Centre to centre: a deck and a pile bay side by side, with room for the Consoles being moved out to the table's
+        // edge after the deal (0.3 in Play mode, 2026-12-26), which takes the decks closer to the shared piles.
+        private const double SeatDeckPileClearance = 2.25d;
+        private const double SeatDeckBoardMargin = 0.9d; // the board's frame and half a deck
+
+        private static TabletopPose SeatConsoleDeckPose(
+            TabletopPose console,
+            ConsoleLocalRect bay,
+            IReadOnlyList<TableCoordinate> sharedPiles,
+            TabletopBounds board)
+        {
+            double[] slides = { 0d, 0.5d, 1d, 1.5d, -0.5d, -1d, -1.5d };
+            for (int i = 0; i < slides.Length; i++)
+            {
+                TabletopPose pose = ConsoleAdjacentPlacement.ToTablePose(
+                    console, new ConsoleLocalRect(bay.CenterX, bay.CenterZ + slides[i], bay.Width, bay.Depth));
+                if (IsClearOfSharedPiles(pose.Position, sharedPiles, board)) return pose;
+            }
+
+            return ConsoleAdjacentPlacement.ToTablePose(console, bay);
+        }
+
+        private static bool IsClearOfSharedPiles(TableCoordinate at, IReadOnlyList<TableCoordinate> sharedPiles, TabletopBounds board)
+        {
+            if (at.X > board.Minimum.X - SeatDeckBoardMargin && at.X < board.Maximum.X + SeatDeckBoardMargin
+                && at.Y > board.Minimum.Y - SeatDeckBoardMargin && at.Y < board.Maximum.Y + SeatDeckBoardMargin)
+                return false;
+            for (int i = 0; i < sharedPiles.Count; i++)
+            {
+                double dx = at.X - sharedPiles[i].X;
+                double dy = at.Y - sharedPiles[i].Y;
+                if ((dx * dx) + (dy * dy) < SeatDeckPileClearance * SeatDeckPileClearance) return false;
+            }
+
+            return true;
+        }
+
+        // Where the game's shared piles lie (the Ability deck and its discard pile, the Avatar deck, the starting
+        // Abilities): every placed pile no seat owns.
+        private static List<TableCoordinate> PlacedSharedPiles(IReadOnlyList<GameTemplateContainerDefinition> containers)
+        {
+            List<TableCoordinate> piles = new List<TableCoordinate>();
+            for (int i = 0; i < containers.Count; i++)
+            {
+                GameTemplateContainerDefinition container = containers[i];
+                if (!container.HasTabletopPose || !container.OwnerSeatId.IsEmpty) continue;
+                if (container.Kind == ContainerKind.Deck || container.Kind == ContainerKind.DiscardPile || container.Kind == ContainerKind.Stack)
+                    piles.Add(container.TabletopPose.Position);
+            }
+
+            return piles;
         }
 
         private static void CreateAvatarPiles(
