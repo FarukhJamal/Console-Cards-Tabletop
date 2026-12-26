@@ -155,6 +155,9 @@ namespace ConsoleCards.Presentation.UI
         [SerializeField] private Color railIdleIcon = new Color(0.788f, 0.816f, 0.824f, 1f);
         [SerializeField] private Color railActiveIcon = new Color(0.102f, 0.071f, 0.024f, 1f);
         [SerializeField, Range(0f, 1f)] private float disabledAlpha = 0.35f;
+        [Tooltip("Designer feedback 04 (2026-12-26): the fill of a bottom button the player can press now (the purchase "
+            + "window's blue); grey stays for what cannot be pressed.")]
+        [SerializeField] private Color availableBlue = new Color32(18, 74, 90, 255);
 
         [Header("News (boards 7B and 14v2: top centre, fades after a few seconds; optional)")]
         [SerializeField] private CanvasGroup newsGroup;
@@ -222,6 +225,8 @@ namespace ConsoleCards.Presentation.UI
             Wire(redoButton, actions.Redo);
             Wire(rulebookButton, actions.OpenRulebook);
             Wire(toolboxButton, actions.OpenToolbox);
+            PaintAvailable(rulebookButton, actions.OpenRulebook != null && rulebookButton.interactable);
+            PaintAvailable(toolboxButton, actions.OpenToolbox != null && toolboxButton.interactable);
             Wire(logButton, actions.ToggleLog);
             if (useReviewHud) logButton.gameObject.SetActive(false);
             Wire(helpButton, actions.OpenHelp);
@@ -801,6 +806,25 @@ namespace ConsoleCards.Presentation.UI
         public void SetRulebookAvailable(bool available)
         {
             rulebookButton.interactable = available;
+            PaintAvailable(rulebookButton, available);
+        }
+
+        // Designer feedback 04: grey bottom buttons looked disabled while they could be pressed. A button that can be
+        // pressed has the blue fill; one that cannot keeps its authored grey. The authored fill is kept on first use.
+        private readonly Dictionary<Graphic, Color> idleFills = new Dictionary<Graphic, Color>();
+
+        private void PaintAvailable(Button button, bool available)
+        {
+            if (button == null || button.targetGraphic == null) return;
+            Graphic fill = button.targetGraphic;
+            if (!idleFills.TryGetValue(fill, out Color idle))
+            {
+                idle = fill.color;
+                idleFills.Add(fill, idle);
+            }
+
+            Color wanted = available ? availableBlue : idle;
+            if (fill.color != wanted) fill.color = wanted;
         }
 
         // ---------- the turn's actions ----------
@@ -808,12 +832,19 @@ namespace ConsoleCards.Presentation.UI
         private void ShowActions(IReadOnlyList<PopupActionOption> turnActions)
         {
             hasPrimary = false;
+            hasEndGame = false;
             secondaryActions.Clear();
             if (turnActions != null)
             {
                 for (int i = 0; i < turnActions.Count; i++)
                 {
                     PopupActionOption action = turnActions[i];
+                    if (string.Equals(action.Label, "End Game…", StringComparison.Ordinal))
+                    {
+                        endGameAction = action;
+                        hasEndGame = true;
+                    }
+
                     if (!hasPrimary && IsPrimary(action))
                     {
                         primaryAction = action;
@@ -837,6 +868,7 @@ namespace ConsoleCards.Presentation.UI
                 primaryButton.interactable = primaryAction.Enabled;
                 // UX-HOST-CHIP: END TURN on a computer that does not play the turn seat is greyed out clearly too.
                 if (primaryGroup != null) primaryGroup.alpha = primaryAction.Enabled ? 1f : DisabledChipAlpha;
+                PaintAvailable(primaryButton, primaryAction.Enabled);
             }
 
             while (actionChips.Count < secondaryActions.Count)
@@ -866,6 +898,7 @@ namespace ConsoleCards.Presentation.UI
                 // available yet) is greyed out clearly: the button's own disabled tint left it looking pressable.
                 if (actionChipGroups[i] != null)
                     actionChipGroups[i].alpha = secondaryActions[i].Enabled ? 1f : DisabledChipAlpha;
+                PaintAvailable(actionChips[i], secondaryActions[i].Enabled);
             }
 
             // Owner, 2026-11-03: "remove the next step from the END TURN button for now": the row stays hidden...
@@ -877,9 +910,19 @@ namespace ConsoleCards.Presentation.UI
 
         private const float DisabledChipAlpha = 0.4f; // UX-HOST-CHIP
 
+        // Designer feedback 09 (2026-12-26): END GAME… is no longer kept beside END TURN; the Esc menu has it.
+        private PopupActionOption endGameAction;
+        private bool hasEndGame;
+
+        /// <summary>The turn's END GAME… action, for the Esc menu's own row.</summary>
+        public bool TryGetEndGame(out PopupActionOption action)
+        {
+            action = endGameAction;
+            return hasEndGame;
+        }
+
         private static bool IsKeptBesideEndTurn(PopupActionOption action) =>
             string.Equals(action.Label, "End Floor…", StringComparison.Ordinal) // Free mode's manual floor end (2026-11-05)
-            || string.Equals(action.Label, "End Game…", StringComparison.Ordinal) // P8A: Full / Reminders end and restart
             || action.Label.StartsWith("Done Buying", StringComparison.Ordinal)
             || action.Label.StartsWith("Confirm Payment", StringComparison.OrdinalIgnoreCase)
             || action.Label.StartsWith("Cancel Payment", StringComparison.OrdinalIgnoreCase)

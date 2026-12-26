@@ -18,6 +18,9 @@ namespace ConsoleCards.Presentation.UI
         public Action ClearTable;
         public Action MainMenu;
         public Action ExitGame;
+        /// <summary>Designer feedback 09 (2026-12-26): the game's END GAME, off the action bar; null hides the row.</summary>
+        public Action EndGame;
+        public bool EndGameEnabled = true;
         public Action OpenSaves;
         /// <summary>Doc 58: one more row under SAVE TABLE AS A GAME (the table menu: save, load, zones and toys).</summary>
         public Action Extra;
@@ -67,6 +70,10 @@ namespace ConsoleCards.Presentation.UI
         [SerializeField] private string confirmWords = "PRESS AGAIN";
 
         private TablePauseActions actions;
+        // Designer feedback 09: END GAME is a row of its own under the card's MAIN MENU / EXIT GAME row and note, made
+        // from the MAIN MENU button the first time a game offers it; the card grows by that row.
+        private Button endGameButton;
+        private float cardBaseHeight = -1f;
         private Button armed;
         private bool confirmingExit;
         // Owner, 2026-12-23: MAIN MENU asks on the same card as EXIT GAME, with its own heading, question and button.
@@ -130,6 +137,9 @@ namespace ConsoleCards.Presentation.UI
             Wire(clearButton, actions.ClearTable, actions.AskBeforeReset);
             Wire(mainMenuButton, exitCard != null && actions.MainMenu != null ? OpenMainMenuCard : actions.MainMenu, exitCard == null);
             Wire(exitButton, exitCard != null && actions.ExitGame != null ? OpenExitCard : actions.ExitGame, exitCard == null);
+            PlaceEndGame(actions.EndGame != null);
+            Wire(endGameButton, actions.EndGame, false);
+            if (endGameButton != null) endGameButton.interactable = actions.EndGameEnabled;
             tableSection.SetActive(actions.NewTable != null || actions.ResetTable != null || actions.ClearTable != null);
             backdropButton.gameObject.SetActive(true);
             ignoreKeysUntilFrame = Time.frameCount + 1; // the Esc that opened it does not close it
@@ -162,6 +172,7 @@ namespace ConsoleCards.Presentation.UI
             Clear(clearButton);
             Clear(mainMenuButton);
             Clear(exitButton);
+            Clear(endGameButton);
         }
 
         public override void Hide()
@@ -321,6 +332,42 @@ namespace ConsoleCards.Presentation.UI
             armed = null;
             armedText = null;
         }
+
+        private void PlaceEndGame(bool shown)
+        {
+            RectTransform card = menuCard != null ? menuCard.transform as RectTransform : null;
+            if (card == null || mainMenuButton == null) return;
+            if (cardBaseHeight < 0f) cardBaseHeight = card.sizeDelta.y;
+            if (endGameButton == null)
+            {
+                if (!shown) return;
+                RectTransform below = card.Find("Note") as RectTransform;
+                RectTransform row = mainMenuButton.transform.parent as RectTransform;
+                if (below == null) below = row;
+                endGameButton = Instantiate(mainMenuButton, card, false);
+                endGameButton.name = "EndGame";
+                endGameButton.onClick.RemoveAllListeners();
+                RectTransform rect = (RectTransform)endGameButton.transform;
+                rect.anchorMin = rect.anchorMax = new Vector2(0f, 1f);
+                rect.pivot = new Vector2(0f, 1f);
+                float width = row != null ? row.sizeDelta.x : rect.sizeDelta.x;
+                rect.sizeDelta = new Vector2(width, rect.sizeDelta.y);
+                rect.anchoredPosition = new Vector2(below.anchoredPosition.x, below.anchoredPosition.y - below.sizeDelta.y - EndGameGap);
+                Text label = endGameButton.GetComponentInChildren<Text>(true);
+                if (label != null)
+                {
+                    label.text = "End game";
+                    RectTransform labelRect = label.rectTransform;
+                    labelRect.sizeDelta = new Vector2(width, labelRect.sizeDelta.y);
+                }
+            }
+
+            endGameButton.gameObject.SetActive(shown);
+            float grow = shown ? ((RectTransform)endGameButton.transform).sizeDelta.y + EndGameGap : 0f;
+            card.sizeDelta = new Vector2(card.sizeDelta.x, cardBaseHeight + grow);
+        }
+
+        private const float EndGameGap = 18f;
 
         private static void Clear(Button button)
         {

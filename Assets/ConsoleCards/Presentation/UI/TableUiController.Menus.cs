@@ -284,6 +284,11 @@ namespace ConsoleCards.Presentation.UI
             pauseActions.ClearTable = ThenClose(pauseClear);
             pauseActions.MainMenu = ThenClose(pauseMainMenu ?? pauseNewTable);
             pauseActions.ExitGame = pauseExit;
+            // Designer feedback 09: the game's END GAME lives here, not beside END TURN (a misplaced click ended games).
+            PopupActionOption endGameOption = default;
+            bool endGame = tableHudView != null && tableHudView.TryGetEndGame(out endGameOption);
+            pauseActions.EndGame = endGame ? ThenClose(endGameOption.Selected) : null;
+            pauseActions.EndGameEnabled = endGame && endGameOption.Enabled;
             pauseActions.AskBeforeReset = AskBeforeReset; // board 6: Settings › Ask before Reset
             pauseMenuView.Bind("GAME MENU", pauseSubtitle, pauseActions);
             return true;
