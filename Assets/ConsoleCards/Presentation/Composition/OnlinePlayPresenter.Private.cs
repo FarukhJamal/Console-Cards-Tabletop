@@ -2827,7 +2827,11 @@ namespace ConsoleCards.Presentation.Composition
             try
             {
                 List<TrapFloorHudPlayer> players = new List<TrapFloorHudPlayer>();
-                foreach (PrivateHudPlayer p in privateHud.Players) players.Add(new TrapFloorHudPlayer(p.Name, new Color(p.R, p.G, p.B, p.A), p.Active));
+                foreach (PrivateHudPlayer p in privateHud.Players)
+                {
+                    Color colour = new Color(p.R, p.G, p.B, p.A);
+                    players.Add(new TrapFloorHudPlayer(p.Name, colour, p.Active, default, TabletopComposition.ColourWordFor(colour)));
+                }
                 TrapFloorPlayerCardModel card = privateHud.HasCard
                     ? new TrapFloorPlayerCardModel(privateHud.CardTitle, privateHud.CardAvatar, privateHud.CardKeys, privateHud.CardStatus, privateHud.CardInHand, privateHud.CardFloor)
                     : null;

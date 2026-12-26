@@ -73,6 +73,35 @@ namespace ConsoleCards.Editor.UI
             Debug.Log("[FR-3] Card Studio, Decks and Table use real titles; Card Studio's bottom row no longer overlaps.");
         }
 
+        // FR-4 (owner, 2026-12-27): the Players panel grows towards the Figma "In Game" width (227 px) so "Player 4 · Yellow"
+        // fits on one line at the Figma size (16 px). 210 px, not 227: at 16:9 the full width ran under the left seat's
+        // portrait. The ping chip sits nearer the colour dot, leaving the name more room.
+        [MenuItem("Console Cards/UI/Figma Restyle: In-game Players Panel (FR-4)")]
+        public static void RestylePlayersPanel()
+        {
+            Edit(EditorFolder + "TableHud.prefab", root =>
+            {
+                RectTransform panel = root.transform.Find("Players") as RectTransform;
+                if (panel == null) return;
+                panel.SetSizeWithCurrentAnchors(RectTransform.Axis.Horizontal, 210f * K);
+                Component hud = root.GetComponentInChildren<ConsoleCards.Presentation.UI.TableHudView>(true);
+                if (hud != null)
+                {
+                    SerializedObject serialized = new SerializedObject(hud);
+                    SerializedProperty compact = serialized.FindProperty("compactPlayersWidth");
+                    if (compact != null) compact.floatValue = 188f; // the narrow-screen width, grown in the same ratio
+                    serialized.ApplyModifiedPropertiesWithoutUndo();
+                }
+
+                Transform list = panel.Find("List");
+                for (int i = 0; list != null && i < list.childCount; i++)
+                    if (list.GetChild(i).Find("Ping") is RectTransform ping)
+                        ping.anchoredPosition = new Vector2(-30f, ping.anchoredPosition.y);
+            });
+            AssetDatabase.SaveAssets();
+            Debug.Log("[FR-4] The Players panel is wider; rows read \"Player 1 · Blue\" on one line.");
+        }
+
         // The editor's title (40 px Good Timing Bold with a dark edge at 50, 121): the Text under the picture is shown.
         private static void EditorTitle(GameObject root, string words)
         {

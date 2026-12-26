@@ -413,6 +413,47 @@ namespace ConsoleCards.Presentation.Composition
                 : new Color(0.75f, 0.75f, 0.75f);
         }
 
+        // Owner, 2026-12-27 (Figma "In Game" Players panel): "Blue", not "BLUE"; built once per palette.
+        private static string[] colourWords;
+        private static string[] colourBlindWords;
+
+        internal static string ColourWordByIndex(int colourIndex)
+        {
+            bool blind = LookSettings.ColourBlind;
+            string[] words = blind ? colourBlindWords : colourWords;
+            if (words == null)
+            {
+                string[] names = blind ? ColourBlindPlayerColorNames : PlayerColorNames;
+                words = new string[names.Length];
+                for (int i = 0; i < names.Length; i++) words[i] = names[i].Substring(0, 1) + names[i].Substring(1).ToLowerInvariant();
+                if (blind) colourBlindWords = words;
+                else colourWords = words;
+            }
+
+            return colourIndex >= 0 && colourIndex < words.Length ? words[colourIndex] : "Grey";
+        }
+
+        internal static string PlayerColourWord(int playerIndex) => ColourWordByIndex(SeatColourIndex(playerIndex));
+
+        /// <summary>The colour word of the palette colour nearest to a drawn colour (a copy from another computer).</summary>
+        internal static string ColourWordFor(Color colour)
+        {
+            Color[] colours = LookSettings.ColourBlind ? ColourBlindPlayerColors : PlayerColors;
+            int best = -1;
+            float bestDistance = 0.02f;
+            for (int i = 0; i < colours.Length; i++)
+            {
+                float distance = Mathf.Abs(colours[i].r - colour.r) + Mathf.Abs(colours[i].g - colour.g) + Mathf.Abs(colours[i].b - colour.b);
+                if (distance < bestDistance)
+                {
+                    bestDistance = distance;
+                    best = i;
+                }
+            }
+
+            return best >= 0 ? ColourWordByIndex(best) : null;
+        }
+
         internal static string ColourNameByIndex(int colourIndex)
         {
             string[] names = LookSettings.ColourBlind ? ColourBlindPlayerColorNames : PlayerColorNames; // V6

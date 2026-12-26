@@ -714,7 +714,7 @@ namespace ConsoleCards.Presentation.UI
                 PlayerRow row = playerRows[i];
                 if (row.root.activeSelf != (i < count)) row.root.SetActive(i < count);
                 if (i >= count) continue;
-                row.label.text = players[i].Name;
+                FitRowName(i, players[i]);
                 row.dot.color = players[i].Color;
                 // HUD-GENERIC: the turn player's row is lit in their colour (the authored colour otherwise).
                 if (rowWords == null || rowWords.Length != playerRows.Length) rowWords = new Color?[playerRows.Length];
@@ -725,6 +725,63 @@ namespace ConsoleCards.Presentation.UI
                 if (row.ping != null) row.ping.BindTableSeat(players[i].Player);
             }
         }
+
+        /// <summary>The colour this computer plays at a shared table (its row says "(You)"); null offline or watching.</summary>
+        public Color? OwnColour { get; set; }
+
+        // Owner, 2026-12-27 (Figma "In Game"): a row reads "Player 1 · Blue", this computer's own seat
+        // "Player 2 · Red (You)". Always one line inside the row: the words shrink to its width (down to 65%), then the
+        // name is shortened with "…". Online the ping chip's room is kept. Fitted only when the words or the width change.
+        private const float RowPingRoom = 57f;
+        private const float RowMinScale = 0.65f;
+        private string[] rowNames;
+        private string[] rowColourWords;
+        private bool[] rowYou;
+        private float[] rowWidths;
+        private int[] rowSizes;
+
+        private void FitRowName(int index, TrapFloorHudPlayer player)
+        {
+            Text label = playerRows[index].label;
+            if (rowNames == null || rowNames.Length != playerRows.Length)
+            {
+                rowNames = new string[playerRows.Length];
+                rowColourWords = new string[playerRows.Length];
+                rowYou = new bool[playerRows.Length];
+                rowWidths = new float[playerRows.Length];
+                rowSizes = new int[playerRows.Length];
+            }
+
+            if (rowSizes[index] == 0) rowSizes[index] = label.fontSize;
+            if (label.rectTransform.rect.width <= 0f && playersList != null && playersList.transform is RectTransform list)
+                LayoutRebuilder.ForceRebuildLayoutImmediate(list); // a row just shown has no width until laid out
+            bool you = OwnColour.HasValue && SameColour(OwnColour.Value, player.Color);
+            float width = label.rectTransform.rect.width - (OwnColour.HasValue && playerRows[index].ping != null ? RowPingRoom : 0f);
+            if (rowNames[index] == player.Name && rowColourWords[index] == player.ColourWord && rowYou[index] == you
+                && Mathf.Approximately(rowWidths[index], width)) return;
+            rowNames[index] = player.Name;
+            rowColourWords[index] = player.ColourWord;
+            rowYou[index] = you;
+            rowWidths[index] = width;
+
+            string tail = player.ColourWord.Length == 0 ? (you ? " (You)" : string.Empty)
+                : you ? " · " + player.ColourWord + " (You)" : " · " + player.ColourWord;
+            string name = PlayerNameLimit.Apply(player.Name);
+            label.resizeTextForBestFit = false;
+            label.horizontalOverflow = HorizontalWrapMode.Overflow; // never a second line
+            label.text = name + tail;
+            if (width <= 0f) return; // not laid out yet: fitted on the next change
+            int full = rowSizes[index];
+            int least = Mathf.Max(8, Mathf.RoundToInt(full * RowMinScale));
+            int size = full;
+            label.fontSize = size;
+            while (size > least && label.preferredWidth > width) label.fontSize = --size;
+            for (int cut = name.Length - 1; cut > 0 && label.preferredWidth > width; cut--)
+                label.text = name.Substring(0, cut).TrimEnd() + "…" + tail;
+        }
+
+        private static bool SameColour(Color a, Color b) =>
+            Mathf.Abs(a.r - b.r) < 0.01f && Mathf.Abs(a.g - b.g) < 0.01f && Mathf.Abs(a.b - b.b) < 0.01f;
 
         private static bool RailHiddenPreference()
         {

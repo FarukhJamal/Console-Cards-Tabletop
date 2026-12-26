@@ -1558,6 +1558,9 @@ namespace ConsoleCards.Presentation.UI
             }
         }
 
+        /// <summary>The colour this computer plays at a shared table (the Players panel's "(You)"); null otherwise.</summary>
+        public Color? OwnSeatColour { get; set; }
+
         public void ShowTrapFloorStatus(
             TrapFloorStatusModel status,
             FloorfallStatusModel floorfall,
@@ -1571,6 +1574,7 @@ namespace ConsoleCards.Presentation.UI
             if (UsesTableHud)
             {
                 ReleaseView(trapFloorHudView);
+                tableHudView.OwnColour = OwnSeatColour;
                 tableHudView.ShowStatus(status, floorfall, actions);
                 return;
             }

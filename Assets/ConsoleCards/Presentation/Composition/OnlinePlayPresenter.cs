@@ -223,10 +223,22 @@ namespace ConsoleCards.Presentation.Composition
                 if (member.Player == Guid.Empty) continue;
                 Color colour = TabletopComposition.ColourByIndex(member.Colour);
                 if (!member.Connected) colour.a = 0.35f;
-                players.Add(new TrapFloorHudPlayer(member.Name, colour, member.Player == turn.Value, new PlayerId(member.Player)));
+                players.Add(new TrapFloorHudPlayer(member.Name, colour, member.Player == turn.Value, new PlayerId(member.Player),
+                    TabletopComposition.ColourWordByIndex(member.Colour)));
             }
 
             return true;
+        }
+
+        /// <summary>The colour this computer plays at the shared table (null: offline, or watching).</summary>
+        internal Color? OwnTableColour
+        {
+            get
+            {
+                if (!sharedTable) return null;
+                Member me = Me();
+                return me != null && me.Player != Guid.Empty ? TabletopComposition.ColourByIndex(me.Colour) : (Color?)null;
+            }
         }
 
         /// <summary>The name a seat's player plays under (null: no one in the room has that seat).</summary>

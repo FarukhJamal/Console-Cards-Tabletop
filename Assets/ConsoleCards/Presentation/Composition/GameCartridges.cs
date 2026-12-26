@@ -586,7 +586,8 @@ namespace ConsoleCards.Presentation.Composition
                     if (seat.OccupantPlayerId.IsEmpty) continue;
                     Color colour = TabletopComposition.PlayerSeatColor(number - 1);
                     if (seat.Status != SeatStatus.Occupied) colour.a = 0.35f; // away (a lost connection): faded
-                    hudPlayers.Add(new TrapFloorHudPlayer(SeatWord(number), colour, seat.OccupantPlayerId == turn, seat.OccupantPlayerId));
+                    hudPlayers.Add(new TrapFloorHudPlayer(SeatWord(number), colour, seat.OccupantPlayerId == turn, seat.OccupantPlayerId,
+                        TabletopComposition.PlayerColourWord(number - 1)));
                 }
             }
 

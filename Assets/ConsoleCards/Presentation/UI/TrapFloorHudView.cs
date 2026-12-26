@@ -414,13 +414,17 @@ namespace ConsoleCards.Presentation.UI
     /// <summary>A player on the round bar: colour name, seat colour, and whether it is their turn.</summary>
     public readonly struct TrapFloorHudPlayer
     {
-        public TrapFloorHudPlayer(string name, Color color, bool active, PlayerId player = default)
+        public TrapFloorHudPlayer(string name, Color color, bool active, PlayerId player = default, string colourWord = null)
         {
             Name = name ?? string.Empty;
             Color = color;
             Active = active;
             Player = player;
+            ColourWord = colourWord ?? string.Empty;
         }
+
+        /// <summary>The seat colour's name ("Blue"); the Players panel reads "Player 1 · Blue". Empty: not known.</summary>
+        public string ColourWord { get; }
 
         /// <summary>The seat's player (for its ping); empty when not known (a private view's copy).</summary>
         public PlayerId Player { get; }
