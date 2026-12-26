@@ -179,6 +179,10 @@ namespace ConsoleCards.Presentation.UI
         private Func<bool> screenBookOpen;
         private Renderer[] bookRenderers;
         private Collider[] bookColliders;
+        // Owner, 2026-12-26 ("its centre is a little bit disturbed"): rising shut, the book is only the closed half, so
+        // it is centred on that half (the shut cover's middle, found once) instead of on the open book's spine.
+        private Vector3 closedCentre;
+        private bool closedCentreFound;
         private readonly RaycastHit[] surfaceHits = new RaycastHit[16];
 
         /// <summary>True from the moment it starts to rise until it lies on the table again.</summary>
@@ -367,6 +371,7 @@ namespace ConsoleCards.Presentation.UI
             if (!wantOpen && openAmount <= 0f) readingChanged?.Invoke(true);
             handOff = true;
             handedOver = false;
+            FindClosedCentre();
             risen = onRisen;
             screenBookOpen = screenOpen;
             wantOpen = true;
@@ -654,7 +659,21 @@ namespace ConsoleCards.Presentation.UI
             float byHeight = Mathf.Max(0.01f, openHeight * scale) / (readingFill * 2f * Mathf.Tan(halfFov));
             float distance = Mathf.Max(byWidth, byHeight); // wide or tall screens: the whole book shows
             Vector3 centre = eye.position + (eye.forward * distance);
-            position = centre - (rotation * (openCentre * scale));
+            Vector3 middle = handOff && closedCentreFound ? closedCentre : openCentre;
+            position = centre - (rotation * (middle * scale));
+        }
+
+        // The shut cover's middle in the book's own space (at the open book's height), measured once while it is shut.
+        private void FindClosedCentre()
+        {
+            if (closedCentreFound || coverHinge == null || coverHinge.localRotation != Quaternion.identity) return;
+            Renderer[] cover = coverHinge.GetComponentsInChildren<Renderer>(true);
+            if (cover.Length == 0) return;
+            Bounds bounds = cover[0].bounds;
+            for (int i = 1; i < cover.Length; i++) bounds.Encapsulate(cover[i].bounds);
+            Vector3 local = transform.InverseTransformPoint(bounds.center);
+            closedCentre = new Vector3(local.x, openCentre.y, local.z);
+            closedCentreFound = true;
         }
 
         // The tabs hang off the open book's right edge, from just under its top.
