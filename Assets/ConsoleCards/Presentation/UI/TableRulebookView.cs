@@ -339,7 +339,7 @@ namespace ConsoleCards.Presentation.UI
             pageCountLabel.text = sections.Count == 0 ? "No rules" : $"Pages {spread + 1}–{last} of {sections.Count}";
             previousButton.interactable = spread > 0;
             nextButton.interactable = spread + 2 < sections.Count;
-            MarkTabs(selectedSection);
+            MarkTabs(spread); // designer feedback 01: both pages of the open spread
         }
 
         private void ShowSection(int index, Text heading, List<RulebookLineView> rows, RectTransform root, Text pageNumber)
@@ -376,11 +376,13 @@ namespace ConsoleCards.Presentation.UI
             }
         }
 
-        private void MarkTabs(int section)
+        // Designer feedback 01 (2026-12-26): the book shows two pages, so both their tabs are marked (Setup and Your
+        // Turn on pages 1–2); <paramref name="firstPage"/> is the spread's left page, -1 marks none (search).
+        private void MarkTabs(int firstPage)
         {
             for (int i = 0; i < tabs.Count && i < sections.Count; i++)
             {
-                bool open = i == section;
+                bool open = firstPage >= 0 && (i == firstPage || i == firstPage + 1);
                 Image fill = tabs[i].targetGraphic as Image;
                 if (fill != null)
                 {
