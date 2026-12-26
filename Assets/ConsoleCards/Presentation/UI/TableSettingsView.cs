@@ -236,9 +236,39 @@ namespace ConsoleCards.Presentation.UI
         private static void BindSwitch(ToolboxSwitch row, bool on, Action<bool> set, UnityEngine.Events.UnityAction flip)
         {
             Clear(row.Button);
+            FitSwitch(row);
             row.Row.SetActive(set != null);
             row.Show(on);
             if (set != null) row.Button.onClick.AddListener(flip);
+        }
+
+        // Designer feedback 05 (2026-12-26): the switches looked too large beside their labels. Track, knob and word are
+        // drawn smaller together (one scale, so both positions stay as clear), the left edge stays where it was and the
+        // switch is centred on its row's height. Done once per switch.
+        private const float SwitchScale = 0.72f;
+
+        private static void FitSwitch(ToolboxSwitch row)
+        {
+            RectTransform track = row.Button.transform as RectTransform;
+            RectTransform line = row.Row.transform as RectTransform;
+            if (track == null || line == null || Mathf.Approximately(track.localScale.x, SwitchScale)) return;
+            Vector2 size = track.rect.size;
+            Vector2 pivot = track.pivot;
+            Vector2 at = track.anchoredPosition;
+            float left = at.x - (pivot.x * size.x);
+            float anchorY = Mathf.Lerp(track.anchorMin.y, track.anchorMax.y, 0.5f);
+            float centre = (0.5f - anchorY) * line.rect.height; // the row's middle, measured from the switch's anchor
+            track.localScale = new Vector3(SwitchScale, SwitchScale, 1f);
+            track.anchoredPosition = new Vector2(
+                left + (pivot.x * size.x * SwitchScale),
+                centre - ((0.5f - pivot.y) * size.y * SwitchScale));
+            // The press area stays the size the switch had: the drawn track is padded back out by what the scale took.
+            if (row.Button.targetGraphic != null && row.Button.targetGraphic.transform == track)
+            {
+                float padX = size.x * ((1f / SwitchScale) - 1f) * 0.5f;
+                float padY = size.y * ((1f / SwitchScale) - 1f) * 0.5f;
+                row.Button.targetGraphic.raycastPadding = new Vector4(-padX, -padY, -padX, -padY);
+            }
         }
 
         private void FlipHints() => Flip(hintsSwitch, ref model.HintsOn, model.SetHints);
