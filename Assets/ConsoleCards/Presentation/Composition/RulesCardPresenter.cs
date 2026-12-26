@@ -757,7 +757,38 @@ namespace ConsoleCards.Presentation.Composition
         internal void SetRulesCardEnabled(bool enabled)
         {
             host.rulesCardEnabled = enabled;
+            SaveRulebookOnTable(enabled);
             host.runtimeUi?.ShowRulesCard(BuildRulesCardModel(), enabled);
+            host.RefreshRulebookObject(host.runtimeUi?.RulebookRules); // the book on the table comes and goes with it
+        }
+
+        // Owner, 2026-12-27: Settings › "Rulebook on the table" takes the book off the table for more room (the
+        // Rulebook button and R still open it). Kept on this computer; it changes nothing for the other players.
+        private const string RulebookOnTablePref = "ConsoleCards.Settings.RulebookOnTable";
+
+        internal static bool SavedRulebookOnTable()
+        {
+            try
+            {
+                return PlayerPrefs.GetInt(RulebookOnTablePref, 1) == 1;
+            }
+            catch (Exception)
+            {
+                return true;
+            }
+        }
+
+        private static void SaveRulebookOnTable(bool on)
+        {
+            try
+            {
+                PlayerPrefs.SetInt(RulebookOnTablePref, on ? 1 : 0);
+                PlayerPrefs.Save();
+            }
+            catch (Exception)
+            {
+                // a setting that cannot be kept still applies to this table
+            }
         }
 
         // Hints switch: guidance text only (controls strip, Toolbox placing bar, status card help line).

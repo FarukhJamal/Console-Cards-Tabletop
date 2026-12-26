@@ -72,7 +72,8 @@ namespace ConsoleCards.Presentation.Composition
         internal void RefreshRulebookObject(RulesCardModel rules)
         {
             if (runtimeUi == null) return;
-            if (rules == null || !runtimeUi.IsTableHudShown || !EnsureRulebookObject())
+            // Settings › Rulebook on the table off: no book on the table; the Rulebook button and R open the screen book.
+            if (rules == null || !runtimeUi.IsTableHudShown || !rulesCardEnabled || !EnsureRulebookObject())
             {
                 if (rulebookObject != null)
                 {

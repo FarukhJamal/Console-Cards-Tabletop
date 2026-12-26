@@ -348,8 +348,7 @@ namespace ConsoleCards.Editor.UI
 
             // GAME
             Switch6(game, "HintsRow", "Show hints", "The HINT line under the round bar says what to do now.", so, "hintsSwitch");
-            Switch6(game, "RulesCardRow", "Show the rules card", "The game's rules on the left of the table.", so,
-                "rulesCardSwitch");
+            Switch6(game, "RulesCardRow", RulebookRowTitle, RulebookRowHint, so, "rulesCardSwitch");
             Switch6(game, "HotSeatRow", "One screen for all players", "On one computer, the camera follows whoever's turn it is.",
                 so, "hotSeatSwitch");
             Switch6(game, "AskResetRow", "Ask before Reset", "A second press is needed to clear the table.", so, "askResetSwitch");
@@ -509,6 +508,10 @@ namespace ConsoleCards.Editor.UI
             fields.FindProperty("screenValue").objectReferenceValue = screen.transform.Find("Picker/Value").GetComponent<Text>();
             fields.ApplyModifiedPropertiesWithoutUndo();
         }
+
+        // Owner, 2026-12-27: the switch keeps the 3D rulebook on the table or takes it off for more room.
+        internal const string RulebookRowTitle = "Rulebook on the table";
+        internal const string RulebookRowHint = "Off frees up the table. The Rulebook button still opens it.";
 
         private static RectTransform Page6Column(RectTransform pagesRoot, string name)
         {

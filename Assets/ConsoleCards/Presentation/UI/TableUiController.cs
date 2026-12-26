@@ -224,7 +224,7 @@ namespace ConsoleCards.Presentation.UI
             Action<bool> setHints)
         {
             RememberHints(hintsOn, setHints); // MENU-1
-            RememberRulesCard(rules != null, rulesCardOn, setRulesCard); // board 6
+            RememberRulesCard(setRulesCard != null, rulesCardOn, setRulesCard); // board 6; "Rulebook on the table" is kept for every table
             EnsureSessionBarView();
             sessionBarView.BindTableSettings(rules != null, rulesCardOn, setRulesCard, hintsOn, setHints, OpenHelp);
             ShowRulesCard(rules, rulesCardOn);

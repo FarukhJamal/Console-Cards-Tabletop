@@ -239,6 +239,7 @@ namespace ConsoleCards.Presentation.Composition
                     host.activeSession.Selection.Kind == TabletopSessionKind.EmptyCustom && !host.emptyTableHandContainerId.IsEmpty,
                     host.emptyTableHandEnabled,
                     host.SetEmptyTableHandEnabled));
+            host.rulesCardEnabled = RulesCardPresenter.SavedRulebookOnTable(); // Settings › Rulebook on the table
             host.runtimeUi.ShowTableSettings(
                 host.RulesCardPanel.BuildRulesCardModel(),
                 host.rulesCardEnabled,

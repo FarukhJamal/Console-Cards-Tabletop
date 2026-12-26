@@ -1735,17 +1735,17 @@ MonoBehaviour:
     knob: {fileID: 3033390762541837103}
     word: {fileID: 1435080702712212357}
     hint: {fileID: 6456597784955769104}
-    onFill: {r: 0.023529412, g: 0.9372549, b: 0.9411765, a: 1}
-    offFill: {r: 0.29411766, g: 0.3254902, b: 0.34117648, a: 1}
+    onFill: {r: 0.08235294, g: 0.09411765, b: 0.09803922, a: 1}
+    offFill: {r: 0.08235294, g: 0.09411765, b: 0.09803922, a: 1}
     onWordColor: {r: 0, g: 0, b: 0, a: 0}
     offWordColor: {r: 0, g: 0, b: 0, a: 0}
-    knobOffset: 16.5
+    knobOffset: 25.333334
     wordOffset: 0
-    onHint: The game's rules on the left of the table.
-    offHint: The game's rules on the left of the table.
+    onHint: Off frees up the table. The Rulebook button still opens it.
+    offHint: Off frees up the table. The Rulebook button still opens it.
     knobImage: {fileID: 120577677379369803}
-    knobOnColor: {r: 0.0627451, g: 0.1254902, b: 0.12941177, a: 1}
-    knobOffColor: {r: 0.9098039, g: 0.9254902, b: 0.92941177, a: 1}
+    knobOnColor: {r: 0.70980394, g: 0.73333335, b: 0.7372549, a: 1}
+    knobOffColor: {r: 0.25490198, g: 0.28235295, b: 0.28627452, a: 1}
   askResetSwitch:
     row: {fileID: 495228829396418545}
     button: {fileID: 8679945923601096736}
@@ -6692,7 +6692,7 @@ MonoBehaviour:
     m_HorizontalOverflow: 0
     m_VerticalOverflow: 0
     m_LineSpacing: 1
-  m_Text: The game's rules on the left of the table.
+  m_Text: Off frees up the table. The Rulebook button still opens it.
 --- !u!1 &2766665028246304135
 GameObject:
   m_ObjectHideFlags: 0
@@ -20069,7 +20069,7 @@ MonoBehaviour:
     m_HorizontalOverflow: 0
     m_VerticalOverflow: 0
     m_LineSpacing: 1
-  m_Text: Show the rules card
+  m_Text: Rulebook on the table
 --- !u!1 &8615439204429333066
 GameObject:
   m_ObjectHideFlags: 0
