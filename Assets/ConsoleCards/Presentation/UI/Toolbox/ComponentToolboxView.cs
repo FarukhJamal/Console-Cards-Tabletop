@@ -748,6 +748,7 @@ namespace ConsoleCards.Presentation.UI.Toolbox
             panel.SetActive(true);
             if (authoredCenteredPanel) transform.SetAsLastSibling();
             else FitPanelToScreen();
+            CompactPanel();
             openButton.gameObject.SetActive(false);
             panelOpenChanged?.Invoke(true);
             ClearSelectedUiObject();
@@ -776,6 +777,23 @@ namespace ConsoleCards.Presentation.UI.Toolbox
             Vector2 size = fitPanel.sizeDelta;
             size.y = Mathf.Clamp(room, SmallestPanelHeight, fitPanelHeight);
             fitPanel.sizeDelta = size;
+        }
+
+        // Owner, 2026-12-26 ("the toolbox is covering the whole screen… compact that, maybe towards 35% of the screen"):
+        // the panel (drawn at 0.8, about half the screen's width) is drawn smaller, as one piece (its layout unchanged), so
+        // it is about 35% of the screen's width; never below 0.55 (about 70% of before), so its words stay readable.
+        // Event-time only.
+        private const float PanelShareOfScreenWidth = 0.35f;
+        private const float SmallestPanelScale = 0.55f;
+        private float authoredPanelScale = -1f;
+
+        private void CompactPanel()
+        {
+            if (!(panel.transform.Find("Panel") is RectTransform inner) || !(panel.transform is RectTransform area)) return;
+            if (authoredPanelScale < 0f) authoredPanelScale = inner.localScale.x;
+            if (inner.rect.width <= 0f || area.rect.width <= 0f) return;
+            float scale = Mathf.Clamp(PanelShareOfScreenWidth * area.rect.width / inner.rect.width, SmallestPanelScale, authoredPanelScale);
+            inner.localScale = new Vector3(scale, scale, 1f);
         }
 
         public void CloseToolbox()
