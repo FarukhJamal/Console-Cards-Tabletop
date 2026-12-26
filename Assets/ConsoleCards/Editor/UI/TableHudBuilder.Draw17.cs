@@ -24,6 +24,14 @@ namespace ConsoleCards.Editor.UI
         private static readonly Color DrawClearWords = Hex("ff7a6b");
         private static readonly Color DrawHintWords = Hex("9ba4a7");
 
+        // Owner, 2026-12-27: the bar's sizes (UI units), shared with the menu that applies them to the built HUD.
+        internal const float ToolWidth17 = 46f;
+        internal const float LineWidth17 = 50f;
+        internal const float SizeWidth17 = 40f;
+        internal const float SwatchSize17 = 36f;
+        internal const float ClearWidth17 = 84f;
+        internal static readonly Color BarFace17 = new Color(0.078f, 0.094f, 0.098f, 0.97f);
+
         private static void BuildDrawBar17(RectTransform root, SerializedObject so)
         {
             // The rail's fifth button (Draw): its centre is 14 + 8/1.5 + 4 x 60/1.5 + 18 board px down, below the
@@ -37,25 +45,27 @@ namespace ConsoleCards.Editor.UI
 
             RectTransform bar = Rect("Bar", holder, Vector2.one, Vector2.one, Vector2.one,
                 new Vector2(right, -(centre - (barHeight * 0.5f))), new Vector2(1200f, barHeight));
-            Fill(bar, GlassStrong, round, Orange, 1.5f);
-            Row(bar.gameObject, 12, 12, 0, 0, 9f, TextAnchor.MiddleLeft);
+            // Owner, 2026-12-27 ("still very long"): the same parts, packed tighter (about a fifth shorter), on a nearly
+            // solid face so the table's printed words never show through it.
+            Fill(bar, BarFace17, round, Orange, 1.5f);
+            Row(bar.gameObject, 12, 12, 0, 0, 8f, TextAnchor.MiddleLeft);
             Fit(bar.gameObject, true, false);
 
             // TOOL: pen N, highlighter K, label O, eraser X (1, 2, 3 and E are the camera's and the table's)
-            RectTransform tools = DrawGroup17(bar, "Tool", "TOOL", 3f);
+            RectTransform tools = DrawGroup17(bar, "Tool", "TOOL", 2f);
             string[] toolIcons = { "HudDraw", "DrawHighlighter", "DrawLabel", "DrawEraser" };
             string[] toolKeys = { "N", "K", "O", "X" };
             Button[] modeButtons = new Button[5];
             Image[] modeFills = new Image[5];
             for (int i = 0; i < 4; i++)
             {
-                modeButtons[i] = DrawButton17(tools, toolIcons[i], 54f, out modeFills[i], out RectTransform rect);
+                modeButtons[i] = DrawButton17(tools, toolIcons[i], ToolWidth17, out modeFills[i], out RectTransform rect);
                 DrawIcon17(rect, toolIcons[i], 27f, 27f);
                 DrawKey17(rect, toolKeys[i]);
             }
 
             // Doc 62: shapes (J), drawn as an outlined circle.
-            modeButtons[4] = DrawButton17(tools, "DrawShape", 54f, out modeFills[4], out RectTransform shapeTool);
+            modeButtons[4] = DrawButton17(tools, "DrawShape", ToolWidth17, out modeFills[4], out RectTransform shapeTool);
             Image shapeIcon = Shape(Centred("Icon", shapeTool, 27f, 27f), Soft, ring != null ? ring : circle);
             shapeIcon.raycastTarget = false;
             DrawKey17(shapeTool, "J");
@@ -63,26 +73,26 @@ namespace ConsoleCards.Editor.UI
             DrawRule17(bar, "Rule1");
 
             // LINE: plain, dashed, dotted, wavy, brush, swirl (the board's order)
-            RectTransform lines = DrawGroup17(bar, "Line", "LINE", 6f);
+            RectTransform lines = DrawGroup17(bar, "Line", "LINE", 2f);
             string[] lineIcons = { "DrawLinePlain", "DrawLineDashed", "DrawLineDotted", "DrawLineWavy", "DrawLineBrush", "DrawLineSwirl" };
             Button[] styleButtons = new Button[6];
             Image[] styleFills = new Image[6];
             for (int i = 0; i < 6; i++)
             {
-                styleButtons[i] = DrawButton17(lines, lineIcons[i], 66f, out styleFills[i], out RectTransform rect);
-                DrawIcon17(rect, lineIcons[i], 42f, 18f);
+                styleButtons[i] = DrawButton17(lines, lineIcons[i], LineWidth17, out styleFills[i], out RectTransform rect);
+                DrawIcon17(rect, lineIcons[i], 38f, 16f);
             }
 
             DrawRule17(bar, "Rule2");
 
             // SIZE: thin, medium, thick
-            RectTransform sizes = DrawGroup17(bar, "Size", "SIZE", 6f);
+            RectTransform sizes = DrawGroup17(bar, "Size", "SIZE", 2f);
             float[] dots = { 9f, 15f, 22f };
             Button[] sizeButtons = new Button[3];
             Image[] sizeFills = new Image[3];
             for (int i = 0; i < 3; i++)
             {
-                sizeButtons[i] = DrawButton17(sizes, "Size" + (i + 1), 48f, out sizeFills[i], out RectTransform rect);
+                sizeButtons[i] = DrawButton17(sizes, "Size" + (i + 1), SizeWidth17, out sizeFills[i], out RectTransform rect);
                 Image dot = Shape(Centred("Dot", rect, dots[i], dots[i]), Soft, circle);
                 dot.raycastTarget = false;
             }
@@ -90,20 +100,20 @@ namespace ConsoleCards.Editor.UI
             DrawRule17(bar, "Rule3");
 
             // COLOUR: your seat's colour first, then white, yellow, teal, blue, green
-            RectTransform colours = DrawGroup17(bar, "Colour", "COLOUR", 9f);
+            RectTransform colours = DrawGroup17(bar, "Colour", "COLOUR", 4f);
             Button[] swatchButtons = new Button[6];
             Image[] swatchImages = new Image[6];
             Image[] swatchRings = new Image[6];
             for (int i = 0; i < 6; i++)
             {
                 RectTransform rect = Child("Swatch" + (i + 1), colours);
-                Size(rect.gameObject, 41f, 41f, 41f);
+                Size(rect.gameObject, SwatchSize17, SwatchSize17, SwatchSize17);
                 Image catcher = rect.gameObject.AddComponent<Image>();
                 catcher.color = new Color(0f, 0f, 0f, 0f);
-                swatchRings[i] = Shape(Centred("Ring", rect, 41f, 41f), Orange, ring != null ? ring : circle);
+                swatchRings[i] = Shape(Centred("Ring", rect, SwatchSize17, SwatchSize17), Orange, ring != null ? ring : circle);
                 swatchRings[i].raycastTarget = false;
                 swatchRings[i].enabled = i == 0;
-                swatchImages[i] = Shape(Centred("Colour", rect, 31f, 31f), Words, circle);
+                swatchImages[i] = Shape(Centred("Colour", rect, SwatchSize17 - 9f, SwatchSize17 - 9f), Words, circle);
                 swatchImages[i].raycastTarget = false;
                 swatchButtons[i] = rect.gameObject.AddComponent<Button>();
                 swatchButtons[i].targetGraphic = swatchImages[i];
@@ -112,17 +122,17 @@ namespace ConsoleCards.Editor.UI
             DrawRule17(bar, "Rule4");
 
             // Undo, CLEAR (asks again), ✕
-            Button undo = DrawButton17(bar, "Undo", 54f, out _, out RectTransform undoRect);
+            Button undo = DrawButton17(bar, "Undo", ToolWidth17, out _, out RectTransform undoRect);
             DrawIcon17(undoRect, "HudUndo", 27f, 27f);
-            Button clear = DrawButton17(bar, "Clear", 126f, out Image clearFill, out RectTransform clearRect);
-            Text clearLabel = Label(Centred("Label", clearRect, 120f, 40f), bold, 16, DrawClearWords, TextAnchor.MiddleCenter, "CLEAR");
+            Button clear = DrawButton17(bar, "Clear", ClearWidth17, out Image clearFill, out RectTransform clearRect);
+            Text clearLabel = Label(Centred("Label", clearRect, ClearWidth17 - 4f, 40f), bold, 16, DrawClearWords, TextAnchor.MiddleCenter, "CLEAR");
             clearLabel.raycastTarget = false;
-            Button close = DrawButton17(bar, "Close", 54f, out Image closeFill, out RectTransform closeRect);
+            Button close = DrawButton17(bar, "Close", ToolWidth17, out Image closeFill, out RectTransform closeRect);
             closeFill.color = new Color(0f, 0f, 0f, 0f);
             Outline closeEdge = closeRect.gameObject.AddComponent<Outline>();
             closeEdge.effectColor = Edge;
             closeEdge.effectDistance = new Vector2(1.5f, -1.5f);
-            Text closeX = Label(Centred("Label", closeRect, 50f, 50f), bold, 26, Soft, TextAnchor.MiddleCenter, "\u00d7");
+            Text closeX = Label(Centred("Label", closeRect, ToolWidth17 - 2f, 50f), bold, 26, Soft, TextAnchor.MiddleCenter, "\u00d7");
             closeX.raycastTarget = false;
 
             // Under the bar: the keys, or the label's words box.
