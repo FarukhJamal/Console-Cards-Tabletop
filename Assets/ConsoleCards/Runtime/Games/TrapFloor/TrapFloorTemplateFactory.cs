@@ -240,16 +240,17 @@ namespace ConsoleCards.Games.TrapFloor
             // Owner, 2026-11-03: the CONSOLE CARDS deck lies with ABILITIES, ABILITY DISCARD, AVATARS and STARTING
             // ABILITIES: under ABILITIES, on the board's side of that row, unless the players saved a layout of their own
             // (the game's set-up place for it, by the far corner, is no longer used).
-            ContainerId controllerDeckId = CreateSharedControllerDeck(
-                controllerInputCards, playerCount, grid, randomValueSource, containers, memberships, objects, labels,
-                tableLayout?.ControllerDeck
-                    ?? ConsoleDeckBesideAbilities(
-                        tableLayout?.AbilityDeck ?? SetupPlace(tableSetup, setup => setup.AbilityDeck) ?? AbilityDeckPose(grid),
-                        tableLayout?.AbilityDiscard ?? SetupPlace(tableSetup, setup => setup.AbilityDiscard)));
-
+            // Owner, 2026-12-26 ("we can't have a combined console deck… 56 cards in each deck and 7 of each type"): every
+            // seat has its own Console deck, owned by that seat, in the bay beside its Console (right of the Console,
+            // before the hand zone). Its cards go back into it at every Buy Phase.
             for (int seatIndex = 0; seatIndex < playerCount; seatIndex++)
             {
                 playerLayout.TryGetSeat(seatIndex, out PlayerSeatLayoutEntry layoutSeat);
+                TabletopPose seatConsole = tableLayout?.SeatConsole(seatIndex) ?? ConsolePoseFor(layoutSeat, tableSetup);
+                ContainerId controllerDeckId = CreateSharedControllerDeck(
+                    controllerInputCards, playerCount, grid, randomValueSource, containers, memberships, objects, labels,
+                    ConsoleAdjacentPlacement.ToTablePose(seatConsole, seatPieces.ControllerDeck),
+                    seatIndex);
                 CreatePlayerSetup(
                     seatIndex,
                     layoutSeat,
@@ -260,7 +261,7 @@ namespace ConsoleCards.Games.TrapFloor
                     mainSlot,
                     sideSlots,
                     controllerDeckId,
-                    tableLayout?.SeatConsole(seatIndex) ?? ConsolePoseFor(layoutSeat, tableSetup),
+                    seatConsole,
                     seats,
                     containers,
                     memberships,
@@ -410,14 +411,16 @@ namespace ConsoleCards.Games.TrapFloor
             List<GameTemplateContainerMembership> memberships,
             List<GameTemplateObjectInstanceDefinition> objects,
             Dictionary<TabletopObjectId, string> labels,
-            TabletopPose? placed = null)
+            TabletopPose? placed = null,
+            int seatIndex = 0)
         {
-            ContainerId deckId = new ContainerId(CreateGuid(71, 2));
+            // Seat 1 keeps the shared deck's id; the other seats' decks are their own containers.
+            ContainerId deckId = ConsoleDeckIdFor(seatIndex);
             TabletopBounds board = CreateBoardBounds(grid);
             containers.Add(new GameTemplateContainerDefinition(
                 deckId,
                 ContainerKind.Deck,
-                SeatId.Empty,
+                new SeatId(CreateGuid(40, seatIndex + 1)), // the seat whose deck it is (its draws fill that seat's hand)
                 ObjectVisibility.Public,
                 0,
                 true,
@@ -429,20 +432,22 @@ namespace ConsoleCards.Games.TrapFloor
                 pileStyle: ControllerDeckPileStyle,
                 displayName: ConsoleCardDeckName));
 
-            // Rules v1.151126 (owner, 2026-11-15): one shared 56-card deck, 7 of each input, whatever the player count.
-            // The card IDs keep their old pattern (copy × 10000 + input), so copies 1–4 are the cards a 4-player deck had.
+            // Rules v1.151126 (owner, 2026-11-15): 56 cards, 7 of each input, whatever the player count; since 2026-12-26
+            // one such deck per seat. The card IDs keep their old pattern (copy × 10000 + input), plus seat × 100000, so
+            // seat 1's cards keep the ids the shared deck had and every card tells whose deck it belongs to.
             // The authored list repeats each input (its quantity, for the old per-player sets): one of each input here.
             List<CardDefinitionData> inputs = new List<CardDefinitionData>();
             HashSet<string> seenInputs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             for (int i = 0; i < controllerInputCards.Count; i++)
                 if (seenInputs.Add(controllerInputCards[i].StableId)) inputs.Add(controllerInputCards[i]);
             List<TabletopObjectId> cardIds = new List<TabletopObjectId>(inputs.Count * ControllerCopiesPerInput);
-            for (int seatIndex = 0; seatIndex < ControllerCopiesPerInput; seatIndex++)
+            for (int copy = 0; copy < ControllerCopiesPerInput; copy++)
             {
                 for (int i = 0; i < inputs.Count; i++)
                 {
                     CardDefinitionData controllerCard = inputs[i];
-                    TabletopObjectId controllerCardId = new TabletopObjectId(CreateGuid(47, (seatIndex * 10000) + i + 1));
+                    TabletopObjectId controllerCardId = new TabletopObjectId(
+                        CreateGuid(47, (seatIndex * ConsoleCardSeatStride) + (copy * 10000) + i + 1));
                     objects.Add(new GameTemplateObjectInstanceDefinition(
                         controllerCardId,
                         new ObjectDefinitionId(
@@ -608,7 +613,23 @@ namespace ConsoleCards.Games.TrapFloor
 
         public static ContainerId StartingAbilitiesId => new ContainerId(CreateGuid(71, 5));
 
-        /// <summary>Rules v1.151126: a card of the shared Console deck (collected back at every Buy Phase).</summary>
+        // Owner, 2026-12-26: the per-seat Console decks (seat 1 keeps the shared deck's id) and their cards' seat part.
+        private const int ConsoleCardSeatStride = 100000;
+
+        /// <summary>The Console deck of the seat with this index (0 for the first seat).</summary>
+        public static ContainerId ConsoleDeckIdFor(int seatIndex) =>
+            new ContainerId(seatIndex <= 0 ? CreateGuid(71, 2) : CreateGuid(71, 20 + seatIndex));
+
+        /// <summary>The index of the seat whose Console deck this Console Card belongs to; -1 for any other card.</summary>
+        public static int ConsoleCardSeatIndex(TabletopObjectId cardId)
+        {
+            if (!IsConsoleCardId(cardId)) return -1;
+            byte[] bytes = cardId.Value.ToByteArray();
+            int index = (bytes[12] << 24) | (bytes[13] << 16) | (bytes[14] << 8) | bytes[15];
+            return Math.Max(0, (index - 1) / ConsoleCardSeatStride);
+        }
+
+        /// <summary>Rules v1.151126: a Console Card (collected back into its seat's Console deck at every Buy Phase).</summary>
         public static bool IsConsoleCardId(TabletopObjectId cardId)
         {
             if (cardId.IsEmpty) return false;

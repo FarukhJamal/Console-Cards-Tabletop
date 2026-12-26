@@ -399,7 +399,7 @@ namespace ConsoleCards.Presentation.Composition
             if (turn.IsBuyPhaseDealt && !buyPhaseDealLogged && !PlayAssist.IsFree && host.trapFloorTemplate != null)
             {
                 buyPhaseDealLogged = true;
-                host.GameplayLog($"Buy Phase: the Console deck was shuffled and {host.trapFloorTemplate.GameDefinition.ControllerConfiguration.MaximumHandSize} cards were dealt to each player.");
+                host.GameplayLog($"Buy Phase: each player's Console deck was shuffled and {host.trapFloorTemplate.GameDefinition.ControllerConfiguration.MaximumHandSize} cards were dealt to each player from it.");
             }
 
             if (turn.IsBuyPhaseDealt
@@ -461,15 +461,12 @@ namespace ConsoleCards.Presentation.Composition
             {
                 KeepBuyPhaseInUndoStep();
                 host.FeedbackLine(
-                    "BUY PHASE (Free): collect every Console Card, shuffle the Console deck and deal 10 to each player; put the "
+                    "BUY PHASE (Free): collect every Console Card into its own player's Console deck, shuffle each deck and deal 10 to each player from their own; put the "
                         + "used Abilities back into the Ability deck. Then each player draws 3 Abilities, buys, and presses Done Buying.",
                     FeedbackSeverity.Info);
                 return;
             }
 
-            ContainerId consoleDeckId = host.trapFloorTemplate.Players.Count > 0
-                ? host.trapFloorTemplate.Players[0].ControllerDeckId
-                : ContainerId.Empty;
             int usedBack = 0;
             int collected = 0;
             int dealtPlayers = 0;
@@ -479,12 +476,16 @@ namespace ConsoleCards.Presentation.Composition
                 ReturnDealtOffer(host.localPlayerId); // a draw still lying out goes back (the Ability deck is then shuffled)
                 ForgetAbilityOffer();
                 usedBack = ReturnUsedAbilitiesToDeck();
-                if (!consoleDeckId.IsEmpty && host.matchState.Containers.TryGetValue(consoleDeckId, out ContainerState consoleDeck))
+                // Owner, 2026-12-26: every player has their own Console deck; each card goes back into its own deck.
+                collected = CollectConsoleCards();
+                for (int i = 0; i < host.trapFloorTemplate.Players.Count; i++)
                 {
-                    collected = CollectConsoleCards(consoleDeckId);
-                    if (consoleDeck.Count > 1) host.ShuffleDeckWithoutShow(consoleDeckId); // DEAL-SHUFFLE: no riffle mid-table
-                    dealtPlayers = DealConsoleHands(turn, consoleDeckId);
+                    ContainerId deckId = host.trapFloorTemplate.Players[i].ControllerDeckId;
+                    if (host.matchState.Containers.TryGetValue(deckId, out ContainerState consoleDeck) && consoleDeck.Count > 1)
+                        host.ShuffleDeckWithoutShow(deckId); // DEAL-SHUFFLE: no riffle mid-table
                 }
+
+                dealtPlayers = DealConsoleHands(turn);
 
                 BeginFloorSetupIfChosen(turn); // stage 2: the players lay the floor out themselves (FloorSetup.cs)
             }
@@ -497,8 +498,8 @@ namespace ConsoleCards.Presentation.Composition
             int handSize = host.trapFloorTemplate.GameDefinition.ControllerConfiguration.MaximumHandSize;
             string used = usedBack > 0 ? $" {usedBack} used Abilit{(usedBack == 1 ? "y" : "ies")} went back into the Ability deck." : string.Empty;
             host.FeedbackLine(
-                $"BUY PHASE — {collected} Console Card{(collected == 1 ? string.Empty : "s")} collected and shuffled; "
-                    + $"{handSize} dealt to {dealtPlayers} player{(dealtPlayers == 1 ? string.Empty : "s")}.{used}",
+                $"BUY PHASE — {collected} Console Card{(collected == 1 ? string.Empty : "s")} collected into their players' decks and shuffled; "
+                    + $"{handSize} dealt to {dealtPlayers} player{(dealtPlayers == 1 ? string.Empty : "s")} from their own deck.{used}",
                 FeedbackSeverity.Info);
             RefreshTrapFloorStatusUi(); // QA F2: the log line is written on every computer (TickBuyPhase)
         }
@@ -546,12 +547,22 @@ namespace ConsoleCards.Presentation.Composition
         }
 
         // Rules v1.151126: "collect all spent and unspent Console Cards from all players" (hands, Consoles, the table).
-        private int CollectConsoleCards(ContainerId consoleDeckId)
+        // Owner, 2026-12-26: into each card's own player's deck (the card's id names the seat).
+        private ContainerId ConsoleDeckOf(TabletopObjectId cardId)
+        {
+            int seat = TrapFloorTemplateFactory.ConsoleCardSeatIndex(cardId);
+            IReadOnlyList<TrapFloorPlayerSetupDefinition> players = host.trapFloorTemplate.Players;
+            for (int i = 0; i < players.Count; i++)
+                if (players[i].LayoutSeatIndex == seat) return players[i].ControllerDeckId;
+            return players.Count > 0 ? players[0].ControllerDeckId : ContainerId.Empty;
+        }
+
+        private int CollectConsoleCards()
         {
             List<TabletopObjectId> cards = new List<TabletopObjectId>();
             foreach (KeyValuePair<TabletopObjectId, CardInstanceState> pair in host.matchState.Cards)
             {
-                if (TrapFloorTemplateFactory.IsConsoleCardId(pair.Key) && pair.Value.BaseState.ContainerId != consoleDeckId)
+                if (TrapFloorTemplateFactory.IsConsoleCardId(pair.Key) && pair.Value.BaseState.ContainerId != ConsoleDeckOf(pair.Key))
                     cards.Add(pair.Key);
             }
 
@@ -563,6 +574,8 @@ namespace ConsoleCards.Presentation.Composition
             {
                 if (!host.matchState.Cards.TryGetValue(cards[i], out CardInstanceState card)) continue;
                 ContainerId from = card.BaseState.ContainerId;
+                ContainerId consoleDeckId = ConsoleDeckOf(cards[i]);
+                if (!host.matchState.Containers.ContainsKey(consoleDeckId)) continue;
                 if (card.BaseState.IsUserLocked)
                     host.TableAuthority.Submit<SetObjectLockedCommand, CommandResult>(new SetObjectLockedCommand(host.CreateCommandContext(), cards[i], false));
                 if (card.Face != CardFace.FaceDown)
@@ -574,16 +587,18 @@ namespace ConsoleCards.Presentation.Composition
                 if (!from.IsEmpty) emptied.Add(from);
             }
 
-            host.ViewSync.SyncContainer(consoleDeckId);
+            for (int i = 0; i < host.trapFloorTemplate.Players.Count; i++)
+                host.ViewSync.SyncContainer(host.trapFloorTemplate.Players[i].ControllerDeckId);
             foreach (ContainerId from in emptied) host.ViewSync.SyncContainer(from);
             host.RefreshAcceptedCardFaces();
             host.AnimateCardsQueued(starts, 0.02f);
             return moved;
         }
 
-        // Rules v1.151126: "deal 10 Console Cards to each player" (each player still in, in turn order). Blind in Full: the
-        // Blind Trap's "no Controller Cards this round" still holds, so that player is dealt nothing.
-        private int DealConsoleHands(TrapFloorTurnState turn, ContainerId consoleDeckId)
+        // Rules v1.151126: "deal 10 Console Cards to each player" (each player still in, in turn order), each from their
+        // own Console deck (owner, 2026-12-26). Blind in Full: the Blind Trap's "no Controller Cards this round" still
+        // holds, so that player is dealt nothing.
+        private int DealConsoleHands(TrapFloorTurnState turn)
         {
             int limit = host.trapFloorTemplate.GameDefinition.ControllerConfiguration.MaximumHandSize;
             int dealt = 0;
@@ -593,10 +608,12 @@ namespace ConsoleCards.Presentation.Composition
                 if (turn.GetPlayerState(player) == TrapFloorCurrentFloorPlayerState.EliminatedForCurrentRound) continue;
                 if (!TryGetTrapFloorPlayerSetup(player, out TrapFloorPlayerSetupDefinition setup)
                     || !host.matchState.Containers.TryGetValue(setup.HandContainerId, out ContainerState hand)
-                    || !host.matchState.Containers.TryGetValue(consoleDeckId, out ContainerState deck))
+                    || !host.matchState.Containers.TryGetValue(setup.ControllerDeckId, out ContainerState deck))
                 {
                     continue;
                 }
+
+                ContainerId consoleDeckId = setup.ControllerDeckId;
 
                 if (PlayAssist.Level == PlayAssistLevel.Full
                     && host.trapFloorAbilityResolutionState != null
