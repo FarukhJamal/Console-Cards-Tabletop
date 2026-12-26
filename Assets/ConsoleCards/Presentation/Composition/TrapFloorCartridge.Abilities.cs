@@ -892,7 +892,7 @@ namespace ConsoleCards.Presentation.Composition
             }
 
             if (deck.Count == 0 && AbilityDiscardCount() == 0) return false;
-            label = $"Draw {AbilityOfferSize} Abilities";
+            label = AbilityDrawButtonLabel; // designer feedback 08: the blue button beside Done Buying
             return true;
         }
 

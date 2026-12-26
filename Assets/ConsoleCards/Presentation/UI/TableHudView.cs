@@ -924,6 +924,9 @@ namespace ConsoleCards.Presentation.UI
         private static bool IsKeptBesideEndTurn(PopupActionOption action) =>
             string.Equals(action.Label, "End Floor…", StringComparison.Ordinal) // Free mode's manual floor end (2026-11-05)
             || action.Label.StartsWith("Done Buying", StringComparison.Ordinal)
+            || (action.Label.StartsWith("Draw ", StringComparison.Ordinal)
+                && action.Label.EndsWith(" Ability Cards", StringComparison.Ordinal)) // designer feedback 08
+            || action.Label.StartsWith("Ability Draw (", StringComparison.Ordinal) // feedback 08: reopens this draw
             || action.Label.StartsWith("Confirm Payment", StringComparison.OrdinalIgnoreCase)
             || action.Label.StartsWith("Cancel Payment", StringComparison.OrdinalIgnoreCase)
             || (action.Label.StartsWith("Take ", StringComparison.OrdinalIgnoreCase)

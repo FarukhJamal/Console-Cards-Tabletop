@@ -124,7 +124,11 @@ namespace ConsoleCards.Presentation.Composition
             }
             else if (!buyer.IsEmpty)
             {
+                // Designer feedback 08 (2026-12-26): DRAW 3 ABILITY CARDS sits beside Done Buying: one press draws and opens
+                // the purchase window. Once drawn it reopens the same draw while some is left, then stays greyed for the
+                // rest of this Buy Phase (no second draw).
                 if (TryGetAbilityOfferAction(out string drawLabel)) actions.Add(new PopupActionOption(drawLabel, true, OpenAbilityOffer));
+                else if (!PlayAssist.IsFree) actions.Add(new PopupActionOption(AbilityDrawButtonLabel, false, () => { }));
                 actions.Add(new PopupActionOption(BuyersHereCount() > 1 ? $"Done Buying ({FormatPlayerName(buyer)})" : "Done Buying", true, FinishBuying));
             }
             else
@@ -134,6 +138,8 @@ namespace ConsoleCards.Presentation.Composition
 
             AddManualEndFloor(actions); // Free: the players end the floor by hand (owner, 2026-11-05)
         }
+
+        internal string AbilityDrawButtonLabel => $"Draw {AbilityOfferSize} Ability Cards";
 
         private int BuyersHereCount()
         {
