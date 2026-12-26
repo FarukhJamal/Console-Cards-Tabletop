@@ -1569,11 +1569,11 @@ RectTransform:
   m_Children: []
   m_Father: {fileID: 4486985865190524906}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
-  m_AnchorMin: {x: 0, y: 1}
-  m_AnchorMax: {x: 0, y: 1}
+  m_AnchorMin: {x: 0, y: 0}
+  m_AnchorMax: {x: 1, y: 1}
   m_AnchoredPosition: {x: 0, y: 0}
-  m_SizeDelta: {x: 135, y: 51}
-  m_Pivot: {x: 0, y: 1}
+  m_SizeDelta: {x: 0, y: 0}
+  m_Pivot: {x: 0.5, y: 0.5}
 --- !u!222 &2526365340344463782
 CanvasRenderer:
   m_ObjectHideFlags: 0
@@ -4873,8 +4873,8 @@ RectTransform:
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
   m_AnchorMin: {x: 0, y: 1}
   m_AnchorMax: {x: 0, y: 1}
-  m_AnchoredPosition: {x: 218.66667, y: -708}
-  m_SizeDelta: {x: 349.33334, y: 44}
+  m_AnchoredPosition: {x: 203.33, y: -708}
+  m_SizeDelta: {x: 210, y: 44}
   m_Pivot: {x: 0, y: 1}
 --- !u!222 &4368256856942489319
 CanvasRenderer:
@@ -6144,6 +6144,7 @@ GameObject:
   - component: {fileID: 3907125927215422694}
   - component: {fileID: 8386799400551761281}
   - component: {fileID: 5846690019833473206}
+  - component: {fileID: 2536753677659436642}
   m_Layer: 5
   m_Name: Title
   m_TagString: Untagged
@@ -6167,8 +6168,8 @@ RectTransform:
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
   m_AnchorMin: {x: 0, y: 1}
   m_AnchorMax: {x: 0, y: 1}
-  m_AnchoredPosition: {x: 65.333336, y: -0}
-  m_SizeDelta: {x: 706.6667, y: 66.666664}
+  m_AnchoredPosition: {x: 66.66667, y: 0}
+  m_SizeDelta: {x: 700, y: 70.67}
   m_Pivot: {x: 0, y: 1}
 --- !u!222 &8386799400551761281
 CanvasRenderer:
@@ -6185,7 +6186,7 @@ MonoBehaviour:
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 2532700610686435778}
-  m_Enabled: 0
+  m_Enabled: 1
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: 5f7201a12d95ffc409449d95f23cf332, type: 3}
   m_Name: 
@@ -6207,11 +6208,26 @@ MonoBehaviour:
     m_MaxSize: 53
     m_Alignment: 3
     m_AlignByGeometry: 0
-    m_RichText: 1
+    m_RichText: 0
     m_HorizontalOverflow: 1
     m_VerticalOverflow: 1
     m_LineSpacing: 1
   m_Text: CARD STUDIO
+--- !u!114 &2536753677659436642
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 2532700610686435778}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: e19747de3f5aca642ab2be37e372fb86, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: UnityEngine.UI::UnityEngine.UI.Outline
+  m_EffectColor: {r: 0.094, g: 0.11, b: 0.11, a: 1}
+  m_EffectDistance: {x: 2.5, y: -2.5}
+  m_UseGraphicAlpha: 1
 --- !u!1 &2640229811966772277
 GameObject:
   m_ObjectHideFlags: 0
@@ -8826,11 +8842,11 @@ RectTransform:
   m_Children: []
   m_Father: {fileID: 7736709574967544645}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
-  m_AnchorMin: {x: 0, y: 1}
-  m_AnchorMax: {x: 0, y: 1}
+  m_AnchorMin: {x: 0, y: 0}
+  m_AnchorMax: {x: 1, y: 1}
   m_AnchoredPosition: {x: 0, y: 0}
-  m_SizeDelta: {x: 349.33334, y: 44}
-  m_Pivot: {x: 0, y: 1}
+  m_SizeDelta: {x: 0, y: 0}
+  m_Pivot: {x: 0.5, y: 0.5}
 --- !u!222 &246900730110683837
 CanvasRenderer:
   m_ObjectHideFlags: 0
@@ -13482,8 +13498,8 @@ RectTransform:
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
   m_AnchorMin: {x: 0, y: 1}
   m_AnchorMax: {x: 0, y: 1}
-  m_AnchoredPosition: {x: 429, y: -730.5}
-  m_SizeDelta: {x: 135, y: 51}
+  m_AnchoredPosition: {x: 425.33, y: -708}
+  m_SizeDelta: {x: 142.67, y: 44}
   m_Pivot: {x: 0, y: 1}
 --- !u!222 &6130912764051065480
 CanvasRenderer:
@@ -14353,7 +14369,7 @@ GameObject:
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
-  m_IsActive: 1
+  m_IsActive: 0
 --- !u!224 &615134448185018007
 RectTransform:
   m_ObjectHideFlags: 0
@@ -14756,8 +14772,8 @@ RectTransform:
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
   m_AnchorMin: {x: 0, y: 1}
   m_AnchorMax: {x: 0, y: 1}
-  m_AnchoredPosition: {x: 41.333332, y: -708}
-  m_SizeDelta: {x: 162.66667, y: 44}
+  m_AnchoredPosition: {x: 41.33, y: -708}
+  m_SizeDelta: {x: 150, y: 44}
   m_Pivot: {x: 0, y: 1}
 --- !u!222 &4368956510673168082
 CanvasRenderer:
@@ -17512,11 +17528,11 @@ RectTransform:
   m_Children: []
   m_Father: {fileID: 8076386402436616556}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
-  m_AnchorMin: {x: 0, y: 1}
-  m_AnchorMax: {x: 0, y: 1}
+  m_AnchorMin: {x: 0, y: 0}
+  m_AnchorMax: {x: 1, y: 1}
   m_AnchoredPosition: {x: 0, y: 0}
-  m_SizeDelta: {x: 162.66667, y: 44}
-  m_Pivot: {x: 0, y: 1}
+  m_SizeDelta: {x: 0, y: 0}
+  m_Pivot: {x: 0.5, y: 0.5}
 --- !u!222 &5283418528827773609
 CanvasRenderer:
   m_ObjectHideFlags: 0
